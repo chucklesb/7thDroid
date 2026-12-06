@@ -2,3 +2,5 @@
 __pycache__/
 docs/internal/
 CLAUDE.local.md
+build/
+dist/

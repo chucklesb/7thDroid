@@ -1,0 +1,16 @@
+# Text files keep LF line endings, so a checkout builds the same on Linux and Windows.
+* text=auto eol=lf
+
+# Binaries: never convert these.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.exe binary
+*.dll binary
+*.so binary
+*.AppImage binary
+*.iso binary
+*.zip binary
+*.7z binary

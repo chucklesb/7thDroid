@@ -41,7 +41,7 @@ pick_source() {
 manual_source() {
   local paths=("$@") path exe isos=() dirs=()
   while [ ${#paths[@]} -eq 0 ]; do
-    if [ "$UI_MODE" = zenity ] && [ "$ASSUME_YES" != 1 ]; then
+    if [ "$UI_MODE" = gui ] && [ "$ASSUME_YES" != 1 ]; then
       pick_source paths
       continue
     fi

@@ -68,7 +68,7 @@ save_logs() {
   info=$(mktemp) || return 1
   write_log_info "$info"
   items+=("info.txt=$info")
-  for f in install.log install.log.1 install.log.2 launch.log launch.log.1; do
+  for f in install.log install.log.1 install.log.2 launch.log launch.log.1 ui.log; do
     add "7thdroid/$f" "$STATE_DIR/$f"
   done
   add 7thdroid/install.env "$STATE_FILE"

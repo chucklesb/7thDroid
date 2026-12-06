@@ -48,7 +48,7 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
 
 ## Requirements
 
-- DroidDeck 0.6.7 or newer, with Steam set up (open it once and let it finish downloading what it needs). 7thDroid uses the DroidDeck-Proton support that arrived in 0.6.7; on an older DroidDeck it asks you to update first.
+- DroidDeck 0.6.9 or newer, with Steam set up (open it once and let it finish downloading what it needs). 7thDroid uses the DroidDeck-Proton support that arrived in 0.6.7, and its window runs on the GTK 3 for Python that DroidDeck includes from 0.6.9; on an older DroidDeck it asks you to update first. It works with DroidDeck's **Run without proot** setting on or off.
 - DroidDeck-Proton. If it's missing, 7thDroid offers to install the newest release with DroidDeck's `droiddeck-proton-extra`; that needs about 4 GB free.
 - Steam closed while 7thDroid sets DroidDeck-Proton for its prefix, if that turns out to be needed (it asks).
 
@@ -71,7 +71,7 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
   - Backups are never deleted automatically; remove old ones in Android's Documents folder.
 - **Logs:** **Save logs** (in the menu even before 7th Heaven is installed) gathers, in one `.tar` in `Documents/7thDroid Logs`:
   - DroidDeck's three newest session logs (desktop, Steam and app sessions alike), and its recent tool and store logs;
-  - 7thDroid's install logs (the last three runs) and launch logs (the last two launches);
+  - 7thDroid's install logs (the last three runs), launch logs (the last two launches) and its window's log;
   - 7th Heaven's `applog.txt`, its settings and its installer log;
   - `FFNx.log`, `FFNx.toml` and `AppLoader.log` from the game folder;
   - an `info.txt` with the versions and setup.
@@ -86,15 +86,23 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
 1. In DroidDeck, open **Desktop > Add an app > GitHub**.
 2. Enter `chucklesb/7thDroid`. DroidDeck downloads the newest 7thDroid AppImage from this repository's
    releases and adds a **7thDroid** tile to the Desktop page.
-3. Open the tile. Its menu offers **Install 7th Heaven**. 7thDroid first shows its warning, then asks
-   its questions in on-screen windows: which copy of FF7 to use, which 7th Heaven build, and whether to
-   copy the game into 7th Heaven's prefix. A file picker opens in Android's Downloads folder when you
-   need to point it at an installer or disc images.
-4. When it's done, the menu comes back with everything else: **Launch 7th Heaven**,
-   **Launch 7th Heaven with Steam** (Steam copies of FF7 only), **Update or repair 7th Heaven**,
-   **Back up 7th Heaven**, **Restore a backup**, **Show the last log**, **Save logs** and
-   **Uninstall 7th Heaven**. Each task returns to the menu when it finishes.
+3. Open the tile. 7thDroid opens full screen with its menu, which offers **Install 7th Heaven**. It
+   first shows its warning, then asks its questions one page at a time: which copy of FF7 to use, which
+   7th Heaven build, and whether to copy the game into 7th Heaven's prefix. A file browser opens in
+   Android's Downloads folder when you need to point it at an installer or disc images. While it works,
+   the **Log** tab shows the install log as it is written.
+4. When it's done, the menu comes back with everything else, in tabs:
+   - **Play:** **Launch 7th Heaven**, **Launch 7th Heaven with Steam** (Steam copies of FF7 only) and **Quit**;
+   - **Manage:** **Update or repair 7th Heaven**, **Back up 7th Heaven**, **Restore a backup** and
+     **Uninstall 7th Heaven**;
+   - **Logs:** **Show the last log** and **Save logs**.
+
+   Each task returns to the menu when it finishes.
    The 7thDroid tile is how you start 7th Heaven: 7thDroid adds no tile or menu entry of its own.
+
+Touch works throughout. With a controller, the D-pad or left stick moves between items, **A** selects,
+**LB** and **RB** switch tabs, and the right stick scrolls long text. The window follows the session's
+shape, landscape or portrait, at any resolution.
 
 To update 7thDroid itself, update the tile from the Desktop page when a new release is out; your 7th
 Heaven install is kept.
@@ -171,6 +179,17 @@ DROIDDECK_SRC=../DroidDeck bash tests/test_install.sh
 DROIDDECK_SRC=../DroidDeck python3 -m unittest discover -s tests
 ```
 
+The window's own tests (`tests/test_ui.py`) need GTK 3 for Python and a display; without them they are
+skipped. With `python3-gi`, `gir1.2-gtk-3.0` and `xvfb` installed:
+
+```bash
+DROIDDECK_SRC=../DroidDeck xvfb-run -a python3 -m unittest discover -s tests
+```
+
+The window is `lib/ui_gtk.py`, on DroidDeck's own `python3` and GTK 3; `lib/ui.sh` starts it and sends
+it one request at a time. A run with no terminal and a display (the AppImage, or
+`bash 7thdroid.sh` started under DroidDeck's gamescope) uses it; a terminal gets typed answers.
+
 ```bash
 shellcheck -x 7thdroid.sh
 ```
@@ -179,9 +198,8 @@ shellcheck -x 7thdroid.sh
 
 Pushing a tag `vX.Y.Z` that matches the `VERSION` file runs `.github/workflows/release.yml`: it runs
 the tests, builds `7thDroid-X.Y.Z-aarch64.AppImage` with `packaging/build-appimage.sh` (7thDroid's
-scripts plus a zenity 3.44 bundled with [sharun](https://github.com/VHSgunzo/sharun), following
-[pkgforge-dev's Zenity AppImage](https://github.com/pkgforge-dev/Zenity-GTK3-AppImage)), and publishes
-it as a release, which is what DroidDeck's **Add an app > GitHub** installs. Without a way to push
+scripts in a SquashFS image behind the [AppImage type2 runtime](https://github.com/AppImage/type2-runtime)
+for aarch64, pinned by its SHA-256; no programs or libraries are bundled), and publishes it as a release, which is what DroidDeck's **Add an app > GitHub** installs. Without a way to push
 tags, run the workflow by hand on `master` instead (**Actions > Release > Run workflow**): it does the
 same and creates the tag `v<VERSION>` itself.
 

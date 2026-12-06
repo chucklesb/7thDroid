@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Test stand-in for 7thDroid's window (lib/ui_gtk.py): speaks the same protocol, records each request
+in STUB_UI_LOG and answers from STUB_UI_ANSWERS, one line per page that takes an answer:
+  cancel      the page is cancelled; for a question this is "No"
+  anything    the page's answer; for a question any other line is "Yes", for choose and menu an index,
+              for entry a value, for paths the chosen paths (separate several with " | ")
+Past the last line every page is cancelled, so a menu with nothing left to answer closes.
+info, error, done, text and the progress ops just return; progress lines are recorded as
+"progress-line <text>".
+
+Log lines: "<op> | <field>: <value> | ..." with newlines shown as "\\n"; list fields repeat their key
+("option: ...", "item: <tab>/<label>").
+"""
+
+import argparse
+import base64
+import json
+import os
+import sys
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--req", required=True)
+parser.add_argument("--resp", required=True)
+parser.add_argument("--owner", type=int, default=0)
+args = parser.parse_args()
+
+log_path = os.environ["STUB_UI_LOG"]
+answers_path = os.environ["STUB_UI_ANSWERS"]
+
+
+def record(line):
+    with open(log_path, "a", encoding="utf-8") as f:
+        f.write(line.replace("\n", "\\n") + "\n")
+
+
+def next_answer():
+    counter = answers_path + ".n"
+    try:
+        n = int(open(counter).read().strip() or 0)
+    except (OSError, ValueError):
+        n = 0
+    n += 1
+    with open(counter, "w") as f:
+        f.write(str(n))
+    try:
+        lines = open(answers_path, encoding="utf-8").read().splitlines()
+    except OSError:
+        lines = []
+    answer = lines[n - 1] if n <= len(lines) else "cancel"
+    record("answer %s" % answer)
+    return answer
+
+
+def describe(request):
+    parts = [request.get("op", "?")]
+    for key, value in request.items():
+        if key == "op":
+            continue
+        if key == "options":
+            parts.extend("option: %s" % v for v in value)
+        elif key == "items":
+            parts.extend("item: %s/%s" % (v.get("tab"), v.get("label")) for v in value)
+        elif key == "patterns":
+            parts.append("patterns: %s" % " ".join(value))
+        else:
+            parts.append("%s: %s" % (key, value))
+    return " | ".join(parts)
+
+
+def b64(text):
+    return base64.b64encode(text.encode("utf-8")).decode("ascii")
+
+
+requests = os.open(args.req, os.O_RDONLY)
+replies = os.open(args.resp, os.O_WRONLY)
+
+
+def send(line):
+    os.write(replies, (line + "\n").encode("utf-8"))
+
+
+send("ready")
+buffer = b""
+while True:
+    data = os.read(requests, 65536)
+    if not data:
+        break
+    buffer += data
+    while b"\n" in buffer:
+        line, buffer = buffer.split(b"\n", 1)
+        request = json.loads(line.decode("utf-8"), strict=False)
+        op = request.get("op")
+        if op == "progress":
+            record("progress-line %s" % request.get("text", ""))
+            send("ok")
+            continue
+        record(describe(request))
+        if op in ("question", "entry", "choose", "menu", "paths"):
+            answer = next_answer()
+            if answer == "cancel":
+                send("cancel")
+            elif op == "question":
+                send("ok")
+            elif op == "paths":
+                send("ok " + b64("\n".join(p.strip() for p in answer.split(" | "))))
+            else:
+                send("ok " + b64(answer))
+        else:
+            send("ok")
+            if op == "close":
+                sys.exit(0)

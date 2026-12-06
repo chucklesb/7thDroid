@@ -8,6 +8,8 @@ DD_BIN=$DROIDDECK_SRC/tools/linuxfs/overlay/usr/local/bin
 [ -n "$DROIDDECK_SRC" ] && [ -f "$DD_BIN/steam-compatibility" ] \
   || { echo "Set DROIDDECK_SRC to a DroidDeck checkout (https://github.com/Droid-Deck/DroidDeck)." >&2; exit 2; }
 FAILED=0 PASSED=0
+# No real window: only "windowed" runs get one, the stub.
+unset DISPLAY WAYLAND_DISPLAY SEVENTHDROID_UI
 
 pass() { PASSED=$((PASSED + 1)); printf '  ok   %s\n' "$1"; }
 fail() { FAILED=$((FAILED + 1)); printf '  FAIL %s\n' "$1"; }
@@ -111,14 +113,14 @@ for m in t.getmembers():
         print(t.extractfile(m).read().decode("utf-8", "replace"))' "$1"; }
 log_bundles() { find "$T/logs" -maxdepth 1 -name '7thDroid-logs-*.tar' 2>/dev/null | sort; }
 
-# windowed SCRIPT ANSWER... -> runs SCRIPT (with ARGS) as the AppImage does: no terminal, the zenity stub
+# windowed SCRIPT ANSWER... -> runs SCRIPT (with ARGS) as the AppImage does: no terminal, the window stub
 windowed() {
   local script=$1
   shift
   printf '%s\n' "$@" > "$T/answers"
   rm -f "$T/answers.n"
-  : > "$T/zenity.log"
-  UI_ZENITY=$REPO/tests/stubs/zenity STUB_ZENITY_LOG=$T/zenity.log STUB_ZENITY_ANSWERS=$T/answers SEVENTHDROID_APPIMAGE=1 \
+  : > "$T/ui.log"
+  SEVENTHDROID_UI_HELPER=$REPO/tests/stubs/ui-helper STUB_UI_LOG=$T/ui.log STUB_UI_ANSWERS=$T/answers SEVENTHDROID_APPIMAGE=1 \
     timeout 300 bash "$REPO/$script" "${ARGS[@]}" < /dev/null > "$T/out.log" 2>&1
 }
 
@@ -314,8 +316,8 @@ chmod +x "$T/steam-launch"
 export DROIDDECK_STEAM_LAUNCH=$T/steam-launch
 ARGS=()
 check "menu before the first play: Quit" windowed 7thdroid.sh 7
-check "no Launch with Steam before FFNx exists" bash -c "grep -m1 '^list' '$T/zenity.log' | grep -vqF 'with\\ Steam\\ FALSE'"
-check "the menu says to play once first" bash -c "grep -m1 '^list' '$T/zenity.log' | grep -q 'appears.*here.*after.*that'"
+check "no Launch with Steam before FFNx exists" bash -c "grep -m1 '^menu' '$T/ui.log' | grep -vqF 'Play/Launch 7th Heaven with Steam'"
+check "the menu says to play once first" bash -c "grep -m1 '^menu' '$T/ui.log' | grep -q 'appears.*here.*after.*that'"
 printf 'renderer_backend = 5\nenable_steam_achievements = false\n' > "$GAME/FFNx.toml"
 : > "$STUB_LOG"
 check "menu: launch with Steam, once FFNx exists" windowed 7thdroid.sh 1
@@ -432,7 +434,7 @@ rm -f "$XDG_CACHE_HOME/7thdroid/FFNx-Steam-v1.25.2.0.zip"
 export FFNX_API=file://$T/nowhere
 : > "$STUB_LOG"
 check "menu: launch when FFNx can't be updated" windowed 7thdroid.sh 0
-check "says how to update it in 7th Heaven" grep -qF 'FFNx:\ Check\ for\ Updates' "$T/zenity.log"
+check "says how to update it in 7th Heaven" grep -qF 'FFNx: Check for Updates' "$T/ui.log"
 check "7th Heaven not started into the error" bash -c "! grep -q '7th Heaven.exe' '$STUB_LOG'"
 cleanup
 
@@ -464,17 +466,17 @@ check "the manifest names the release" bash -c "python3 '$REPO/lib/backup.py' ma
 ARGS=(--uninstall)
 # back up first: yes; include the mods: yes; remove: yes
 check "uninstall, backing up first" windowed 7thdroid.sh yes yes yes
-check "the backup and mods questions come first" bash -c "grep '^question' '$T/zenity.log' | head -n 2 | tail -n 1 | grep -q 'Include.*your.*mods'"
+check "the backup and mods questions come first" bash -c "grep '^question' '$T/ui.log' | head -n 2 | tail -n 1 | grep -q 'Include.*your.*mods'"
 check "a second backup" test "$(backups | wc -l)" -eq 2
-check "the done text names it" grep -q "Your.*backup.*is.*$T/backups/7thDroid-" "$T/zenity.log"
+check "the done text names it" grep -q "Your.*backup.*is.*$T/backups/7thDroid-" "$T/ui.log"
 check "prefix removed" test ! -e "$CD"
 check "backups kept" test -f "$B"
 ARGS=(--install --version stable --copy-game)
 # warning: Continue; the Steam copy; restore: the older backup (the list is newest first after "Don't restore")
 check "reinstall with a restore" windowed 7thdroid.sh yes 0 2
-check "the restore was offered" grep -qF "Don\\'t\\ restore" "$T/zenity.log"
-check "the done window names the release as people do" grep -q 'installed.*for.*FINAL.*FANTASY.*VII.*Steam.*2026.*release' "$T/zenity.log"
-check "and never by 7th Heaven's internal name" bash -c "! grep -q SteamReRelease '$T/zenity.log'"
+check "the restore was offered" grep -qF "Don't restore" "$T/ui.log"
+check "the done window names the release as people do" grep -q 'installed.*for.*FINAL.*FANTASY.*VII.*Steam.*2026.*release' "$T/ui.log"
+check "and never by 7th Heaven's internal name" bash -c "! grep -q SteamReRelease '$T/ui.log'"
 check "saves restored into workingdir" grep -qx slot1 "$WD/save/save00.ff7"
 check "profiles restored" test -f "$WS/profiles/Favourite.xml"
 check "7th Heaven settings restored" grep -q '<AppLanguage>de</AppLanguage>' "$WS/settings.xml"
@@ -488,13 +490,13 @@ check "menu: launch" windowed 7thdroid.sh 0
 check "the FFNx settings merged in once FFNx exists" grep -qx 'renderer_backend = 5' "$WD/FFNx.toml"
 check "FFNx's new options kept" grep -qx 'new_key = 1' "$WD/FFNx.toml"
 check "nothing left pending" test ! -e "$WD/FFNx.toml.7thdroid-restore"
-check "the menu names the release as people do" bash -c "grep -m1 '^list' '$T/zenity.log' | grep -q 'FINAL.*FANTASY.*VII.*Steam.*2026.*release'"
-check "and never by 7th Heaven's internal name" bash -c "! grep -q SteamReRelease '$T/zenity.log'"
+check "the menu names the release as people do" bash -c "grep -m1 '^menu' '$T/ui.log' | grep -q 'FINAL.*FANTASY.*VII.*Steam.*2026.*release'"
+check "and never by 7th Heaven's internal name" bash -c "! grep -q SteamReRelease '$T/ui.log'"
 : > "$STUB_LOG"
 # menu: Update or repair (after Launch and Launch with Steam); warning: Continue; the Steam copy; Stable;
 # keep the game copy; no backup
 check "menu: update or repair" windowed 7thdroid.sh 2 yes 0 0 yes no
-check "it doesn't ask again whether to update" bash -c "! grep -q 'Run.*its.*installer.*again' '$T/zenity.log'"
+check "it doesn't ask again whether to update" bash -c "! grep -q 'Run.*its.*installer.*again' '$T/ui.log'"
 check "7th Heaven's installer ran" grep -q '7thHeaven-v4.6.0.0_Release.exe' "$STUB_LOG"
 cleanup
 
@@ -537,7 +539,7 @@ rm -f "$SAVE/save00.ff7"
 ARGS=()
 # menu: Restore a backup; the newest backup (the Steam 2013 one); restore: yes
 check "menu: restore a backup" windowed 7thdroid.sh 3 0 yes
-check "the backups listed newest first" bash -c "grep '^list' '$T/zenity.log' | sed -n 2p | grep -q 'TRUE 0 [^F]*without.*mods FALSE 1 2026-11-01'"
+check "the backups listed newest first" bash -c "grep -m1 '^choose' '$T/ui.log' | grep -q 'option: [^|]*without[^|]*mods[^|]* | option: 2026-11-01'"
 check "the save is back from the menu" grep -qx slot1 "$SAVE/save00.ff7"
 head -c "$(( $(stat -c %s "$B") / 2 ))" "$B" > "$T/backups/7thDroid-2026-11-09_235959.tar"
 echo changed > "$SAVE/save00.ff7"
@@ -667,20 +669,20 @@ ARGS=(--version stable)
 # menu: Install; warning: Continue; the Heroic copy; copy the game: yes; menu: closed
 check "installer succeeds" windowed 7thdroid.sh 0 yes 0 yes
 CD=$(own_prefix)
-check "the menu offered only Install" bash -c "grep -m1 '^list' '$T/zenity.log' | grep -F 'Install\\ 7th\\ Heaven' | grep -vqF 'Launch'"
-check "the warning comes first" bash -c "grep -m1 '^question' '$T/zenity.log' | grep -F 'THIS SOFTWARE IS EXPERIMENTAL' | grep -qF -- '--ok-label=Continue'"
-check "copies offered in a list" grep -q '^list .*--radiolist' "$T/zenity.log"
-check "progress window shows the steps" grep -q '^progress-line # Installing 7th Heaven' "$T/zenity.log"
-check "backslashes reach zenity escaped" grep -qF 'to C:\\7th Heaven.' "$T/zenity.log"
-check "no 'close it to continue' note" bash -c "! grep -q 'close it to continue' '$T/zenity.log'"
+check "the menu offered only Install" bash -c "grep -m1 '^menu' '$T/ui.log' | grep -F 'Install 7th Heaven' | grep -vqF 'Launch'"
+check "the warning comes first" bash -c "grep -m1 '^question' '$T/ui.log' | grep -F 'THIS SOFTWARE IS EXPERIMENTAL' | grep -qF 'ok: Continue'"
+check "copies offered in a list" grep -q '^choose ' "$T/ui.log"
+check "progress window shows the steps" grep -q '^progress-line Installing 7th Heaven' "$T/ui.log"
+check "backslashes reach the window as they are" grep -qF 'to C:\7th Heaven.' "$T/ui.log"
+check "no 'close it to continue' note" bash -c "! grep -q 'close it to continue' '$T/ui.log'"
 check "game copied into the prefix" test -f "$CD/pfx/drive_c/FINAL FANTASY VII/FFVII.exe"
-check "every question before any work" bash -c "awk '/^proton-run/ { work = 1 } work && /^(question|list|entry|file-selection) / { bad = 1 } /^info / { exit } END { exit bad || !work }' '$T/zenity.log'"
+check "every question before any work" bash -c "awk '/^proton-run/ { work = 1 } work && /^(question|choose|entry|paths) / { bad = 1 } /^done / { exit } END { exit bad || !work }' '$T/ui.log'"
 check "FF7Exe is the copy, on C:" grep -qF '<FF7Exe>C:\FINAL FANTASY VII\FFVII.exe</FF7Exe>' <(settings "$CD")
 check "no shortcuts asked or added" test ! -e "$T/opt/droiddeck-apps/7thheaven" -a ! -e "$T/.local/share/applications/7th-heaven.desktop"
 check "no Steam entry for a GOG copy" test ! -e "$STEAM_ROOT/userdata/12345/config/shortcuts.vdf"
-check "says it is done" grep -qF 'info --title=7thDroid --info --no-markup --width=700 --text=7th\ Heaven\ 4.6.0\ is\ installed\ for\ FINAL\ FANTASY\ VII\,\ GOG' "$T/zenity.log"
-check "back to the full menu" bash -c "grep '^list\|^info' '$T/zenity.log' | tail -n 1 | grep -qF 'Uninstall\ 7th\ Heaven'"
-check "no shortcuts item" bash -c "! grep -q 'recreate\\ shortcuts' '$T/zenity.log'"
+check "says it is done" grep -qF 'done | text: 7th Heaven 4.6.0 is installed for FINAL FANTASY VII, GOG' "$T/ui.log"
+check "back to the full menu" bash -c "grep '^menu\|^done' '$T/ui.log' | tail -n 1 | grep -qF 'Uninstall 7th Heaven'"
+check "no shortcuts item" bash -c "! grep -q 'recreate shortcuts' '$T/ui.log'"
 ARGS=()
 : > "$STUB_LOG"
 check "menu: launch" windowed 7thdroid.sh 0
@@ -692,10 +694,10 @@ check "Direct3D 11 in place of Auto" grep -qx 'renderer_backend = 3' "$CD/pfx/dr
 check "Steam Compatibility off" grep -qx 'enable_steam_achievements = false' "$CD/pfx/drive_c/FINAL FANTASY VII/FFNx.toml"
 check "menu: uninstall declined" windowed 7thdroid.sh 6 cancel cancel 7
 check "declining keeps everything" test -f "$CD/pfx/drive_c/7th Heaven/7th Heaven.exe"
-check "the uninstall warning" grep -qF 'WARNING: THIS WILL PERMANENTLY DELETE ANY FF7 SAVES IN THE 7TH HEAVEN PREFIX.' "$T/zenity.log"
+check "the uninstall warning" grep -qF 'WARNING: THIS WILL PERMANENTLY DELETE ANY FF7 SAVES IN THE 7TH HEAVEN PREFIX.' "$T/ui.log"
 before=$(other_prefixes)
 check "menu: uninstall, backing up first" windowed 7thdroid.sh 6 yes yes
-check "back to a menu with only Install" bash -c "grep '^list' '$T/zenity.log' | tail -n 1 | grep -F 'Install\\ 7th\\ Heaven' | grep -vqF 'Launch'"
+check "back to a menu with only Install" bash -c "grep '^menu' '$T/ui.log' | tail -n 1 | grep -F 'Install 7th Heaven' | grep -vqF 'Launch'"
 check "prefix removed" test ! -e "$CD"
 check "launcher and state removed" test ! -e "$T/.local/share/7thdroid"
 check "downloads removed" test ! -e "$T/.cache/7thdroid"
@@ -710,8 +712,8 @@ mkdir -p "$T/Download"
 echo stub > "$T/Download/setup_final_fantasy_vii_2.0_(gog).exe"
 ARGS=(--install --version stable)
 check "installer succeeds" windowed 7thdroid.sh yes 1 "$T/Download/setup_final_fantasy_vii_2.0_(gog).exe" "$T/Games/FF7"
-check "no copy offered for a game it installed" bash -c "! grep -q 'Copy\\\\ FINAL' '$T/zenity.log'"
-check "file picker filtered to installers" grep -q '^file-selection .*--file-filter=GOG\\ installer' "$T/zenity.log"
+check "no copy offered for a game it installed" bash -c "! grep -q 'Copy FINAL' '$T/ui.log'"
+check "file picker filtered to installers" grep -q '^paths .*filter: GOG installer' "$T/ui.log"
 check "game installed where chosen" test -f "$T/Games/FF7/FFVII.exe"
 cleanup
 
@@ -724,7 +726,7 @@ check "Quit stops the installer" test $? -eq 130
 check "no prefix made" test ! -e "$(own_prefix)"
 ARGS=(--version stable)
 check "from the menu, the menu comes back" windowed 7thdroid.sh 0 cancel
-check "it showed the menu twice" test "$(grep -c '^list' "$T/zenity.log")" -eq 2
+check "it showed the menu twice" test "$(grep -c '^menu' "$T/ui.log")" -eq 2
 check "still no prefix" test ! -e "$(own_prefix)"
 cleanup
 
@@ -744,14 +746,14 @@ check "says why" grep -q "no terminal or window to ask in" "$T/out.log"
 check "no prefix made" test ! -e "$(own_prefix)"
 cleanup
 
-echo "DroidDeck older than 0.6.7: asks for an update"
+echo "DroidDeck older than 0.6.9: asks for an update"
 fixture
 mkdir -p "$T/ddbin"
 cp "$DD_BIN"/* "$T/ddbin/" 2>/dev/null
 sed -i 's/^def build_key(/def _old_build_key(/' "$T/ddbin/steam-compatibility"
 export DROIDDECK_BIN=$T/ddbin DROIDDECK_PROTON_EXTRA=$T/must-not-run
 check "stops" bash -c "! bash '$REPO/7thdroid.sh' --install --yes --version stable >'$T/out.log' 2>&1"
-check "asks for DroidDeck 0.6.7 or newer" grep -q "needs DroidDeck 0.6.7 or newer" "$T/out.log"
+check "asks for DroidDeck 0.6.9 or newer" grep -q "needs DroidDeck 0.6.9 or newer" "$T/out.log"
 check "the missing piece is in the log" grep -q "steam-compatibility: build_key" "$T/.local/state/7thdroid/install.log"
 check "nothing downloaded or made" test ! -e "$(own_prefix)"
 cleanup
@@ -765,8 +767,8 @@ export DROIDDECK_PROTON_RUN=$T/none
 ARGS=(--install)
 windowed 7thdroid.sh yes
 check "installer stops" test $? -ne 0
-check "the log is named once" test "$(grep '^error' "$T/zenity.log" | grep -o 'install\.log' | wc -l)" -eq 1
-check "the error window points to Save logs" bash -c "grep '^error' '$T/zenity.log' | grep -q 'Save.*logs.*collects.*every.*log'"
+check "the log is named once" test "$(grep '^error' "$T/ui.log" | grep -o 'install\.log' | wc -l)" -eq 1
+check "the error window points to Save logs" bash -c "grep '^error' '$T/ui.log' | grep -q 'Save.*logs.*collects.*every.*log'"
 cleanup
 
 echo "Missing DroidDeck"

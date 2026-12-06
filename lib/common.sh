@@ -59,7 +59,7 @@ run() {
   "$@"
 }
 
-# Asking needs a terminal or zenity; without either only --yes runs can go on.
+# Asking needs a terminal or the window; without either only --yes runs can go on.
 can_ask() {
   [ "$UI_MODE" != none ] || die "There is no terminal or window to ask in. Run this from a terminal, or use the 7thDroid AppImage."
 }
@@ -73,7 +73,7 @@ ask() {
     return
   fi
   can_ask
-  if [ "$UI_MODE" = zenity ]; then
+  if [ "$UI_MODE" = gui ]; then
     ui_ask "$__var" "$question" "$default"
     return
   fi
@@ -91,7 +91,7 @@ ask_yn() {
     return
   fi
   can_ask
-  if [ "$UI_MODE" = zenity ]; then
+  if [ "$UI_MODE" = gui ]; then
     ui_ask_yn "$question" "$default"
     return
   fi
@@ -121,7 +121,7 @@ choose() {
     return
   fi
   can_ask
-  if [ "$UI_MODE" = zenity ]; then
+  if [ "$UI_MODE" = gui ]; then
     ui_choose "$__var" "$question" "$@"
     return
   fi
@@ -138,7 +138,7 @@ choose() {
 pause() {
   [ "$ASSUME_YES" = 1 ] && return
   can_ask
-  [ "$UI_MODE" = zenity ] && { ui_pause "$*"; return; }
+  [ "$UI_MODE" = gui ] && { ui_pause "$*"; return; }
   read -r -p "    $* Press Enter to continue... " _ || true
 }
 

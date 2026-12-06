@@ -6,7 +6,7 @@
 show_warning() {
   local text
   text=$(cat "$ASSETS_DIR/WARNING.txt")
-  if [ "$UI_MODE" = zenity ] && [ "$ASSUME_YES" != 1 ]; then
+  if [ "$UI_MODE" = gui ] && [ "$ASSUME_YES" != 1 ]; then
     ui_warning "$text"
   else
     printf '\n%s%s%s\n' "$C_BOLD" "$(fold -s -w 100 <<< "$text")" "$C_RESET"

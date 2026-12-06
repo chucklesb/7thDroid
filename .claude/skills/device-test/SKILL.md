@@ -116,16 +116,37 @@ Only when the user asks: it starts the user's real 7th Heaven.
   `$CTL wait game --timeout 180`, a screenshot (Read it), `$CTL pacing --seconds 20` if the game is
   running, then `$CTL quit` and read `launch.log`.
 - Through 7thDroid's menu: the menu's launch sets FFNx options first, so it is the path users take.
-  It needs the tile (an AppImage added with Desktop > Add an app): `$CTL ui click rail-desktop`,
-  `$CTL ui dump` to find the tile's text, `$CTL ui click --match "7thDroid"`, then screenshots
-  and `input tap` on the zenity windows. Not yet tried by this skill: go step by step, with a
-  screenshot after each tap, and record what works here.
 
-## Not usable on this device (yet)
+## menu (the window, driven like a player would)
 
-A Konsole window on the LXQt desktop (`start desktop`, then `nohup setsid konsole -e bash ...`)
-renders as corrupted noise on this phone's Adreno 710, so the typed-answers menu can't be driven
-that way. Use option-driven `guest` runs instead.
+Run the deployed tree in a tile-like gamescope session; with no terminal and a display it opens
+7thDroid's GTK window (lib/ui_gtk.py). Add `--dry-run` and every task the menu starts is a dry run:
+
+```bash
+$CTL run /usr/bin/bash /root/Storage/Download/7thDroid-dev/7thdroid.sh --dry-run
+$CTL wait ready --timeout 120
+adb shell input tap 167 977        # hide DroidDeck's on-screen controls (its "-" button; landscape, this phone)
+```
+
+- Controller: `$CTL input pad up|down|left|right` moves the focus, `a` selects, `lb`/`rb` switch tabs
+  (menu: Play / Manage / Logs; tasks: Progress / Log), `input stick right 0 -1 --hold 600` scrolls.
+  B does nothing. The pad is DroidDeck's virtual "Xbox 360 Controller", read from `/dev/input`.
+- Touch: `$CTL input tap X Y` in session pixels (`state` → `session.output`), or Android taps
+  (`adb shell input tap`, screen pixels) when DroidDeck's touch mode is **direct**; in **touchpad**
+  mode a tap clicks wherever the pointer is.
+- Screenshot after every step and Read it. The window's log is `/root/.local/state/7thdroid/ui.log`.
+- The installed tile: `$CTL ui click rail-desktop`, then `$CTL ui click --match "7thDroid Canary AppImage"`
+  (or "7thDroid AppImage"). A test AppImage is built with `packaging/build-appimage.sh` (WSL has the
+  tools) and added with Desktop > Add (the + button) > AppImage > Choose file.
+
+## Device notes
+
+- Settings worth changing for a test, and restoring after: `$CTL prefs set session nativeUserland
+  true|false --type bool` (Run without proot), `orientation 1 --type int` (portrait; `--type remove`
+  for the default), `touch direct|touchpad`, `displayResolution.steam screen` (match screen for
+  non-tile runs; tiles use `displayResolution.lxqt`). They apply from the next session.
+- DroidDeck rotates a running session, but X11 programs keep their first size (letterboxed) until the
+  next session; test portrait by starting the session in portrait.
 
 ## After
 

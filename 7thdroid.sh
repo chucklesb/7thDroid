@@ -121,6 +121,7 @@ esac
 
 ui_init
 if [ -z "$TASK" ]; then
+  trap ui_close EXIT
   run_menu
   exit 0
 fi
@@ -128,8 +129,18 @@ fi
 # Saving logs keeps a log of its own, so install.log stays the last install's.
 [ "$TASK" = save-logs ] && LOG_FILE=$STATE_DIR/save-logs.log
 start_log
-ui_progress_start
-trap 'ui_progress_stop; finish_log' EXIT
+case $TASK in
+  install) title="Installing 7th Heaven" ;;
+  uninstall) title="Uninstalling 7th Heaven" ;;
+  backup) title="Backing up 7th Heaven" ;;
+  restore) title="Restoring a backup" ;;
+  save-logs) title="Saving logs" ;;
+  steam-shortcut) title="Adding 7th Heaven to Steam" ;;
+  *) title="Updating FFNx" ;;
+esac
+[ "$DRY_RUN" = 1 ] && title="$title (dry run)"
+ui_progress_start "$title"
+trap 'ui_progress_stop; ui_close; finish_log' EXIT
 printf '%s%s%s - 7th Heaven for FINAL FANTASY VII on DroidDeck\n' "$C_BOLD" "$APP_NAME" "$C_RESET"
 [ "$TASK" = install ] && show_warning
 info "Log: $LOG_FILE"

@@ -47,7 +47,7 @@ preflight() {
   if ! outdated=$(python "$LIB_DIR/proton_tool.py" check "$DROIDDECK_BIN" 2>&1); then
     debug "DroidDeck's helpers lack what $APP_NAME uses:"
     while IFS= read -r line; do debug "  $line"; done <<< "$outdated"
-    die "This DroidDeck is too old for $APP_NAME, which needs DroidDeck 0.6.7 or newer (its DroidDeck-Proton support).
+    die "This DroidDeck is too old for $APP_NAME, which needs DroidDeck 0.6.9 or newer (its DroidDeck-Proton support, and GTK 3 for $APP_NAME's window).
 Update the DroidDeck app, then open $APP_NAME again."
   fi
   debug "droiddeck-proton-run: $PROTON_RUN"

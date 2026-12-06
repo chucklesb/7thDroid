@@ -63,15 +63,39 @@ ready_to_launch() {
   return 1
 }
 
+# menu_choose VAR "Status" "Note" LABEL ACTION... - the menu: tabs in the window (each action has its
+# tab), a numbered list in a terminal. VAR gets the chosen item's index.
+menu_choose() {
+  local __var=$1 status=$2 note=$3 labels=() items=() tab
+  shift 3
+  while [ $# -ge 2 ]; do
+    case $2 in
+      install) tab=Install ;;
+      update|backup|restore|uninstall) tab=Manage ;;
+      log|logs) tab=Logs ;;
+      *) tab=Play ;;
+    esac
+    labels+=("$1") items+=("$1" "$tab")
+    shift 2
+  done
+  if [ "$UI_MODE" = gui ]; then
+    ui_menu "$__var" "$status" "$note" "${items[@]}"
+  else
+    choose "$__var" "$status${note:+
+
+$note}" "${labels[@]}"
+  fi
+}
+
 run_menu() {
-  local labels actions pick action note
+  local labels actions pick action note items i
   can_ask
   # Closing the menu is how you leave it.
   UI_CANCEL_STATUS=0
   while true; do
     COMPATDATA='' SOURCE_KIND='' SEVENTH_TAG='' FF7_VERSION=''
     if ! installed; then
-      choose pick "7th Heaven is not installed yet." "Install 7th Heaven" "Save logs" "Quit"
+      menu_choose pick "7th Heaven is not installed yet." "" "Install 7th Heaven" install "Save logs" logs "Quit" quit
       case $pick in
         0) run_task --install ;;
         1) run_task --save-logs ;;
@@ -84,19 +108,21 @@ run_menu() {
       if ffnx_installed; then
         labels+=("Launch 7th Heaven with Steam") actions+=(steam)
       else
-        note="
-
-Launch 7th Heaven and play FF7 once first: 7th Heaven sets up its game driver then, and \"Launch 7th Heaven with Steam\" appears here after that."
+        note="Launch 7th Heaven and play FF7 once first: 7th Heaven sets up its game driver then, and \"Launch 7th Heaven with Steam\" appears here after that."
       fi
     fi
     labels+=("Update or repair 7th Heaven" "Back up 7th Heaven" "Restore a backup" "Show the last log" "Save logs" "Uninstall 7th Heaven" "Quit")
     actions+=(update backup restore log logs uninstall quit)
-    choose pick "7th Heaven ${SEVENTH_TAG:+$SEVENTH_TAG }is installed for FINAL FANTASY VII${FF7_VERSION:+, $(ff7_release_label "$FF7_VERSION")}.$note" "${labels[@]}"
+    items=()
+    for i in "${!labels[@]}"; do items+=("${labels[$i]}" "${actions[$i]}"); done
+    menu_choose pick "7th Heaven ${SEVENTH_TAG:+$SEVENTH_TAG }is installed for FINAL FANTASY VII${FF7_VERSION:+, $(ff7_release_label "$FF7_VERSION")}." "$note" "${items[@]}"
     action=${actions[$pick]}
     case $action in
       launch)
         ready_to_launch || continue
         apply_ffnx_settings 0
+        # 7th Heaven gets the screen: the window closes first.
+        ui_close
         exec bash "$LAUNCHER" ;;
       steam) launch_with_steam ;;
       update) run_task --install --update ;;
@@ -108,8 +134,8 @@ Launch 7th Heaven and play FF7 once first: 7th Heaven sets up its game driver th
           run_task --restore
         fi ;;
       log)
-        if [ "$UI_MODE" = zenity ]; then
-          zen --text-info --width=1000 --height=700 --filename="$LOG_FILE" || true
+        if [ "$UI_MODE" = gui ]; then
+          ui_text "The last log" "$LOG_FILE"
         else
           less "$LOG_FILE" 2>/dev/null || cat "$LOG_FILE"
         fi ;;

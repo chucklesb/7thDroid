@@ -1,13 +1,20 @@
 #!/bin/sh
-# Builds 7thDroid-<version>-<arch>.AppImage in dist/: 7thDroid's scripts plus a zenity 3.44 (GTK 3)
-# bundled with sharun. Runs in ghcr.io/pkgforge-dev/archlinux after pkgforge-dev/anylinux-setup-action,
-# following pkgforge-dev/Zenity-GTK3-AppImage. A pre-release VERSION (X.Y.Z-beta.1) builds
-# 7thDroid-Canary-<version>-<arch>.AppImage instead.
+# Builds dist/7thDroid-<version>-aarch64.AppImage: 7thDroid's scripts in a SquashFS image behind the
+# AppImage type2 runtime for aarch64. Nothing else is bundled; the window runs on DroidDeck's own
+# python3 and GTK 3 (lib/ui_gtk.py), so the AppImage unpacks and runs with and without proot.
+# A pre-release VERSION (X.Y.Z-beta.1) builds 7thDroid-Canary-<version>-aarch64.AppImage instead.
+#
+# Runs on any Linux, x86_64 included. Needs curl, sha256sum, mksquashfs and unsquashfs
+# (squashfs-tools), python3, and 7z (p7zip) for the second unpacking check.
 set -eu
 
-ARCH=$(uname -m)
+ARCH=aarch64
+# The AppImage project's static runtime. DroidDeck never runs it (it unpacks AppImages), but reads its
+# ELF header to tell an ARM64 AppImage from an x86_64 one.
+RUNTIME_TAG=20251108
+RUNTIME_SHA256=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444
+RUNTIME_URL=https://github.com/AppImage/type2-runtime/releases/download/$RUNTIME_TAG/runtime-$ARCH
 VERSION=$(cat VERSION)
-ZENITY_BRANCH=zenity-3-44
 
 # DroidDeck installs a pre-release as a tile beside the GitHub release, so it is named "7thDroid
 # Canary" and gets a red icon. DroidDeck takes a tile's icon from the largest <Icon>.png anywhere in
@@ -16,62 +23,76 @@ case $VERSION in
   *-*)
     APP_TITLE="7thDroid Canary" ICON_NAME=7thdroid-canary
     OUTNAME="7thDroid-Canary-$VERSION-$ARCH.AppImage"
-    mkdir -p /tmp/canary
-    sed -e "s/^Name=.*/Name=$APP_TITLE/" -e "s/^Icon=.*/Icon=$ICON_NAME/" \
-      -e 's/^Comment=.*/Comment=Testing build of 7thDroid, the 7th Heaven installer for DroidDeck/' \
-      packaging/7thDroid.desktop > /tmp/canary/7thDroid.desktop
-    DESKTOP=/tmp/canary/7thDroid.desktop ICON="$PWD/packaging/$ICON_NAME.png" ;;
+    ICON="packaging/$ICON_NAME.png" ;;
   *)
     APP_TITLE=7thDroid ICON_NAME=7th-heaven
     OUTNAME="7thDroid-$VERSION-$ARCH.AppImage"
-    DESKTOP="$PWD/packaging/7thDroid.desktop" ICON="$PWD/assets/$ICON_NAME.png" ;;
+    ICON="assets/$ICON_NAME.png" ;;
 esac
 
-pacman -Syu --noconfirm base-devel git itstool libxtst meson xorg-server-xvfb
-get-debloated-pkgs gtk3-mini libxml2-mini glycin-mini
+rm -rf build
+mkdir -p build/AppDir/share/7thdroid dist
+APPDIR=build/AppDir
 
-rm -rf /tmp/zenity
-git clone --depth 1 --branch "$ZENITY_BRANCH" https://gitlab.gnome.org/GNOME/zenity.git /tmp/zenity
-meson setup /tmp/zenity/build /tmp/zenity --buildtype=release --prefix=/usr
-meson compile -C /tmp/zenity/build
-meson install --no-rebuild -C /tmp/zenity/build
+# The AppDir: AppRun, the tile's .desktop and icon, and the scripts.
+cp -r 7thdroid.sh lib assets LICENSE README.md VERSION "$APPDIR/share/7thdroid/"
+find "$APPDIR" -name __pycache__ -type d -prune -exec rm -rf {} +
+cp packaging/AppRun "$APPDIR/AppRun"
+sed -e "s/^Name=.*/Name=$APP_TITLE/" -e "s/^Icon=.*/Icon=$ICON_NAME/" packaging/7thDroid.desktop > "$APPDIR/7thDroid.desktop"
+case $VERSION in
+  *-*) sed -i 's/^Comment=.*/Comment=Testing build of 7thDroid, the 7th Heaven installer for DroidDeck/' "$APPDIR/7thDroid.desktop" ;;
+esac
+cp "$ICON" "$APPDIR/$ICON_NAME.png"
+cp "$ICON" "$APPDIR/.DirIcon"
+find "$APPDIR" -type d -exec chmod 755 {} +
+find "$APPDIR" -type f -exec chmod 644 {} +
+chmod 755 "$APPDIR/AppRun" "$APPDIR/share/7thdroid/7thdroid.sh"
 
-export ARCH
-export OUTPATH=./dist
-export OUTNAME DESKTOP ICON
-export MAIN_BIN=zenity
-export URUNTIME_PRELOAD=1
-# Software rendering only: dialogs draw the same everywhere, gamescope included.
-export ALWAYS_SOFTWARE=1
+# What DroidDeck can't unpack or run without proot must never come back: hard links (Android refuses
+# them to apps) and programs of our own (the bundled zenity's glibc was killed by Android's seccomp).
+links=$(find "$APPDIR" -type f -links +1)
+[ -z "$links" ] || { printf 'Hard links in the AppDir:\n%s\n' "$links" >&2; exit 1; }
+elves=$(find "$APPDIR" -type f -exec sh -c 'head -c 4 "$1" | grep -q "ELF" && echo "$1"' _ {} \;)
+[ -z "$elves" ] || { printf 'Programs in the AppDir:\n%s\n' "$elves" >&2; exit 1; }
 
-quick-sharun /usr/bin/zenity
+# The image: fixed owner and times, so the same sources give the same bytes.
+epoch=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || echo 0)}
+mksquashfs "$APPDIR" build/image.sqfs -root-owned -noappend -no-xattrs -comp gzip \
+  -all-time "$epoch" -mkfs-time "$epoch" -quiet
+curl -fsSL --retry 4 -o build/runtime "$RUNTIME_URL"
+echo "$RUNTIME_SHA256  build/runtime" | sha256sum -c - >/dev/null \
+  || { echo "The runtime from $RUNTIME_URL doesn't have the pinned SHA-256." >&2; exit 1; }
+cat build/runtime build/image.sqfs > "dist/$OUTNAME"
+chmod 755 "dist/$OUTNAME"
 
-mkdir -p AppDir/share/7thdroid
-cp -r 7thdroid.sh lib assets LICENSE README.md VERSION AppDir/share/7thdroid/
-# Our AppRun replaces sharun's, so sharun's environment is applied to zenity only.
-rm -f AppDir/AppRun
-cp packaging/AppRun AppDir/AppRun
-cp packaging/zenity AppDir/7thdroid-zenity
-chmod +x AppDir/AppRun AppDir/7thdroid-zenity AppDir/share/7thdroid/7thdroid.sh
-
-quick-sharun --make-appimage
-
-# Smoke test: unpack the AppImage as DroidDeck does, then run its zenity and scripts.
-rm -rf /tmp/check
-mkdir -p /tmp/check
-cp dist/"$OUTNAME" /tmp/check/
-(
-  cd /tmp/check
-  ./"$OUTNAME" --appimage-extract >/dev/null
-  # squashfs-root can be a link to the unpacked folder; DroidDeck resolves it the same way.
-  if [ -d squashfs-root ]; then root=$(readlink -f squashfs-root); else root=$PWD/AppDir; fi
-  head -n 1 "$root/AppRun" | grep -qx '#!/bin/bash'
-  # The tile's name and icon, found the way DroidDeck finds them.
-  grep -qx "Name=$APP_TITLE" "$root"/*.desktop || { echo "the AppImage is not named $APP_TITLE" >&2; exit 1; }
-  find "$root" -maxdepth 8 -name "$ICON_NAME.png" | grep -q . || { echo "no $ICON_NAME.png in the AppImage" >&2; exit 1; }
-  status=0
-  APPDIR=$root xvfb-run -a "$root/7thdroid-zenity" --info --text=7thDroid --timeout=2 || status=$?
-  [ "$status" -eq 5 ] || { echo "zenity did not open a window (exit $status)" >&2; exit 1; }
-  bash "$root/share/7thdroid/7thdroid.sh" --help >/dev/null
+# Smoke test: unpack it as DroidDeck does when its own runtime can't (always, without proot):
+# unsquashfs at the end of the ELF runtime, and 7-Zip.
+offset=$(python3 - "dist/$OUTNAME" <<'EOF'
+import struct, sys
+with open(sys.argv[1], "rb") as f:
+    head = f.read(64)
+shoff = struct.unpack_from("<Q", head, 0x28)[0]
+shentsize, shnum = struct.unpack_from("<HH", head, 0x3A)
+print(shoff + shentsize * shnum)
+EOF
 )
-echo "Built dist/$OUTNAME"
+unsquashfs -q -n -no-xattrs -o "$offset" -d build/check "dist/$OUTNAME" >/dev/null
+root=build/check
+head -n 1 "$root/AppRun" | grep -qx '#!/bin/bash' || { echo "AppRun isn't a bash script" >&2; exit 1; }
+[ -x "$root/AppRun" ] || { echo "AppRun isn't executable" >&2; exit 1; }
+# The tile's name and icon, found the way DroidDeck finds them.
+grep -qx "Name=$APP_TITLE" "$root"/*.desktop || { echo "the AppImage is not named $APP_TITLE" >&2; exit 1; }
+find "$root" -maxdepth 8 -name "$ICON_NAME.png" | grep -q . || { echo "no $ICON_NAME.png in the AppImage" >&2; exit 1; }
+[ -z "$(find "$root" -type f -links +1)" ] || { echo "the image has hard links" >&2; exit 1; }
+bash "$root/share/7thdroid/7thdroid.sh" --help >/dev/null
+python3 -c 'import ast, sys
+for path in sys.argv[1:]:
+    ast.parse(open(path, encoding="utf-8").read(), path)' "$root"/share/7thdroid/lib/*.py
+if command -v 7z >/dev/null 2>&1; then
+  if 7z x -tSquashFS -y -obuild/check-7z "dist/$OUTNAME" >/dev/null 2>&1 && [ -f build/check-7z/AppRun ]; then
+    echo "7-Zip unpacks it too."
+  else
+    echo "Note: 7-Zip can't unpack it (DroidDeck tries unsquashfs first, which can)." >&2
+  fi
+fi
+echo "Built dist/$OUTNAME ($(wc -c < "dist/$OUTNAME") bytes)"

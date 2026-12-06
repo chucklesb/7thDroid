@@ -30,16 +30,19 @@ jobs:
           path: droiddeck
           sparse-checkout: tools/linuxfs/overlay/usr/local/bin
       - name: Lint
-        run: shellcheck -x 7thdroid.sh packaging/AppRun tests/test_install.sh tests/stubs/droiddeck-proton-run tests/stubs/zenity tests/stubs/innoextract && shellcheck -s sh packaging/build-appimage.sh packaging/zenity
+        run: shellcheck -x 7thdroid.sh packaging/AppRun tests/test_install.sh tests/stubs/droiddeck-proton-run tests/stubs/innoextract && shellcheck -s sh packaging/build-appimage.sh
+      # GTK 3 for Python and a virtual display, so the window's own tests run too.
+      - name: Install GTK 3 for Python
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-3.0 xvfb
       - name: Unit tests
-        run: DROIDDECK_SRC=$PWD/droiddeck python3 -m unittest discover -s tests
+        run: DROIDDECK_SRC=$PWD/droiddeck xvfb-run -a /usr/bin/python3 -m unittest discover -s tests -v
       - name: Installer tests
         run: DROIDDECK_SRC=$PWD/droiddeck bash tests/test_install.sh
 
   build:
     needs: test
-    runs-on: ubuntu-24.04-arm
-    container: ghcr.io/pkgforge-dev/archlinux:latest
+    # The AppImage holds only scripts, so it builds on any runner; only its runtime is aarch64.
+    runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ steps.version.outputs.prerelease }}
@@ -68,7 +71,8 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
-      - uses: pkgforge-dev/anylinux-setup-action@0964f2258d6c93d1391359978dde081fd8b3c6af # v2
+      - name: Install the build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends squashfs-tools p7zip-full
       - name: Build the AppImage
         run: /bin/sh packaging/build-appimage.sh
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0

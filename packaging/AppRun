@@ -1,6 +1,6 @@
 #!/bin/bash
-# The AppImage's entry point. Only the bundled zenity runs with the AppImage's own libraries and
-# hooks (7thdroid-zenity), so Proton, Python and the rest of DroidDeck see their usual environment.
+# The AppImage's entry point. The AppImage holds only 7thDroid's scripts: they run on DroidDeck's own
+# bash and python3, and the window on its GTK 3, so nothing in here depends on proot.
 APPDIR=${APPDIR:-$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")}
-export UI_ZENITY=$APPDIR/7thdroid-zenity SEVENTHDROID_APPIMAGE=1
+export SEVENTHDROID_APPIMAGE=1
 exec bash "$APPDIR/share/7thdroid/7thdroid.sh" "$@"

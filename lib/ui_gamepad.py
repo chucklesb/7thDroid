@@ -1,0 +1,232 @@
+"""Controller input for 7thDroid's window.
+
+DroidDeck gives Linux programs its controllers (physical ones and the on-screen pad) as evdev
+gamepads under /dev/input ("Xbox 360 Controller (0)", "Generic HID Gamepad 1"), through its
+preloaded input library. They are read here with plain os.read and ioctl, without libraries.
+
+Mapper turns raw events into the window's actions; it does no I/O, so it is tested on its own:
+  D-pad / left stick -> "up", "down", "left", "right" (repeating while held)
+  A                  -> "activate"
+  LB / RB            -> "prev_tab" / "next_tab"
+  right stick (Y)    -> ("scroll", amount) while held
+B and the other buttons do nothing.
+"""
+
+import fcntl
+import glob
+import os
+import struct
+import time
+
+EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
+BTN_SOUTH, BTN_TL, BTN_TR = 304, 310, 311
+BTN_DPAD_UP, BTN_DPAD_DOWN, BTN_DPAD_LEFT, BTN_DPAD_RIGHT = 544, 545, 546, 547
+ABS_X, ABS_Y, ABS_RX, ABS_RY = 0, 1, 3, 4
+ABS_HAT0X, ABS_HAT0Y = 16, 17
+
+# struct input_event on 64-bit Linux: timeval (two longs), type, code, value
+EVENT = struct.Struct("llHHi")
+ABSINFO = struct.Struct("6i")  # value, minimum, maximum, fuzz, flat, resolution
+
+REPEAT_DELAY = 0.35
+REPEAT_EVERY = 0.12
+STICK_DEADZONE = 0.5
+SCROLL_DEADZONE = 0.2
+# Events in this long after a device is opened report its current state, not presses.
+SETTLE = 0.2
+
+
+def _ioc(direction, number, size):
+    return (direction << 30) | (size << 16) | (ord("E") << 8) | number
+
+
+def eviocgname(length=256):
+    return _ioc(2, 0x06, length)
+
+
+def eviocgbit(event_type, length):
+    return _ioc(2, 0x20 + event_type, length)
+
+
+def eviocgabs(axis):
+    return _ioc(2, 0x40 + axis, ABSINFO.size)
+
+
+def _held_direction(x, y):
+    """The direction a stick or hat points, or None in the middle."""
+    if abs(x) < STICK_DEADZONE and abs(y) < STICK_DEADZONE:
+        return None
+    if abs(y) >= abs(x):
+        return "up" if y < 0 else "down"
+    return "left" if x < 0 else "right"
+
+
+class Mapper:
+    """Raw evdev events in, window actions out. Axis ranges come from the device (default ±32767)."""
+
+    def __init__(self, ranges=None):
+        self.ranges = dict(ranges or {})
+        self.axes = {}
+        self.dpad_buttons = set()
+        self.held = None
+        self.next_repeat = 0.0
+
+    def _normalized(self, code, value):
+        low, high = self.ranges.get(code, (-32767, 32767))
+        if code in (ABS_HAT0X, ABS_HAT0Y):
+            return float(max(-1, min(1, value)))
+        middle = (low + high) / 2.0
+        half = (high - low) / 2.0 or 1.0
+        return max(-1.0, min(1.0, (value - middle) / half))
+
+    def _direction(self):
+        for x_code, y_code in ((ABS_HAT0X, ABS_HAT0Y), (ABS_X, ABS_Y)):
+            direction = _held_direction(self.axes.get(x_code, 0.0), self.axes.get(y_code, 0.0))
+            if direction:
+                return direction
+        for button, direction in ((BTN_DPAD_UP, "up"), (BTN_DPAD_DOWN, "down"),
+                                  (BTN_DPAD_LEFT, "left"), (BTN_DPAD_RIGHT, "right")):
+            if button in self.dpad_buttons:
+                return direction
+        return None
+
+    def feed(self, event_type, code, value, now):
+        """One event; returns the actions it causes right away."""
+        actions = []
+        if event_type == EV_KEY:
+            if code in (BTN_DPAD_UP, BTN_DPAD_DOWN, BTN_DPAD_LEFT, BTN_DPAD_RIGHT):
+                if value:
+                    self.dpad_buttons.add(code)
+                else:
+                    self.dpad_buttons.discard(code)
+            elif value == 1:
+                action = {BTN_SOUTH: "activate", BTN_TL: "prev_tab", BTN_TR: "next_tab"}.get(code)
+                if action:
+                    actions.append(action)
+        elif event_type == EV_ABS and code in (ABS_X, ABS_Y, ABS_RX, ABS_RY, ABS_HAT0X, ABS_HAT0Y):
+            self.axes[code] = self._normalized(code, value)
+        else:
+            return actions
+        direction = self._direction()
+        if direction != self.held:
+            self.held = direction
+            if direction:
+                actions.append(direction)
+                self.next_repeat = now + REPEAT_DELAY
+        return actions
+
+    def tick(self, now):
+        """Actions due from held directions and the right stick; call it every ~30 ms."""
+        actions = []
+        if self.held and now >= self.next_repeat:
+            actions.append(self.held)
+            self.next_repeat = now + REPEAT_EVERY
+        scroll = self.axes.get(ABS_RY, 0.0)
+        if abs(scroll) >= SCROLL_DEADZONE:
+            actions.append(("scroll", scroll))
+        return actions
+
+    def active(self):
+        return bool(self.held) or abs(self.axes.get(ABS_RY, 0.0)) >= SCROLL_DEADZONE
+
+
+def _has_bit(bits, number):
+    return len(bits) > number // 8 and bits[number // 8] & (1 << (number % 8))
+
+
+class Pad:
+    def __init__(self, path, fd, name, ranges):
+        self.path, self.fd, self.name = path, fd, name
+        self.mapper = Mapper(ranges)
+        self.opened = time.monotonic()
+        self.buffer = b""
+
+    def read(self):
+        """The window actions from whatever the device has sent since the last read."""
+        try:
+            data = os.read(self.fd, EVENT.size * 64)
+        except BlockingIOError:
+            return []
+        if not data:
+            raise OSError("the device went away")
+        data = self.buffer + data
+        whole = len(data) - len(data) % EVENT.size
+        self.buffer = data[whole:]
+        now = time.monotonic()
+        actions = []
+        for offset in range(0, whole, EVENT.size):
+            _sec, _usec, event_type, code, value = EVENT.unpack_from(data, offset)
+            if event_type == EV_SYN:
+                continue
+            caused = self.mapper.feed(event_type, code, value, now)
+            if now - self.opened >= SETTLE:
+                actions.extend(caused)
+        return actions
+
+
+def open_pad(path):
+    """A Pad for a gamepad device, or None when it isn't one (or can't be opened)."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        keys = fcntl.ioctl(fd, eviocgbit(EV_KEY, 96), bytes(96))
+        if not _has_bit(keys, BTN_SOUTH):
+            os.close(fd)
+            return None
+        try:
+            name = fcntl.ioctl(fd, eviocgname(), bytes(256)).split(b"\0")[0].decode("utf-8", "replace")
+        except OSError:
+            name = path
+        ranges = {}
+        for axis in (ABS_X, ABS_Y, ABS_RX, ABS_RY):
+            try:
+                info = ABSINFO.unpack(fcntl.ioctl(fd, eviocgabs(axis), bytes(ABSINFO.size)))
+                if info[2] > info[1]:
+                    ranges[axis] = (info[1], info[2])
+            except OSError:
+                pass
+        return Pad(path, fd, name, ranges)
+    except OSError:
+        os.close(fd)
+        return None
+
+
+class Pads:
+    """Every gamepad DroidDeck offers, found again when one is added."""
+
+    def __init__(self, pattern="/dev/input/event*"):
+        self.pattern = pattern
+        self.pads = {}
+        self.ignored = set()
+
+    def scan(self):
+        """Newly found pads."""
+        found = []
+        for path in sorted(glob.glob(self.pattern)):
+            if path in self.pads or path in self.ignored:
+                continue
+            pad = open_pad(path)
+            if pad is None:
+                self.ignored.add(path)
+            else:
+                self.pads[path] = pad
+                found.append(pad)
+        return found
+
+    def drop(self, pad):
+        self.pads.pop(pad.path, None)
+        try:
+            os.close(pad.fd)
+        except OSError:
+            pass
+
+    def tick(self, now):
+        actions = []
+        for pad in self.pads.values():
+            actions.extend(pad.mapper.tick(now))
+        return actions
+
+    def active(self):
+        return any(pad.mapper.active() for pad in self.pads.values())

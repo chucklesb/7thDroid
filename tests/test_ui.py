@@ -1,0 +1,238 @@
+"""Tests for 7thDroid's window: lib/ui_model.py, lib/ui_gamepad.py, lib/ui.sh's request encoding, and
+(where GTK 3 and a display exist, e.g. under xvfb-run in CI) lib/ui_gtk.py answering every request.
+
+    python3 -m unittest discover -s tests
+    xvfb-run -a python3 -m unittest tests.test_ui      # includes the window
+"""
+import base64
+import json
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LIB = os.path.join(REPO, "lib")
+sys.path.insert(0, LIB)
+
+import ui_gamepad  # noqa: E402
+import ui_model  # noqa: E402
+from ui_gamepad import (ABS_HAT0X, ABS_HAT0Y, ABS_RY, ABS_X, ABS_Y, BTN_SOUTH, BTN_TL, BTN_TR,  # noqa: E402
+                        EV_ABS, EV_KEY, Mapper)
+
+
+class ModelTest(unittest.TestCase):
+    def test_friendly_paths(self):
+        self.assertEqual(ui_model.friendly_path("/root/Storage/Download/ff7/setup.exe"), "Downloads/ff7/setup.exe")
+        self.assertEqual(ui_model.friendly_path("/root/Storage/Documents"), "Documents")
+        self.assertEqual(ui_model.friendly_path("/root/Storage/DCIM"), "Phone storage/DCIM")
+        self.assertEqual(ui_model.friendly_path("/root/Storage/Downloads2"), "Phone storage/Downloads2")
+        self.assertEqual(ui_model.friendly_path("/opt/games"), "/opt/games")
+
+    def test_list_folder_filters_and_sorts(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("b.ISO", "a.iso", "notes.txt", ".hidden.iso", "Setup.EXE"):
+                open(os.path.join(d, name), "w").close()
+            for name in ("Zeta", "alpha", ".cache"):
+                os.mkdir(os.path.join(d, name))
+            folders, files = ui_model.list_folder(d, ["*.iso", "*.ISO"], True)
+            self.assertEqual(folders, ["alpha", "Zeta"])
+            self.assertEqual(files, ["a.iso", "b.ISO"])
+            self.assertEqual(ui_model.list_folder(d, [], False), (["alpha", "Zeta"], []))
+            self.assertEqual(ui_model.list_folder(d, [], True)[1], ["a.iso", "b.ISO", "notes.txt", "Setup.EXE"])
+        self.assertEqual(ui_model.list_folder("/no/such/folder", [], True), ([], []))
+
+    def test_human_size(self):
+        self.assertEqual(ui_model.human_size(512), "512 bytes")
+        self.assertEqual(ui_model.human_size(1536), "1.5 KB")
+        self.assertEqual(ui_model.human_size(3 * 1024 ** 3), "3.0 GB")
+
+    def test_menu_tabs_keep_item_indexes(self):
+        items = [{"label": "Launch", "tab": "Play"}, {"label": "Update", "tab": "Manage"},
+                 {"label": "Show log", "tab": "Logs"}, {"label": "Uninstall", "tab": "Manage"},
+                 {"label": "Quit", "tab": "Play"}]
+        self.assertEqual(ui_model.group_tabs(items), [
+            ("Play", [(0, "Launch"), (4, "Quit")]),
+            ("Manage", [(1, "Update"), (3, "Uninstall")]),
+            ("Logs", [(2, "Show log")]),
+        ])
+
+
+class MapperTest(unittest.TestCase):
+    def test_buttons(self):
+        m = Mapper()
+        self.assertEqual(m.feed(EV_KEY, BTN_SOUTH, 1, 0), ["activate"])
+        self.assertEqual(m.feed(EV_KEY, BTN_SOUTH, 0, 0), [])
+        self.assertEqual(m.feed(EV_KEY, BTN_TL, 1, 0), ["prev_tab"])
+        self.assertEqual(m.feed(EV_KEY, BTN_TR, 1, 0), ["next_tab"])
+        self.assertEqual(m.feed(EV_KEY, 305, 1, 0), [], "B does nothing")
+        self.assertEqual(m.feed(EV_KEY, BTN_SOUTH, 2, 0), [], "autorepeat isn't a press")
+
+    def test_dpad_hat_repeats_while_held(self):
+        m = Mapper()
+        self.assertEqual(m.feed(EV_ABS, ABS_HAT0Y, 1, 10.0), ["down"])
+        self.assertEqual(m.tick(10.2), [])
+        self.assertEqual(m.tick(10.36), ["down"])
+        self.assertEqual(m.tick(10.40), [])
+        self.assertEqual(m.tick(10.49), ["down"])
+        self.assertEqual(m.feed(EV_ABS, ABS_HAT0Y, 0, 10.5), [])
+        self.assertEqual(m.tick(11.0), [])
+        self.assertFalse(m.active())
+        self.assertEqual(m.feed(EV_ABS, ABS_HAT0X, -1, 12.0), ["left"])
+
+    def test_left_stick_uses_the_device_range_and_deadzone(self):
+        m = Mapper({ABS_X: (0, 255), ABS_Y: (0, 255)})
+        self.assertEqual(m.feed(EV_ABS, ABS_X, 128, 0), [])
+        self.assertEqual(m.feed(EV_ABS, ABS_Y, 150, 0), [], "inside the deadzone")
+        self.assertEqual(m.feed(EV_ABS, ABS_Y, 0, 0), ["up"])
+        self.assertEqual(m.feed(EV_ABS, ABS_Y, 128, 0), [])
+        m2 = Mapper()
+        self.assertEqual(m2.feed(EV_ABS, ABS_X, 32767, 0), ["right"])
+
+    def test_right_stick_scrolls(self):
+        m = Mapper()
+        m.feed(EV_ABS, ABS_RY, 32767, 0)
+        self.assertTrue(m.active())
+        actions = m.tick(0.03)
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0][0], "scroll")
+        self.assertGreater(actions[0][1], 0.9)
+        m.feed(EV_ABS, ABS_RY, 0, 0.1)
+        self.assertEqual(m.tick(0.2), [])
+
+    def test_pad_reads_events_after_settling(self):
+        r, w = os.pipe()
+        try:
+            os.set_blocking(r, False)
+            pad = ui_gamepad.Pad("/dev/input/event-test", r, "Xbox 360 Controller (0)", {})
+            event = ui_gamepad.EVENT
+            os.write(w, event.pack(0, 0, EV_KEY, BTN_SOUTH, 1) + event.pack(0, 0, 0, 0, 0))
+            self.assertEqual(pad.read(), [], "state reported on open isn't a press")
+            pad.opened -= 1.0
+            os.write(w, event.pack(0, 0, EV_KEY, BTN_SOUTH, 0) + event.pack(0, 0, EV_KEY, BTN_SOUTH, 1)[:10])
+            self.assertEqual(pad.read(), [])
+            os.write(w, event.pack(0, 0, EV_KEY, BTN_SOUTH, 1)[10:])
+            self.assertEqual(pad.read(), ["activate"], "an event split across reads still counts")
+        finally:
+            os.close(w)
+            os.close(r)
+
+    def test_ioctl_numbers(self):
+        self.assertEqual(ui_gamepad.eviocgname(256), 0x81004506)
+        self.assertEqual(ui_gamepad.eviocgabs(ABS_Y), 0x80184541)
+
+
+class BashEncodingTest(unittest.TestCase):
+    """lib/ui.sh's JSON strings and menu requests, as the window reads them."""
+
+    def test_strings_round_trip(self):
+        text = 'C:\\7th Heaven\t"quoted"\nline two & <markup> \u00e9 $HOME `x`'
+        env = dict(os.environ, X=text, STATE_DIR=tempfile.gettempdir())
+        out = subprocess.run(["bash", "-c", '. "$1"; ui_str "$X"; echo; ui_strs "$X" b ""', "-",
+                              os.path.join(LIB, "ui.sh")], capture_output=True, text=True, env=env, check=True).stdout
+        first, second = out.splitlines()
+        self.assertEqual(json.loads(first, strict=False), text)
+        self.assertEqual(json.loads(second, strict=False), [text, "b", ""])
+
+
+def gtk_available():
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return False
+    probe = subprocess.run([sys.executable, "-c", "import gi; gi.require_version('Gtk', '3.0'); "
+                            "from gi.repository import Gtk; raise SystemExit(0 if Gtk.init_check()[0] else 1)"],
+                           capture_output=True)
+    return probe.returncode == 0
+
+
+@unittest.skipUnless(gtk_available(), "needs GTK 3 for Python and a display (xvfb-run)")
+class WindowTest(unittest.TestCase):
+    """The real window, answering each page with its default (SEVENTHDROID_UI_AUTOANSWER)."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.req, self.resp = os.path.join(self.dir, "req"), os.path.join(self.dir, "resp")
+        os.mkfifo(self.req)
+        os.mkfifo(self.resp)
+        self.req_fd = os.open(self.req, os.O_RDWR)
+        self.resp_fd = os.open(self.resp, os.O_RDWR)
+        env = dict(os.environ, SEVENTHDROID_UI_AUTOANSWER="1", SEVENTHDROID_UI_WINDOWED="1")
+        self.proc = subprocess.Popen([sys.executable, os.path.join(LIB, "ui_gtk.py"), "--req", self.req,
+                                      "--resp", self.resp, "--owner", str(os.getpid())], env=env,
+                                     stderr=subprocess.PIPE)
+        self.buffer = b""
+        self.assertEqual(self.read_line(), "ready")
+
+    def tearDown(self):
+        if self.proc.poll() is None:
+            self.proc.kill()
+        self.proc.wait(5)
+        self.proc.stderr.close()
+        os.close(self.req_fd)
+        os.close(self.resp_fd)
+        shutil.rmtree(self.dir)
+
+    def read_line(self, timeout=20):
+        deadline = time.monotonic() + timeout
+        while b"\n" not in self.buffer:
+            if time.monotonic() > deadline or self.proc.poll() is not None:
+                self.fail("no reply; window stderr: %s" % self.proc.stderr.read1(65536).decode(errors="replace")
+                          if self.proc.poll() is not None else "no reply in time")
+            os.set_blocking(self.resp_fd, False)
+            try:
+                self.buffer += os.read(self.resp_fd, 65536)
+            except BlockingIOError:
+                time.sleep(0.02)
+        line, self.buffer = self.buffer.split(b"\n", 1)
+        return line.decode()
+
+    def ask(self, **request):
+        os.write(self.req_fd, (json.dumps(request) + "\n").encode())
+        return self.read_line()
+
+    @staticmethod
+    def value(reply):
+        status, _, data = reply.partition(" ")
+        return status, base64.b64decode(data).decode() if data else ""
+
+    def test_every_page_answers(self):
+        self.assertEqual(self.ask(op="question", text="Install?", ok="Yes", cancel="No", default="y"), "ok")
+        self.assertEqual(self.ask(op="question", text="Back up?", default="n"), "cancel")
+        self.assertEqual(self.value(self.ask(op="entry", text="Where?", default="/root/Games")), ("ok", "/root/Games"))
+        self.assertEqual(self.value(self.ask(op="choose", text="Which?", options=["One", "Two"])), ("ok", "0"))
+        items = [{"label": "Install 7th Heaven", "tab": "Install"}, {"label": "Save logs", "tab": "Logs"}]
+        self.assertEqual(self.value(self.ask(op="menu", title="Not installed", note="", items=items)), ("ok", "0"))
+        self.assertEqual(self.ask(op="paths", title="Pick", kind="files", patterns=["*.iso"], filter="Discs",
+                                  start=self.dir), "cancel")
+        self.assertEqual(self.ask(op="progress_begin", title="Installing", log=os.path.join(self.dir, "none.log")), "ok")
+        self.assertEqual(self.ask(op="progress", text="Step one"), "ok")
+        self.assertEqual(self.ask(op="question", text="Asked during the task", default="y"), "ok")
+        self.assertEqual(self.ask(op="progress", text="Step two"), "ok")
+        self.assertEqual(self.ask(op="progress_end"), "ok")
+        self.assertEqual(self.ask(op="info", text="Note"), "ok")
+        self.assertEqual(self.ask(op="error", text="It broke"), "ok")
+        self.assertEqual(self.ask(op="done", text="Finished"), "ok")
+        self.assertEqual(self.ask(op="text", title="Log", text="line\n" * 50), "ok")
+        self.assertTrue(self.ask(op="nonsense").startswith("error"))
+        self.assertEqual(self.ask(op="close"), "ok")
+        self.assertEqual(self.proc.wait(10), 0)
+
+    def test_closes_when_its_script_is_gone(self):
+        owner = subprocess.Popen(["sleep", "30"])
+        env = dict(os.environ, SEVENTHDROID_UI_WINDOWED="1")
+        other = subprocess.Popen([sys.executable, os.path.join(LIB, "ui_gtk.py"), "--req", self.req, "--resp",
+                                  self.resp, "--owner", str(owner.pid)], env=env, stderr=subprocess.DEVNULL)
+        try:
+            owner.kill()
+            owner.wait()
+            self.assertEqual(other.wait(15), 0)
+        finally:
+            if other.poll() is None:
+                other.kill()
+
+
+if __name__ == "__main__":
+    unittest.main()
