@@ -3,7 +3,8 @@
 
 It runs on DroidDeck's own python3 and GTK 3 (python3-gi, gir1.2-gtk-3.0, in its base runtime since
 0.6.9), so nothing is bundled: it works with and without proot. lib/ui.sh starts it and sends one
-request at a time; every request gets one reply.
+request at a time; every request gets one reply. lib/app.py also uses this window for the app's own
+menu and manager pages: in that mode it owns the FIFOs and starts the bash tasks, which attach here.
 
 Protocol (one line each way):
   request  JSON object with "op" and its fields, on the request FIFO
@@ -119,11 +120,16 @@ def styled(widget, *classes):
 class Channel:
     """The two FIFOs to lib/ui.sh: requests in, one reply out for each."""
 
-    def __init__(self, request_path, reply_path, handler):
+    def __init__(self, request_path, reply_path, handler, read_write=False):
         self.handler = handler
         self.buffer = b""
-        self.request_fd = os.open(request_path, os.O_RDONLY | os.O_NONBLOCK)
-        self.reply_fd = os.open(reply_path, os.O_WRONLY)
+        # App mode keeps both ends read-write, so the bash tasks it starts inherit working fds.
+        request_flags = (os.O_RDWR if read_write else os.O_RDONLY) | os.O_NONBLOCK
+        reply_flags = os.O_RDWR if read_write else os.O_WRONLY
+        self.request_path = request_path
+        self.reply_path = reply_path
+        self.request_fd = os.open(request_path, request_flags)
+        self.reply_fd = os.open(reply_path, reply_flags)
         GLib.io_add_watch(self.request_fd, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, self._readable)
 
     def _readable(self, fd, condition):
@@ -153,7 +159,7 @@ class Channel:
 
 
 class Window:
-    def __init__(self, channel_paths, owner, autoanswer=False):
+    def __init__(self, channel_paths, owner, autoanswer=False, read_write=False, ready=True):
         self.autoanswer = autoanswer
         self.owner = owner
         self.pending = None  # op waiting for the user
@@ -208,14 +214,15 @@ class Window:
         self.show(self.waiting_page())
         self.win.show_all()
 
-        self.channel = Channel(*channel_paths, handler=self.handle)
+        self.channel = Channel(*channel_paths, handler=self.handle, read_write=read_write)
         self.pads = ui_gamepad.Pads()
         self.pad_timer = None
         self.scan_pads()
         GLib.timeout_add_seconds(2, self.scan_pads)
         if owner:
             GLib.timeout_add_seconds(2, self.check_owner)
-        GLib.idle_add(lambda: self.channel.send("ready") and False)
+        if ready:
+            GLib.idle_add(lambda: self.channel.send("ready") and False)
 
     # ---- layout -------------------------------------------------------------------------------
 

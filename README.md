@@ -48,7 +48,8 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
 
 ## Requirements
 
-- DroidDeck 0.6.9 or newer, with Steam set up (open it once and let it finish downloading what it needs). 7thDroid uses the DroidDeck-Proton support that arrived in 0.6.7, and its window runs on the GTK 3 for Python that DroidDeck includes from 0.6.9; on an older DroidDeck it asks you to update first. It works with DroidDeck's **Run without proot** setting on or off.
+- DroidDeck 0.6.9 through 0.7.1, with Steam set up (open it once and let it finish downloading what it needs). 7thDroid uses the DroidDeck-Proton support that arrived in 0.6.7, and its window runs on the GTK 3 for Python that DroidDeck includes from 0.6.9; on an older DroidDeck it asks you to update first. On 0.7.1 it works with DroidDeck's **Run without proot** setting on or off.
+- **Not DroidDeck 0.7.11 or newer yet.** Those builds turn on **Run without proot** and **Zero copy presentation** by default, which break 7thDroid and 7th Heaven. Use 0.7.1, or turn those two settings off, until a later release supports them.
 - DroidDeck-Proton. If it's missing, 7thDroid offers to install the newest release with DroidDeck's `droiddeck-proton-extra`; that needs about 4 GB free.
 - Steam closed while 7thDroid sets DroidDeck-Proton for its prefix, if that turns out to be needed (it asks).
 
@@ -92,13 +93,17 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
    Android's Downloads folder when you need to point it at an installer or disc images. While it works,
    the **Log** tab shows the install log as it is written.
 4. When it's done, the menu comes back with everything else, in tabs:
-   - **Play:** **Launch 7th Heaven**, **Launch 7th Heaven with Steam** (Steam copies of FF7 only) and **Quit**;
+   - **Play:** **Launch 7th Heaven**, **Launch 7th Heaven with Steam** (Steam copies of FF7 only), **Installed mods** and **Quit**;
    - **Manage:** **Update or repair 7th Heaven**, **Back up 7th Heaven**, **Restore a backup** and
      **Uninstall 7th Heaven**;
    - **Logs:** **Show the last log** and **Save logs**.
 
    Each task returns to the menu when it finishes.
    The 7thDroid tile is how you start 7th Heaven: 7thDroid adds no tile or menu entry of its own.
+
+   **Installed mods** shows 7th Heaven's current profile and everything in it: each mod's version,
+   load order, whether it is active, and mods whose files are missing. This is the first part of
+   7thDroid's own mod manager; installing, enabling and reordering mods come next.
 
 Touch works throughout. With a controller, the D-pad or left stick moves between items, **A** selects,
 **LB** and **RB** switch tabs, and the right stick scrolls long text. The window follows the session's
@@ -140,6 +145,9 @@ Without a task option the script shows its menu. A task option runs that task on
 | `--restore [FILE]` | Restore a backup; without FILE, the script asks which. |
 | `--save-logs` | Save every log, redacted, to `Documents/7thDroid Logs`. |
 | `--uninstall` | Remove 7th Heaven's prefix, launcher, Steam entry and downloads (not the original game). |
+| `--status` | Print the install state as JSON (the app uses this). |
+| `--launch` | Prepare FFNx and start 7th Heaven's launcher (the app uses this). |
+| `--launch-steam` | The same through Steam, for a Steam copy of FF7. |
 | `--version stable\|canary` | The 7th Heaven build. If you leave it out, the script asks. |
 | `--source PATH` | Use this game instead of searching. Repeat it once per disc. |
 | `--game-dir DIR` | Where a GOG installer puts the game (default `~/Games/FINAL FANTASY VII`). |
@@ -186,9 +194,13 @@ skipped. With `python3-gi`, `gir1.2-gtk-3.0` and `xvfb` installed:
 DROIDDECK_SRC=../DroidDeck xvfb-run -a python3 -m unittest discover -s tests
 ```
 
-The window is `lib/ui_gtk.py`, on DroidDeck's own `python3` and GTK 3; `lib/ui.sh` starts it and sends
-it one request at a time. A run with no terminal and a display (the AppImage, or
-`bash 7thdroid.sh` started under DroidDeck's gamescope) uses it; a terminal gets typed answers.
+The app is `lib/app.py`. It owns the menu and starts `7thdroid.sh` tasks, which attach to its window
+through `lib/ui.sh`, so their questions and progress appear in the same window. `lib/manager/` is the
+manager core — 7th Heaven's settings, library, profiles, catalogs, `.iro` archives and `mod.xml` — and
+runs without a display; `tests/test_manager.py` covers it. The window is `lib/ui_gtk.py`, on
+DroidDeck's own `python3` and GTK 3; `lib/ui.sh` talks to it one request at a time. A run with no
+terminal and a display (the AppImage, or `bash 7thdroid.sh` started under DroidDeck's gamescope) uses
+the app; a terminal gets typed answers.
 
 ```bash
 shellcheck -x 7thdroid.sh

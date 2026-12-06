@@ -34,6 +34,8 @@ ASSETS_DIR=$ROOT_DIR/assets
 . "$LIB_DIR/installer.sh"
 # shellcheck source=lib/menu.sh
 . "$LIB_DIR/menu.sh"
+# shellcheck source=lib/status.sh
+. "$LIB_DIR/status.sh"
 
 usage() {
   cat <<EOF
@@ -51,6 +53,9 @@ updating, backing up and restoring, the logs and uninstalling. A task runs on it
   --save-logs                      Save DroidDeck's, 7thDroid's, 7th Heaven's and FFNx's logs, redacted,
                                    in one file in Android's Documents folder
   --uninstall                      Remove 7th Heaven's prefix, launcher, Steam entry and downloads
+  --status                         Print the install state as JSON (the app and scripts use this)
+  --launch                         Prepare FFNx and start 7th Heaven's launcher (the app uses this)
+  --launch-steam                   The same through Steam, for a Steam copy of FF7
 
 Options:
   --version stable|canary          7th Heaven build: the newest release, or the newest development build
@@ -85,6 +90,9 @@ while [ $# -gt 0 ]; do
     --steam-shortcut) TASK=steam-shortcut ;;
     --update-ffnx) TASK=update-ffnx ;;
     --uninstall) TASK=uninstall ;;
+    --status) TASK=status ;;
+    --launch) TASK=launch ;;
+    --launch-steam) TASK='launch-steam' ;;
     --backup) TASK=backup ;;
     --save-logs) TASK='save-logs' ;;
     --restore)
@@ -119,6 +127,33 @@ esac
 # A menu can't take its defaults, so --yes on its own means installing.
 [ -z "$TASK" ] && [ "$ASSUME_YES" = 1 ] && TASK=install
 
+# The app reads the state without starting it; a task answers for itself.
+if [ "$TASK" = status ]; then
+  status_json
+  exit 0
+fi
+
+# The AppImage starts the Python app (lib/app.py) for the menu when GTK is there. A parent
+# task or the test window stub keeps the shell menu.
+if [ -z "$TASK" ] && [ "${SEVENTHDROID_GUI_APP:-0}" = 1 ] && [ -z "${SEVENTHDROID_UI:-}" ] \
+   && [ -z "${SEVENTHDROID_UI_HELPER:-}" ]; then
+  exec python3 -I "$LIB_DIR/app.py"
+fi
+
+# A task started by the app passes its own flag in ARGS. The tasks it starts in turn
+# (run_task: --update-ffnx, --steam-shortcut) must not inherit that flag, or they recurse.
+FILTERED_ARGS=()
+skip_next=0
+for arg in "${ARGS[@]}"; do
+  if [ "$skip_next" = 1 ]; then skip_next=0; continue; fi
+  case $arg in
+    --restore) skip_next=1 ;;
+    --restore=*|--install|--launch|--launch-steam|--steam-shortcut|--update-ffnx|--backup|--save-logs|--uninstall) ;;
+    *) FILTERED_ARGS+=("$arg") ;;
+  esac
+done
+ARGS=("${FILTERED_ARGS[@]}")
+
 ui_init
 if [ -z "$TASK" ]; then
   trap ui_close EXIT
@@ -127,7 +162,10 @@ if [ -z "$TASK" ]; then
 fi
 
 # Saving logs keeps a log of its own, so install.log stays the last install's.
-[ "$TASK" = save-logs ] && LOG_FILE=$STATE_DIR/save-logs.log
+case $TASK in
+  save-logs) LOG_FILE=$STATE_DIR/save-logs.log ;;
+  launch|launch-steam) LOG_FILE=$STATE_DIR/launch-prep.log ;;
+esac
 start_log
 case $TASK in
   install) title="Installing 7th Heaven" ;;
@@ -136,6 +174,8 @@ case $TASK in
   restore) title="Restoring a backup" ;;
   save-logs) title="Saving logs" ;;
   steam-shortcut) title="Adding 7th Heaven to Steam" ;;
+  launch) title="Starting 7th Heaven" ;;
+  launch-steam) title="Starting 7th Heaven with Steam" ;;
   *) title="Updating FFNx" ;;
 esac
 [ "$DRY_RUN" = 1 ] && title="$title (dry run)"
@@ -198,6 +238,15 @@ Your backup is $BACKUP_FILE. Install 7th Heaven again to restore it.}" ;;
   update-ffnx)
     load_state || die "No earlier install found ($STATE_FILE). Run the full installer first."
     update_old_ffnx "$COMPATDATA" || die "FFNx could not be updated. In 7th Heaven, Settings > General Settings > FFNx: Check for Updates updates it too."
+    ;;
+  launch)
+    load_state || die "No 7th Heaven install to start ($STATE_FILE)."
+    ready_to_launch || exit 1
+    apply_ffnx_settings 0
+    ;;
+  launch-steam)
+    load_state || die "No 7th Heaven install to start ($STATE_FILE)."
+    launch_with_steam
     ;;
   install)
     run_install ;;

@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""7thDroid's app: the menu and manager pages, and the parent of its bash tasks.
+
+The app owns the window. A task runs as `bash 7thdroid.sh <task>` and attaches to this window
+through the same FIFO protocol lib/ui.sh uses, so install/backup questions and progress appear
+here. A task that fails or is cancelled ends; the menu comes back.
+
+Run it from 7thdroid.sh with SEVENTHDROID_GUI_APP=1, or directly: python3 lib/app.py
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import GLib, Gtk  # noqa: E402
+
+import ui_gtk  # noqa: E402
+from manager import paths, workshop  # noqa: E402
+from ui_gtk import label, styled  # noqa: E402
+
+APP_NAME = "7thDroid"
+
+
+class Action:
+    def __init__(self, tab, text, callback, detail=None):
+        self.tab = tab
+        self.text = text
+        self.callback = callback
+        self.detail = detail
+
+
+class App(ui_gtk.Window):
+    def __init__(self):
+        self.root = os.path.dirname(HERE)
+        self.script = os.path.join(self.root, "7thdroid.sh")
+        self.status = {}
+        self.task = None
+        self.task_done = None
+        self.menu_tab = 0
+        self.fifo_dir = tempfile.mkdtemp(prefix="7thdroid-app-")
+        request = os.path.join(self.fifo_dir, "req")
+        reply = os.path.join(self.fifo_dir, "resp")
+        os.mkfifo(request, 0o600)
+        os.mkfifo(reply, 0o600)
+        super().__init__((request, reply), owner=0, read_write=True, ready=False)
+        self.win.set_title(APP_NAME)
+        self.refresh()
+        self.show_menu()
+
+    # ---- status and tasks -------------------------------------------------------------------
+
+    def refresh(self):
+        env = dict(os.environ)
+        env.pop("SEVENTHDROID_UI", None)
+        try:
+            result = subprocess.run(["bash", self.script, "--status"], env=env,
+                                    capture_output=True, text=True, timeout=30)
+            if result.returncode != 0:
+                raise RuntimeError(result.stderr.strip() or "status failed")
+            self.status = json.loads(result.stdout)
+        except (OSError, ValueError, RuntimeError) as e:
+            self.status = {"installed": False, "status_error": str(e)}
+
+    def task_log(self):
+        state = paths.state_dir()
+        os.makedirs(state, exist_ok=True)
+        return os.path.join(state, "app.log")
+
+    def start_task(self, args, on_success=None):
+        if self.task is not None:
+            return
+        self.drain_replies()
+        env = dict(os.environ)
+        env["SEVENTHDROID_UI"] = "%d %d %d" % (os.getpid(), self.channel.request_fd,
+                                               self.channel.reply_fd)
+        env.pop("SEVENTHDROID_UI_HELPER", None)
+        log = open(self.task_log(), "a", encoding="utf-8")
+        log.write("\n%s 7thdroid.sh %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), " ".join(args)))
+        log.flush()
+        try:
+            process = subprocess.Popen(["bash", self.script] + args, env=env,
+                                       pass_fds=(self.channel.request_fd, self.channel.reply_fd),
+                                       stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                       close_fds=True)
+        except OSError as e:
+            log.close()
+            self.show_message("Could not start 7thDroid's task", str(e))
+            return
+        log.close()
+        self.task = process.pid
+        self.task_done = on_success
+        self.on_cancel = None
+        self.show(self.waiting_page(), closable=False, title=APP_NAME)
+        GLib.child_watch_add(process.pid, self.on_task_done)
+
+    def drain_replies(self):
+        """Drop replies a previous task died before reading, so the next one isn't confused."""
+        fd = self.channel.reply_fd
+        os.set_blocking(fd, False)
+        try:
+            while os.read(fd, 65536):
+                pass
+        except OSError:
+            pass
+        finally:
+            os.set_blocking(fd, True)
+
+    def on_task_done(self, pid, status):
+        try:
+            code = os.waitstatus_to_exitcode(status)
+        except ValueError:
+            code = status
+        self.task = None
+        self.pending = None
+        self.on_cancel = None
+        self.stop_progress()
+        callback, self.task_done = self.task_done, None
+        if code == 0 and callback is not None:
+            callback()
+            return
+        self.refresh()
+        self.show_menu(self.menu_tab)
+
+    def quit(self):
+        self.win.destroy()
+        shutil.rmtree(self.fifo_dir, ignore_errors=True)
+        Gtk.main_quit()
+
+    # ---- menu -------------------------------------------------------------------------------
+
+    def note_text(self):
+        if self.status.get("status_error"):
+            return "Could not read 7th Heaven's install state: %s" % self.status["status_error"]
+        if not self.status.get("installed"):
+            return "7th Heaven is not installed yet."
+        tag = self.status.get("seventh_tag") or ""
+        release = self.status.get("ff7_release") or "FINAL FANTASY VII"
+        return "7th Heaven %sis installed for FINAL FANTASY VII, %s." % (
+            (tag + " ") if tag else "", release)
+
+    def actions(self):
+        s = self.status
+        if not s.get("installed"):
+            return [
+                Action("Install", "Install 7th Heaven", lambda: self.start_task(["--install"])),
+                Action("Logs", "Save logs", lambda: self.start_task(["--save-logs"])),
+                Action("Play", "Quit", self.quit),
+            ]
+        found = [
+            Action("Play", "Launch 7th Heaven", lambda: self.launch(False)),
+        ]
+        if s.get("source_kind") == "steam" and s.get("ffnx_installed"):
+            found.append(Action("Play", "Launch 7th Heaven with Steam", lambda: self.launch(True)))
+        found += [
+            Action("Play", "Installed mods", self.show_installed,
+                   detail=self.profile_detail()),
+            Action("Play", "Quit", self.quit),
+            Action("Manage", "Update or repair 7th Heaven",
+                   lambda: self.start_task(["--install", "--update"])),
+            Action("Manage", "Back up 7th Heaven", lambda: self.start_task(["--backup"])),
+            Action("Manage", "Restore a backup", lambda: self.start_task(["--restore"])),
+            Action("Manage", "Uninstall 7th Heaven", lambda: self.start_task(["--uninstall"])),
+            Action("Logs", "Show the last log", self.show_log),
+            Action("Logs", "Save logs", lambda: self.start_task(["--save-logs"])),
+        ]
+        return found
+
+    def profile_detail(self):
+        try:
+            w = workshop.Workshop(self.status["compatdata"]).load()
+            profile = w.load_profile()
+            library = w.load_library()
+        except (KeyError, workshop.WorkshopError):
+            return None
+        installed = library.by_id()
+        count = len([item for item in profile.items if item.mod_id in installed])
+        if not count:
+            return "no mods installed"
+        return "%s · %d installed" % (profile.name, count)
+
+    def grouped_actions(self):
+        tabs = []
+        for action in self.actions():
+            for name, entries in tabs:
+                if name == action.tab:
+                    entries.append(action)
+                    break
+            else:
+                tabs.append((action.tab, [action]))
+        return tabs
+
+    def show_menu(self, index=0):
+        self.menu_tab = index
+        tabs = self.grouped_actions()
+        names = [name for name, _ in tabs]
+        if not names:
+            self.show_message("7thDroid", "Nothing to do.")
+            return
+        index = max(0, min(index, len(names) - 1))
+        note = None
+        if index == 0:
+            note = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "note")
+            note.pack_start(label(self.note_text()), False, False, 0)
+            if self.status.get("installed") and self.status.get("source_kind") == "steam" \
+                    and not self.status.get("ffnx_installed"):
+                note.pack_start(label("Launch 7th Heaven and play FF7 once first: 7th Heaven sets up "
+                                      "its game driver then, and Launch with Steam appears after that.",
+                                      "muted"), False, False, 0)
+        rows = [self.row(action.text, action.callback, detail=action.detail)
+                for action in tabs[index][1]]
+        page = self.column(note, *rows)
+        self.show(page, tabs=names, tab_index=index, on_tab=self.show_menu,
+                  title=APP_NAME, focus=rows[0] if rows else None)
+        self.on_cancel = self.quit
+
+    # ---- installed mods ---------------------------------------------------------------------
+
+    def back_button(self):
+        return self.button("← Back to the menu", self.show_menu)
+
+    def page_with_back(self, title, content, back_text=None):
+        back = self.button(back_text or "← Back to the menu", self.show_menu)
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.pack_start(self.column(*content), True, True, 0)
+        page.pack_start(self.column(self.buttons(back), scroll=False), False, False, 0)
+        self.show(page, title=title, closable=False)
+        self.on_cancel = self.show_menu
+        return page
+
+    def show_installed(self):
+        self.refresh()
+        if not self.status.get("installed"):
+            self.show_message("Installed mods", "7th Heaven is not installed yet.")
+            return
+        try:
+            w = workshop.Workshop(self.status["compatdata"]).load()
+            view = w.installed_view()
+        except (KeyError, workshop.WorkshopError) as e:
+            self.show_message("Could not read 7th Heaven's mods", str(e))
+            return
+        content = []
+        heading = label("%s · %d installed" % (view.profile_name,
+                                                len([m for m in view.mods if m.found])),
+                        "page-title")
+        content.append(heading)
+        if view.missing:
+            content.append(label("%d mod%s in the profile could not be found." % (
+                len(view.missing), "" if len(view.missing) == 1 else "s"), "muted"))
+        if not view.mods:
+            content.append(label("No mods are installed in this profile yet.", "muted"))
+        for group, title in (([m for m in view.mods if m.active], "Active"),
+                             ([m for m in view.mods if not m.active], "Not active")):
+            if group:
+                content.append(label(title, "muted"))
+                for mod in group:
+                    content.append(self.mod_row(mod))
+        if not os.path.isfile(self.status.get("launcher", "")):
+            content.append(label("7th Heaven's launcher is missing; run Update or repair.",
+                                 "muted"))
+        self.page_with_back("Installed mods", content)
+
+    def mod_row(self, mod):
+        if not mod.found:
+            detail = "missing: %s" % mod.missing_reason
+        elif mod.active:
+            detail = "v%s · active, %d" % (mod.version, mod.order)
+        else:
+            detail = "v%s · disabled" % mod.version
+        return self.row(mod.name, lambda m=mod: self.show_mod(m), detail=detail)
+
+    def show_mod(self, mod):
+        lines = [mod.name, "Version %s" % mod.version]
+        if mod.author:
+            lines.append("by %s" % mod.author)
+        if mod.category:
+            lines.append(mod.category)
+        if mod.active:
+            lines.append("Active, position %d" % mod.order)
+        else:
+            lines.append("Not active")
+        if not mod.found:
+            lines.append("Missing: %s" % mod.missing_reason)
+        if mod.location:
+            lines.append("Files: %s" % ui_gtk.friendly_path(mod.location))
+        if mod.description:
+            lines += ["", mod.description]
+        self.page_with_back(mod.name, [label("\n".join(lines))])
+
+    def show_log(self):
+        path = self.status.get("log_file", "")
+        try:
+            with open(path, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                f.seek(max(0, f.tell() - 1048576))
+                text = f.read().decode("utf-8", "replace")
+        except OSError as e:
+            text = "Could not read %s: %s" % (path, e.strerror)
+        view = styled(Gtk.TextView(), "log")
+        view.set_editable(False)
+        view.set_cursor_visible(False)
+        view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        view.get_buffer().set_text(text)
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_kinetic_scrolling(True)
+        scroller.add(view)
+        scroller.set_vexpand(True)
+        back = self.button("← Back to the menu", self.show_menu)
+        body = self.column(styled(scroller, "card"), scroll=False, expand_last=True)
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.pack_start(body, True, True, 0)
+        page.pack_start(self.column(self.buttons(back), scroll=False), False, False, 0)
+        self.page_scroller = scroller
+        self.show(page, title="The last log", closable=False)
+        self.on_cancel = self.show_menu
+        GLib.idle_add(lambda: (scroller.get_vadjustment().set_value(
+            scroller.get_vadjustment().get_upper()), False)[1])
+
+    def show_message(self, title, text):
+        card = self.text_card(text)
+        self.page_with_back(title, [label(title, "page-title"), card], back_text="OK")
+
+    # ---- launch -----------------------------------------------------------------------------
+
+    def launch(self, steam=False):
+        if self.task is not None:
+            return
+        args = ["--launch-steam"] if steam else ["--launch"]
+        self.start_task(args, on_success=(lambda: self.quit()) if steam else self.exec_launcher)
+
+    def exec_launcher(self):
+        launcher = self.status.get("launcher", "")
+        if not launcher or not os.path.isfile(launcher):
+            self.show_message("Could not start 7th Heaven",
+                              "The launcher is missing: %s" % launcher)
+            return
+        self.win.destroy()
+        shutil.rmtree(self.fifo_dir, ignore_errors=True)
+        os.chdir(os.path.dirname(launcher))
+        os.execv("/bin/bash", ["bash", launcher])
+
+
+def main():
+    App()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

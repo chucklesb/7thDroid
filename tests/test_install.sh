@@ -80,6 +80,8 @@ steam_game() { # LIBRARY APPID INSTALLDIR EXE
 
 installer() { bash "$REPO/7thdroid.sh" --install --yes --version stable --no-copy-game "$@" > "$T/out.log" 2>&1; }
 settings() { cat "$1/pfx/drive_c/7th Heaven/7thWorkshop/settings.xml"; }
+status() { bash "$REPO/7thdroid.sh" --status; }
+field() { python3 -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1]))' "$1"; }
 
 # old_ffnx DIR - FFNx 1.24 as 7th Heaven 4.5 installed it on the first Play: steam_api.dll, not
 # FFNx_steam_api.dll. Also puts FFNx 1.25.2 (the fixture's newest) in the download cache.
@@ -137,8 +139,15 @@ mkdir -p "$T/sd"
 printf '"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n\t"1"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n}\n' "$STEAM_ROOT" "$T/sd" > "$STEAM_ROOT/steamapps/libraryfolders.vdf"
 steam_game "$T/sd" 3837340 "FINAL FANTASY VII" FFVII.exe
 before=$(other_prefixes)
+check "status says not installed yet" test "$(status | field installed)" = False
+check "status succeeds without an install" test "$(status | field version)" = "$(cat "$REPO/VERSION")"
 check "installer succeeds" installer
 CD=$(own_prefix)
+check "status says installed" test "$(status | field installed)" = True
+check "status names the prefix" test "$(status | field compatdata)" = "$CD"
+check "status names the game release" test "$(status | field ff7_version)" = SteamReRelease
+check "status names the launcher" test "$(status | field launcher)" = "$T/.local/share/7thdroid/7th Heaven.sh"
+check "status names the log" test "$(status | field log_file)" = "$T/.local/state/7thdroid/install.log"
 check "Steam's FF7 prefix untouched" test "$(other_prefixes)" = "$before"
 check "installers ran in 7thDroid's own prefix" grep -q $'run\t'"${CD##*/}"$'\t7thHeaven-v4.6.0.0_Release.exe\t0' "$STUB_LOG"
 check "nothing ran in another prefix" bash -c "! cut -f2 '$STUB_LOG' | grep -vqx '${CD##*/}'"
@@ -430,6 +439,11 @@ check "menu: launch with an old FFNx" windowed 7thdroid.sh 0
 check "FFNx updated before the launch" test -f "$T/FF7/FFNx_steam_api.dll"
 check "then 7th Heaven started" grep -q $'^waitforexitandrun\t.*\t7th Heaven.exe' "$STUB_LOG"
 old_ffnx "$T/FF7"
+: > "$STUB_LOG"
+check "launch task: old FFNx updated, no recursion" bash -c "bash '$REPO/7thdroid.sh' --launch --yes > '$T/out.log' 2>&1"
+check "the launch task updated FFNx" test -f "$T/FF7/FFNx_steam_api.dll"
+check "the launch task does not start 7th Heaven itself" bash -c "! grep -q '7th Heaven.exe' '$STUB_LOG'"
+old_ffnx "$T/FF7"
 rm -f "$XDG_CACHE_HOME/7thdroid/FFNx-Steam-v1.25.2.0.zip"
 export FFNX_API=file://$T/nowhere
 : > "$STUB_LOG"
@@ -700,6 +714,7 @@ check "menu: uninstall, backing up first" windowed 7thdroid.sh 6 yes yes
 check "back to a menu with only Install" bash -c "grep '^menu' '$T/ui.log' | tail -n 1 | grep -F 'Install 7th Heaven' | grep -vqF 'Launch'"
 check "prefix removed" test ! -e "$CD"
 check "launcher and state removed" test ! -e "$T/.local/share/7thdroid"
+check "status says not installed after uninstall" test "$(status | field installed)" = False
 check "downloads removed" test ! -e "$T/.cache/7thdroid"
 check "game files kept" test -f "$T/Games/Heroic/FINAL FANTASY VII/FFVII.exe"
 check "other prefixes untouched" test "$(other_prefixes)" = "$before"
