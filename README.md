@@ -142,7 +142,9 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
    a cancel button while the rest of the app stays usable. Installed mods land in 7th Heaven's
    library as `<ModID>_<Name>_<Version>.iro` or a folder, get a profile entry, and **Play** uses
    them immediately. Local `.iro`, `.zip`, `.7z` and folder mods can be installed too; updates
-   replace the old version and a wrong-sized or interrupted download leaves the library unchanged.
+   replace the old version, and an interrupted or unreadable download leaves the library unchanged.
+   A catalog's `DownloadSize` is only a hint (7th Heaven catalogs often leave it stale), so the
+   downloaded archive is what gets verified.
 
    **Profiles** lists 7th Heaven's profiles, marks the current one, and lets you switch, create an
    empty profile and delete a profile. **Play** loads the current profile; creating a profile starts
