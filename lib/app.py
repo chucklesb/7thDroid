@@ -29,8 +29,8 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
 
 import launch  # noqa: E402
 import ui_gtk  # noqa: E402
-from manager import (catalog, catalog_store, controls, download, install, movies, paths,
-                     workshop)  # noqa: E402
+from manager import (catalog, catalog_store, controls, download, game_install, install, movies,
+                     paths, workshop)  # noqa: E402
 from manager.model import OptionValue  # noqa: E402
 from ui_gtk import label, styled  # noqa: E402
 
@@ -68,6 +68,8 @@ class App(ui_gtk.Window):
         self.auto_update_failed = set()
         self.control_edit = None
         self.movie_folder = ""
+        self.install1998_source = ""
+        self.install1998_parent = ""
         self.download = None
         self.download_widgets = None
         self.fifo_dir = tempfile.mkdtemp(prefix="7thdroid-app-")
@@ -328,6 +330,8 @@ class App(ui_gtk.Window):
         content.append(self.row("Prepare game files", self.show_game_files,
                                 detail="Executables, patch, folders, controls"))
         content.append(self.row("Movies", self.show_movies, detail=movie_detail))
+        content.append(self.row("Install a 1998 game", self.show_install_1998,
+                                detail="From the four PC discs"))
         self.page_with_back("Game settings", content)
 
     def game_settings_error(self, title, message):
@@ -581,6 +585,176 @@ class App(ui_gtk.Window):
         if missing:
             note += " %d still missing." % len(missing)
         self.show_movies(note)
+        return False
+
+    def install_1998_source(self):
+        if self.install1998_source:
+            return self.install1998_source
+        default = os.path.join(os.path.expanduser("~"), "Storage", "Download", "ff7pc")
+        if os.path.isdir(default):
+            return default
+        return os.path.join(os.path.expanduser("~"), "Storage", "Download")
+
+    def install_1998_parent(self):
+        if self.install1998_parent:
+            return self.install1998_parent
+        return os.path.join(os.path.expanduser("~"), "Storage", "Games")
+
+    def install_1998_target(self):
+        return os.path.join(self.install_1998_parent(), "FINAL FANTASY VII (1998)")
+
+    def show_install_1998(self, note=None):
+        source = self.install_1998_source()
+        target = self.install_1998_target()
+        try:
+            found = game_install.find_discs(source)
+        except Exception as e:
+            self.install_1998_error("Could not read the disc folder", str(e))
+            return
+        install_name = os.path.basename(found["install"]) if found["install"] else "not found"
+        play_names = [os.path.basename(path) for path in found["play"]]
+        target_state = "new"
+        if os.path.exists(target):
+            target_state = "empty" if os.path.isdir(target) and not os.listdir(target) \
+                else "not empty"
+        content = [label("Install a 1998 game", "page-title"),
+                   label("Assembles an English 1998 PC install from the Install Disc and the "
+                         "three play discs. It does not change which game 7th Heaven currently "
+                         "uses.", "muted")]
+        if note:
+            content.append(self.text_card(note))
+        lines = [
+            "Source: %s" % source,
+            "Install Disc: %s" % install_name,
+            "Play discs: %d of 3" % len(play_names),
+            "Install to: %s" % target,
+            "Target: %s" % target_state,
+        ]
+        content.append(self.text_card("\n".join(lines)))
+        content.append(self.row("Disc folder", lambda: self.show_folder_picker(
+            "Disc folder", source, self.set_install_1998_source, self.show_install_1998,
+            "Choose the folder that holds the four .cue/.bin/.iso files."),
+            detail=ui_gtk.friendly_path(source)))
+        content.append(self.row("Install folder", lambda: self.show_folder_picker(
+            "Install folder", self.install_1998_parent(), self.set_install_1998_parent,
+            self.show_install_1998,
+            "Choose the parent folder; the game goes into FINAL FANTASY VII (1998) inside it."),
+            detail=ui_gtk.friendly_path(self.install_1998_parent())))
+        if found["install"]:
+            primary = self.button("Install 1998 game", self.start_install_1998,
+                                  primary=True)
+            if target_state == "not empty":
+                primary.set_sensitive(False)
+                content.append(label("The install folder is not empty. Choose another folder or "
+                                      "remove its contents.", "muted"))
+            content.append(primary)
+        else:
+            content.append(label("No Install Disc (ff7install) was found in that folder.", "muted"))
+        self.page_with_back("Install a 1998 game", content,
+                            back_text="← Back to game settings", back=self.show_game_settings)
+        self.on_cancel = self.show_game_settings
+
+    def set_install_1998_source(self, folder):
+        self.install1998_source = folder
+        self.show_install_1998()
+
+    def set_install_1998_parent(self, folder):
+        self.install1998_parent = folder
+        self.show_install_1998()
+
+    def install_1998_error(self, title, message):
+        self.page_with_back(title, [label(title, "page-title"), self.text_card(message)],
+                            back_text="OK", back=self.show_install_1998)
+
+    def show_folder_picker(self, title, folder, on_use, back, note=None):
+        if not os.path.isdir(folder):
+            folder = os.path.expanduser("~")
+        folders, _files = ui_gtk.list_folder(folder, [], False)
+        content = [label(title, "page-title"), label(note or "Choose a folder.", "muted"),
+                   label(ui_gtk.friendly_path(folder), "pathbar")]
+        parent = os.path.dirname(folder.rstrip("/")) or "/"
+        if folder != "/":
+            content.append(self.row("← Up to %s" % (os.path.basename(parent) or "/"),
+                                    lambda: self.show_folder_picker(
+                                        title, parent, on_use, back, note), chevron=False))
+        for name in folders:
+            content.append(self.row(name, lambda f=os.path.join(folder, name):
+                                    self.show_folder_picker(title, f, on_use, back, note),
+                                    detail="Folder"))
+        content.append(self.button("Use this folder", lambda: on_use(folder), primary=True))
+        self.page_with_back(title, content, back_text="← Back", back=back)
+        self.on_cancel = back
+
+    def start_install_1998(self):
+        found = game_install.find_discs(self.install_1998_source())
+        target = self.install_1998_target()
+        if not found["install"]:
+            self.install_1998_error("No Install Disc", "No ff7install disc was found in the "
+                                                        "selected folder.")
+            return
+        if os.path.exists(target) and (not os.path.isdir(target) or os.listdir(target)):
+            self.install_1998_error("Install folder is not empty",
+                                    "Choose another install folder first.")
+            return
+        try:
+            w = self.shop()
+        except (KeyError, workshop.WorkshopError) as e:
+            self.install_1998_error("Could not read 7th Heaven's files", str(e))
+            return
+        patched = os.path.join(w.drive_c, "7th Heaven", "Resources", "FF7_1.02_Eng_Patch")
+        if not os.path.isdir(patched):
+            patched = None
+        self.install1998_status = label("Preparing…", "muted")
+        self.install1998_bar = Gtk.ProgressBar()
+        self.install1998_bar.set_show_text(True)
+        page = self.column(label("Installing FINAL FANTASY VII (1998)", "page-title"),
+                           self.install1998_status, self.install1998_bar)
+        self.show(page, title=APP_NAME, closable=False)
+        self.on_cancel = None
+        threading.Thread(target=self._install_1998_worker,
+                         args=(target, found["install"], found["play"], patched),
+                         daemon=True).start()
+
+    def _install_1998_progress(self, done, total, message):
+        if self.install1998_status is None:
+            return False
+        self.install1998_status.set_text(message or "Working…")
+        if total:
+            self.install1998_bar.set_fraction(min(1.0, float(done) / total))
+        return False
+
+    def _install_1998_worker(self, target, install_source, play_sources, patched):
+        def progress(done, total, message):
+            GLib.idle_add(self._install_1998_progress, done, total, message)
+
+        try:
+            report = game_install.install_from_discs(
+                target, install_source, play_sources, patched_dir=patched, progress=progress)
+        except Exception as e:
+            GLib.idle_add(self._install_1998_done, None, str(e))
+        else:
+            GLib.idle_add(self._install_1998_done, report, None)
+
+    def _install_1998_done(self, report, error):
+        if error:
+            self.install_1998_error("Could not install the 1998 game", error)
+            return False
+        lines = [
+            "Folder: %s" % report["target"],
+            "Stock executables: %s" % report["backup"],
+            "Patched: %s" % (", ".join(report["patched"]) or "not patched"),
+            "Movies: %d copied, %d missing" % (len(report["movies"]),
+                                               len(report["missing_movies"])),
+            "Required data: %d files present" % report["required"],
+        ]
+        content = [label("1998 game installed", "page-title"),
+                   self.text_card("\n".join(lines)),
+                   label("To use it, run Install or Update and choose this folder as the game "
+                         "source.", "muted"),
+                   self.button("Back to game settings", self.show_game_settings, primary=True)]
+        self.page_with_back("1998 game installed", content,
+                            back_text="← Back to game settings", back=self.show_game_settings)
+        self.on_cancel = self.show_game_settings
         return False
 
     def show_control_presets(self, note=None):

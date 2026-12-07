@@ -273,7 +273,9 @@ def install_from_discs(target, install_source, play_sources, patched_dir=None, p
     finally:
         if image is not None:
             image.close()
-    created_target = not os.path.exists(target)
+    existed = os.path.exists(target)
+    empty = existed and os.path.isdir(target) and not os.listdir(target)
+    created_target = not existed or empty
     os.makedirs(target, exist_ok=True)
     try:
         wanted = [name for name in ROOT_FILES if name.casefold() in files]
