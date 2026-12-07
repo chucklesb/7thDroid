@@ -256,6 +256,110 @@ class ProfileTest(unittest.TestCase):
             self.assertEqual(again.items, [])
 
 
+class WorkshopProfileTest(unittest.TestCase):
+    """Selecting, creating and deleting profiles in 7th Heaven's workshop."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.cd = os.path.join(self.dir.name, "compatdata", "123")
+        self.workshop_dir = os.path.join(self.cd, "pfx", "drive_c", "7th Heaven", "7thWorkshop")
+        self.profiles = os.path.join(self.workshop_dir, "profiles")
+        os.makedirs(self.profiles)
+        with open(os.path.join(self.workshop_dir, "settings.xml"), "w", encoding="utf-8") as f:
+            f.write(SETTINGS)
+        self.write_profile("Default", "id-a")
+        self.write_profile("Other", "id-b")
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def write_profile(self, name, mod_id):
+        workshop.write_profile(Profile(name=name, items=[
+            ProfileItem(mod_id, name + " mod", "Gameplay", True, [ProfileSetting("HighRes", 1)]),
+        ]), os.path.join(self.profiles, name + ".xml"))
+
+    def read_settings(self):
+        return workshop.Settings.load(os.path.join(self.workshop_dir, "settings.xml"))
+
+    def read_bytes(self, name):
+        with open(os.path.join(self.profiles, name + ".xml"), "rb") as f:
+            return f.read()
+
+    def test_select_profile_writes_current_and_keeps_the_rest(self):
+        before = {name: self.read_bytes(name) for name in ("Default", "Other")}
+        tags = [child.tag for child in self.read_settings().root]
+        w = workshop.Workshop(self.cd).load()
+        self.assertEqual(w.select_profile("Other"), "Other")
+        again = self.read_settings()
+        self.assertEqual(again.current_profile, "Other")
+        self.assertEqual(again.root.findtext("SomethingNew"), "kept")
+        self.assertEqual([child.tag for child in again.root], tags)
+        self.assertEqual({name: self.read_bytes(name) for name in before}, before)
+
+    def test_select_is_case_insensitive_and_does_not_rewrite_needlessly(self):
+        w = workshop.Workshop(self.cd).load()
+        self.assertEqual(w.select_profile("other"), "Other")
+        self.assertEqual(self.read_settings().current_profile, "Other")
+        mtime = os.stat(os.path.join(self.workshop_dir, "settings.xml")).st_mtime_ns
+        w = workshop.Workshop(self.cd).load()
+        self.assertEqual(w.select_profile("Other"), "Other")
+        self.assertEqual(os.stat(os.path.join(self.workshop_dir, "settings.xml")).st_mtime_ns, mtime)
+
+    def test_select_missing_profile_fails(self):
+        w = workshop.Workshop(self.cd).load()
+        with self.assertRaises(workshop.WorkshopError):
+            w.select_profile("Nope")
+        self.assertEqual(self.read_settings().current_profile, "Default")
+
+    def test_select_refuses_unsafe_names(self):
+        w = workshop.Workshop(self.cd).load()
+        for name in ("", "   ", "../Default", "a/b", "a\\b", "bad:*", "CON", "A.", "Default.xml"):
+            with self.subTest(name=name), self.assertRaises(workshop.WorkshopError):
+                w.select_profile(name)
+        self.assertEqual(self.read_settings().current_profile, "Default")
+
+    def test_create_profile_writes_a_minimal_profile(self):
+        w = workshop.Workshop(self.cd).load()
+        self.assertEqual(w.create_profile("New"), "New")
+        path = os.path.join(self.profiles, "New.xml")
+        self.assertTrue(os.path.isfile(path))
+        profile = workshop.parse_profile(path)
+        self.assertEqual(profile.items, [])
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("<Profile", text)
+        self.assertIn("<Items />", text)
+        self.assertIn("New", w.profile_names())
+
+    def test_create_refuses_existing_and_unsafe_names(self):
+        w = workshop.Workshop(self.cd).load()
+        before = sorted(os.listdir(self.profiles))
+        for name in ("Default", "default", "../Escape", "bad/name", "", "COM1", "x.xml"):
+            with self.subTest(name=name), self.assertRaises(workshop.WorkshopError):
+                w.create_profile(name)
+        self.assertEqual(sorted(os.listdir(self.profiles)), before)
+
+    def test_delete_removes_another_profile(self):
+        w = workshop.Workshop(self.cd).load()
+        self.assertEqual(w.delete_profile("Other"), "Other")
+        self.assertFalse(os.path.exists(os.path.join(self.profiles, "Other.xml")))
+        self.assertTrue(os.path.isfile(os.path.join(self.profiles, "Default.xml")))
+        self.assertEqual(self.read_settings().current_profile, "Default")
+
+    def test_delete_refuses_the_current_profile(self):
+        w = workshop.Workshop(self.cd).load()
+        with self.assertRaises(workshop.WorkshopError):
+            w.delete_profile("Default")
+        self.assertTrue(os.path.isfile(os.path.join(self.profiles, "Default.xml")))
+
+    def test_delete_missing_and_unsafe_names_fail(self):
+        w = workshop.Workshop(self.cd).load()
+        for name in ("Nope", "../Default", ""):
+            with self.subTest(name=name), self.assertRaises(workshop.WorkshopError):
+                w.delete_profile(name)
+        self.assertEqual(sorted(w.profile_names()), ["Default", "Other"])
+
+
 class LibraryViewTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()

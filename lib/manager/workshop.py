@@ -19,6 +19,52 @@ class WorkshopError(Exception):
     pass
 
 
+_PROFILE_NAME_INVALID = set('<>:"/\\|?*')
+_WINDOWS_DEVICES = {"CON", "PRN", "AUX", "NUL"} \
+    | {"COM%d" % number for number in range(1, 10)} \
+    | {"LPT%d" % number for number in range(1, 10)}
+
+
+def profile_name(name):
+    """A profile name as a safe file name in 7th Heaven's profiles folder.
+
+    7th Heaven uses the name for `<name>.xml`, so the Windows rules apply: no separators, no
+    reserved device names, no trailing dot or space. The name is returned without surrounding
+    whitespace; anything else is refused rather than rewritten.
+    """
+    if not isinstance(name, str):
+        raise WorkshopError("A profile needs a name.")
+    name = name.strip()
+    if not name:
+        raise WorkshopError("A profile needs a name.")
+    if len(name) > 80:
+        raise WorkshopError("A profile name can't be longer than 80 characters.")
+    if any(ch in _PROFILE_NAME_INVALID or ord(ch) < 32 for ch in name):
+        raise WorkshopError("A profile name can't contain < > : \" / \\ | ? * or control characters.")
+    if name.endswith("."):
+        raise WorkshopError("A profile name can't end with a dot.")
+    if name.casefold().endswith(".xml"):
+        raise WorkshopError("A profile name doesn't need the .xml extension.")
+    if name.split(".")[0].upper() in _WINDOWS_DEVICES:
+        raise WorkshopError("A profile can't have a reserved Windows device name.")
+    return name
+
+
+def _profile_stem(folder, name):
+    """The existing profile whose file name matches NAME, ignoring case, or None."""
+    try:
+        entries = os.listdir(folder)
+    except OSError:
+        return None
+    if name + ".xml" in entries:
+        return name
+    for entry in entries:
+        stem, extension = os.path.splitext(entry)
+        if extension.lower() == ".xml" and stem.casefold() == name.casefold():
+            return stem
+    return None
+
+
 def _bool(value):
     return str(value).strip().lower() in ("true", "1", "yes")
 
@@ -286,6 +332,44 @@ class Workshop:
                           if name.lower().endswith(".xml"))
         except OSError:
             return []
+
+    def select_profile(self, name):
+        """Make an existing profile current: `CurrentProfile` in settings.xml, nothing else."""
+        name = profile_name(name)
+        if self.settings is None:
+            self.load()
+        found = _profile_stem(paths.profiles_dir(self.compatdata), name)
+        if found is None:
+            raise WorkshopError("The profile %s does not exist." % name)
+        if self.settings.current_profile != found:
+            self.settings.set_current_profile(found)
+            self.settings.save()
+        return found
+
+    def create_profile(self, name):
+        """Create an empty profile; the caller selects it when it should be used."""
+        name = profile_name(name)
+        folder = paths.profiles_dir(self.compatdata)
+        if _profile_stem(folder, name) is not None:
+            raise WorkshopError("The profile %s already exists." % name)
+        os.makedirs(folder, exist_ok=True)
+        path = paths.profile_path(self.compatdata, name)
+        write_profile(Profile(name=name), path)
+        return name
+
+    def delete_profile(self, name):
+        """Delete a profile file. The current profile can't be deleted."""
+        name = profile_name(name)
+        if self.settings is None:
+            self.load()
+        folder = paths.profiles_dir(self.compatdata)
+        found = _profile_stem(folder, name)
+        if found is None:
+            raise WorkshopError("The profile %s does not exist." % name)
+        if found.casefold() == self.settings.current_profile.casefold():
+            raise WorkshopError("The current profile can't be deleted. Select another profile first.")
+        os.unlink(paths.profile_path(self.compatdata, found))
+        return found
 
     def load_profile(self, name=None):
         if name is None:
