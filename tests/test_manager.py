@@ -224,6 +224,27 @@ class SettingsTest(unittest.TestCase):
         with open(self.path, encoding="utf-8") as f:
             self.assertIn("SomethingNew", f.read())
 
+    def test_game_launch_values_are_written_in_place_and_kept(self):
+        self.settings.set_game_launch_value("SelectedGameLanguage", "fr")
+        self.settings.set_game_launch_value("InGameConfigOption", "custom.cfg")
+        self.settings.save()
+        again = workshop.Settings.load(self.path)
+        self.assertEqual(again.game_launch_settings["SelectedGameLanguage"], "fr")
+        self.assertEqual(again.game_launch_settings["InGameConfigOption"], "custom.cfg")
+        self.assertEqual(again.game_launch_settings["SelectedGameLanguage"], "fr")
+        self.assertEqual(again.root.findtext("SomethingNew"), "kept")
+        wrapper = again.root.find("GameLaunchSettings")
+        self.assertEqual(wrapper.findtext("SelectedGameLanguage"), "fr")
+
+    def test_missing_game_launch_settings_are_created(self):
+        wrapper = self.settings.root.find("GameLaunchSettings")
+        self.settings.root.remove(wrapper)
+        self.settings.set_game_launch_value("SelectedGameLanguage", "de")
+        self.settings.save()
+        again = workshop.Settings.load(self.path)
+        self.assertEqual(again.game_launch_settings["SelectedGameLanguage"], "de")
+        self.assertIsNotNone(again.root.find("GameLaunchSettings"))
+
     def test_subscriptions_round_trip(self):
         from manager.model import Subscription
         self.settings.set_subscriptions([Subscription(name="New", url="iros://Url/https$example.com/b.xml")])
@@ -791,6 +812,33 @@ class InstalledEditsTest(unittest.TestCase):
         self.assertFalse(w.load_profile().get("id-a").active)
         # Unknown elements survive the second save too.
         self.assertIn("<ExtraSetting>keep</ExtraSetting>", self.profile_text())
+
+    def test_game_language_and_control_presets(self):
+        controls = os.path.join(self.cd, "pfx", "drive_c", "7th Heaven", "Resources",
+                                "Controls")
+        os.makedirs(controls)
+        for name in ("[Default] Steam.cfg", "1998.cfg", "notes.txt"):
+            with open(os.path.join(controls, name), "w", encoding="utf-8") as f:
+                f.write("x")
+        w = self.shop()
+        self.assertEqual(w.control_presets(), [("1998", "1998.cfg"),
+                                               ("[Default] Steam", "[Default] Steam.cfg")])
+        self.assertEqual(w.set_input_config("1998.cfg"), "1998.cfg")
+        self.assertEqual(self.shop().settings.game_launch_settings["InGameConfigOption"],
+                         "1998.cfg")
+        with self.assertRaises(workshop.WorkshopError):
+            w.set_input_config("missing.cfg")
+        self.assertEqual(w.set_game_language("ff7_ja"), "ja")
+        self.assertEqual(self.shop().game_language(), "ja")
+        self.assertEqual(self.shop().settings.game_launch_settings["SelectedGameLanguage"],
+                         "ja")
+        # Switching to a language the active mods don't support deactivates them.
+        removed = self.shop().deactivate_unsupported_language_mods()
+        self.assertIn("Mod B", removed)
+        self.assertIn("Missing Mod", removed)
+        self.assertEqual(self.shop().load_profile().active_items, [])
+        with self.assertRaises(workshop.WorkshopError):
+            self.shop().set_mod_active("id-b", True)
 
     def test_enable_installed_mod_missing_from_the_profile_adds_it_inactive_then_active(self):
         w = self.shop()

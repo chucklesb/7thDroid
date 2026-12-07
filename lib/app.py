@@ -193,6 +193,8 @@ class App(ui_gtk.Window):
             Action("Play", "Installed mods", self.show_installed,
                    detail=self.profile_detail()),
             Action("Play", "Profiles", self.show_profiles, detail=self.profiles_detail()),
+            Action("Play", "Game settings", self.show_game_settings,
+                   detail=self.game_settings_detail()),
             Action("Play", "Catalogs", self.show_catalogs, detail=self.catalog_detail()),
             Action("Play", "Open 7th Heaven", lambda: self.launch(False)),
             Action("Play", "Quit", self.quit),
@@ -230,6 +232,14 @@ class App(ui_gtk.Window):
             return None
         active = len(profile.active_items)
         return "%s · %d active mod%s" % (profile.name, active, "" if active == 1 else "s")
+
+    def game_settings_detail(self):
+        try:
+            w = self.shop()
+            code = w.game_language()
+        except (KeyError, workshop.WorkshopError):
+            return None
+        return dict(workshop.GAME_LANGUAGES).get(code, code)
 
     def catalog_detail(self):
         try:
@@ -275,6 +285,109 @@ class App(ui_gtk.Window):
         self.show(page, tabs=names, tab_index=index, on_tab=self.show_menu,
                   title=APP_NAME, focus=rows[0] if rows else None)
         self.on_cancel = self.quit
+
+    # ---- game settings ----------------------------------------------------------------------
+
+    def show_game_settings(self, note=None):
+        self.refresh()
+        if not self.status.get("installed"):
+            self.show_message("Game settings", "7th Heaven is not installed yet.")
+            return
+        try:
+            w = self.shop()
+            language = w.game_language()
+            current = w.settings.game_launch_settings.get("InGameConfigOption", "").strip()
+            presets = dict((file, display) for display, file in w.control_presets())
+        except (KeyError, workshop.WorkshopError) as e:
+            self.show_message("Could not read the game settings", str(e))
+            return
+        content = [label("Game settings", "page-title"),
+                   label("These are 7th Heaven's launch settings. They apply the next time Play "
+                         "starts the game.", "muted")]
+        if note:
+            content.append(self.text_card(note))
+        content.append(label("Game language", "step"))
+        if w.settings.ff7_version in workshop.LANGUAGE_EDITIONS:
+            content.append(self.row(
+                "Language", self.show_game_language,
+                detail=dict(workshop.GAME_LANGUAGES).get(language, language)))
+        else:
+            content.append(label("English only: this release has no language selector.", "muted"))
+        content.append(label("Controls", "step"))
+        content.append(self.row("In-game controls", self.show_control_presets,
+                                detail=presets.get(current) or current or "No preset selected"))
+        self.page_with_back("Game settings", content)
+
+    def game_settings_error(self, title, message):
+        self.page_with_back(title, [label(title, "page-title"), self.text_card(message)],
+                            back_text="OK", back=self.show_game_settings)
+
+    def show_game_language(self):
+        try:
+            w = self.shop()
+            if w.settings.ff7_version not in workshop.LANGUAGE_EDITIONS:
+                self.game_settings_error("Game language",
+                                         "This release has no language selector; the game runs "
+                                         "in English.")
+                return
+            current = w.game_language()
+        except (KeyError, workshop.WorkshopError) as e:
+            self.game_settings_error("Could not read the game language", str(e))
+            return
+        content = [label("Game language", "page-title"),
+                   label("Mods that don't support the selected language can't be enabled. "
+                         "Changing it deactivates active mods that don't support it.", "muted")]
+        for code, name in workshop.GAME_LANGUAGES:
+            mark = "✓ " if code == current else ""
+            content.append(self.row(mark + name,
+                                    lambda code=code: self.set_game_language(code)))
+        self.page_with_back("Game language", content, back_text="← Back to game settings",
+                            back=self.show_game_settings)
+        self.on_cancel = self.show_game_settings
+
+    def set_game_language(self, code):
+        name = dict(workshop.GAME_LANGUAGES).get(code, code)
+        try:
+            w = self.shop()
+            w.set_game_language(code)
+            removed = w.deactivate_unsupported_language_mods()
+        except (KeyError, workshop.WorkshopError) as e:
+            self.game_settings_error("Could not change the game language", str(e))
+            return
+        note = "Game language set to %s." % name
+        if removed:
+            note += "\nDeactivated mods that don't support this language: %s." % ", ".join(removed)
+        self.show_game_settings(note)
+
+    def show_control_presets(self):
+        try:
+            w = self.shop()
+            presets = w.control_presets()
+            current = w.settings.game_launch_settings.get("InGameConfigOption", "").strip()
+        except (KeyError, workshop.WorkshopError) as e:
+            self.game_settings_error("Could not read the controls presets", str(e))
+            return
+        content = [label("In-game controls", "page-title"),
+                   label("Play copies the selected preset as ff7input.cfg the first time, "
+                         "without replacing an existing remap.", "muted")]
+        if not presets:
+            content.append(label("No .cfg presets were found in 7th Heaven/Resources/Controls.",
+                                 "muted"))
+        for display, filename in presets:
+            mark = "✓ " if filename == current else ""
+            content.append(self.row(mark + display,
+                                    lambda filename=filename: self.set_input_config(filename)))
+        self.page_with_back("In-game controls", content,
+                            back_text="← Back to game settings", back=self.show_game_settings)
+        self.on_cancel = self.show_game_settings
+
+    def set_input_config(self, filename):
+        try:
+            self.shop().set_input_config(filename)
+        except (KeyError, workshop.WorkshopError) as e:
+            self.game_settings_error("Could not change the controls preset", str(e))
+            return
+        self.show_game_settings("Controls set to %s." % os.path.splitext(filename)[0])
 
     # ---- installed mods ---------------------------------------------------------------------
 

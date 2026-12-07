@@ -175,6 +175,13 @@ class Settings:
                 values[child.tag] = (child.text or "").strip()
         return values
 
+    def set_game_launch_value(self, tag, value):
+        """Set a GameLaunchSettings value, keeping the rest of the element in place."""
+        wrapper = self.root.find("GameLaunchSettings")
+        if wrapper is None:
+            wrapper = ET.SubElement(self.root, "GameLaunchSettings")
+        return xmlutil.set_text(wrapper, tag, value)
+
     def set_library_location(self, value):
         xmlutil.set_text(self.root, "LibraryLocation", value)
 
@@ -598,6 +605,23 @@ def _version_allowed(installed_version, require):
     return False
 
 
+GAME_LANGUAGES = (("en", "English"), ("fr", "French"), ("de", "German"),
+                  ("es", "Spanish"), ("ja", "Japanese"))
+
+# 7th Heaven shows the language selector for these editions (GameLauncher.cs).
+LANGUAGE_EDITIONS = ("SteamReRelease", "WindowsStore", "GOG")
+
+
+def normalize_game_language(value):
+    """A mod.xml/ff7 language code; unknown values fall back to English."""
+    code = (value or "").strip().casefold()
+    if code in ("fr", "de", "es", "ja"):
+        return code
+    if code == "ff7_ja":
+        return "ja"
+    return "en"
+
+
 def _dedupe_messages(messages):
     found = []
     for message in messages:
@@ -716,6 +740,61 @@ class Workshop:
         if self.settings is None:
             return None
         return paths.windows_to_linux(self.settings.library_location, self.drive_c)
+
+    def game_language(self):
+        """The selected game language, English for editions without a selector."""
+        if self.settings is None:
+            self.load()
+        if self.settings.ff7_version not in LANGUAGE_EDITIONS:
+            return "en"
+        return normalize_game_language(
+            self.settings.game_launch_settings.get("SelectedGameLanguage", "en"))
+
+    def set_game_language(self, language):
+        if self.settings is None:
+            self.load()
+        code = normalize_game_language(language)
+        self.settings.set_game_launch_value("SelectedGameLanguage", code)
+        self.settings.save()
+        return code
+
+    def control_presets(self):
+        """(display name, file name) for 7th Heaven's ff7input.cfg presets."""
+        folder = os.path.join(self.drive_c, "7th Heaven", "Resources", "Controls")
+        try:
+            names = sorted((name for name in os.listdir(folder)
+                            if name.lower().endswith(".cfg")), key=str.casefold)
+        except OSError:
+            return []
+        return [(os.path.splitext(name)[0], name) for name in names]
+
+    def set_input_config(self, name):
+        """Choose one of the presets the launcher copies as ff7input.cfg."""
+        if self.settings is None:
+            self.load()
+        name = str(name or "").strip()
+        if name not in {file for _display, file in self.control_presets()}:
+            raise WorkshopError(
+                "The controls preset %s is not in 7th Heaven's Controls folder." % name)
+        self.settings.set_game_launch_value("InGameConfigOption", name)
+        self.settings.save()
+        return name
+
+    def deactivate_unsupported_language_mods(self):
+        """Turn off active mods that don't run in the selected game language."""
+        if self.settings is None:
+            self.load()
+        if self.settings.ff7_version not in LANGUAGE_EDITIONS:
+            return []
+        profile_file = self.profile_file()
+        removed = []
+        for item in profile_file.profile.active_items:
+            if not self._language_supported(self.mod_info(item.mod_id)):
+                profile_file.set_active(item.mod_id, False)
+                removed.append(item.name or item.mod_id)
+        if removed:
+            profile_file.save()
+        return removed
 
     def profile_file(self, name=None):
         if self.settings is None:

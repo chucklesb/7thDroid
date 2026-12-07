@@ -111,8 +111,8 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
    the **Log** tab shows the install log as it is written.
 4. When it's done, the menu comes back with everything else, in tabs:
    - **Play:** **Play FINAL FANTASY VII** (and **Play FINAL FANTASY VII with Steam** for Steam
-     copies), **Installed mods**, **Profiles**, **Catalogs**, **Open 7th Heaven** (and **Open 7th
-     Heaven with Steam**), and **Quit**;
+     copies), **Installed mods**, **Profiles**, **Game settings**, **Catalogs**, **Open 7th
+     Heaven** (and **Open 7th Heaven with Steam**), and **Quit**;
    - **Manage:** **Update or repair 7th Heaven**, **Back up 7th Heaven**, **Restore a backup** and
      **Uninstall 7th Heaven**;
    - **Logs:** **Show the last log** and **Save logs**.
@@ -160,6 +160,12 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
    **Profiles** lists 7th Heaven's profiles, marks the current one, and lets you switch, create an
    empty profile and delete a profile. **Play** loads the current profile; creating a profile starts
    it empty, with the mods still installed in the library. The current profile can't be deleted.
+
+   **Game settings** chooses the game language (English, French, German, Spanish or Japanese for
+   the Steam re-release, Windows Store and GOG versions) and the `ff7input.cfg` controls preset.
+   The language affects which mods can be enabled; switching it turns off active mods that don't
+   support the new language. **Play** copies the selected preset from 7th Heaven's
+   `Resources/Controls` the first time, without replacing an existing remap.
 
 Touch works throughout. With a controller, the D-pad or left stick moves between items, **A** selects,
 **LB** and **RB** switch tabs, and the right stick scrolls long text. The window follows the session's
