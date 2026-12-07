@@ -1,0 +1,76 @@
+# Building and testing 7thDroid
+
+7thDroid is a set of Bash and Python files, and the release artifact is an AppImage that runs on
+DroidDeck's own Python 3 and GTK 3. It bundles no interpreter, libraries or programs.
+
+## Requirements
+
+On the build machine:
+
+- Linux with Bash and Python 3.
+- `git`, so the build can stamp the source date.
+- `curl`, for the pinned AppImage runtime.
+- `mksquashfs` and `unsquashfs` from `squashfs-tools`.
+- `p7zip` (`7z`) for the second unpacking check.
+- A DroidDeck checkout for the test suite. It supplies the helper scripts that choose Proton and
+  write Steam shortcuts; stubs replace running Wine and downloading DroidDeck-Proton.
+
+The checkout's shell scripts must use LF line endings. A CRLF checkout builds an AppImage that
+fails on the device with `$'\r': command not found`; normalize the files or build from a copy with
+LF endings.
+
+## Tests
+
+From the repository root:
+
+```bash
+DROIDDECK_SRC=../DroidDeck bash tests/test_install.sh
+DROIDDECK_SRC=../DroidDeck python3 -m unittest discover -s tests
+```
+
+The window tests need GTK 3 for Python and a display. Without them they are skipped. On a headless
+machine:
+
+```bash
+DROIDDECK_SRC=../DroidDeck xvfb-run -a python3 -m unittest discover -s tests
+```
+
+`tests/test_install.sh` is the end-to-end suite: it runs the installer, menu, backups, restores,
+Steam entries, GOG paths and the 1998 assembly against fixture trees. The Python suites cover the
+manager core, catalogs, downloads, AppWrapper's runtime profile, FFNx, the 1998 installer, LGP
+archives and disc readers.
+
+## The AppImage
+
+```bash
+packaging/build-appimage.sh
+```
+
+This builds `dist/7thDroid-<version>-aarch64.AppImage` from `VERSION`. A pre-release version such
+as `0.2.0-beta.1` produces `dist/7thDroid-Canary-<version>-aarch64.AppImage` instead, named
+**7thDroid Canary** and with a red icon.
+
+The script:
+
+- copies `7thdroid.sh`, `lib/`, `assets/`, `README.md`, `LICENSE` and `VERSION` into the AppDir;
+- checks that the image contains no hard links and no ELF programs of its own;
+- builds a SquashFS image with fixed owner and timestamps, so the same sources give the same bytes;
+- downloads the pinned `runtime-aarch64` from the AppImage type2-runtime release and verifies its
+  SHA-256;
+- unpacks the result with `unsquashfs`, runs `7thdroid.sh --help`, parses every Python file, and
+  tries a second unpack with 7-Zip.
+
+`build/` and `dist/` are ignored by git. The script replaces both.
+
+### Testing the AppImage on a device
+
+Copy the AppImage to the device, then in DroidDeck choose **Desktop > Add an app > AppImage** and
+pick the file. The tile starts the app. DroidDeck unpacks the AppImage; no AppImage runtime support
+is needed. For a quick check without a tile, use the source tree inside a DroidDeck session; the
+AppImage is an ARM64 ELF, and DroidDeck's AppImage import is the supported way to run it.
+
+## Releases
+
+The release workflow and versioning rules are described in the main [README](../README.md#releases).
+Only a tag matching `VERSION` publishes a normal release; a pre-release `VERSION` publishes a
+canary build.

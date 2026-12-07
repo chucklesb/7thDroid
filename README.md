@@ -26,7 +26,9 @@ Valve's ARM64 Proton and FEX.
    If none is found, you give it a path to one of these:
    - an installed game folder;
    - a GOG installer (`setup_final_fantasy_vii_*.exe`);
-   - the 1998 CD-ROM release, as disc images (`.iso`) or folders copied from the discs.
+   - the 1998 CD-ROM release, as `.cue`/`.bin`/`.iso` disc images or folders copied from the
+     discs. A complete set is assembled straight from the discs; a lone Install Disc still runs
+     the original `setup.exe`.
 2. **Prepares a Proton prefix of 7th Heaven's own**, made by [DroidDeck-Proton](https://github.com/Droid-Deck/DroidDeck-Proton).
    - For an installed Steam or GOG game, or a game folder you name, it offers to copy the game (3–4 GB) into the prefix and point 7th Heaven at the copy (`C:\FINAL FANTASY VII`), so the original game files are never changed. Without the copy, the game files stay where they are, and 7th Heaven reaches them through Wine's `Z:` drive, which is the whole Linux file system.
    - No other prefix is touched, including the one Steam made for FF7, so vanilla FF7 from Steam keeps working as before.
@@ -176,11 +178,14 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
    needs, copies language copies from `data/lang-*/movies`, and imports missing movies from a
    1998 PC `.cue`/`.bin`/`.iso` disc image or a folder. Existing movies are never overwritten.
    For a 1998 install, Play exposes a labelled `FF7DISC1` CD drive automatically, so the game's
-   disc check passes without a physical disc. **Install a 1998 game** assembles an English 1998
-   install from a folder of the Install Disc and three play discs, keeping the stock executables
-   in `7H2.0-BACKUP`, applying 7th Heaven's patched 1.02 files and copying all movies. It reports
-   the target and never changes which game 7th Heaven currently uses; run Install or Update with
-   that folder as the source to switch to it.
+   disc check passes without a physical disc. **Install a 1998 game** assembles a 1998 install
+   from a folder of the Install Disc and three play discs, keeping the stock executables in
+   `7H2.0-BACKUP`, applying 7th Heaven's patched 1.02 files and copying all movies. French,
+   German and Spanish discs are converted to English file names, including the special Condor,
+   snowboard and sub-game archives, so the English 1.02 executable and mods work with them. It
+   reports the target and never changes which game 7th Heaven currently uses; run Install or
+   Update with that folder as the source to switch to it. The installer's `--source` accepts the
+   same `.cue`/`.bin`/`.iso` files or folders and assembles a complete set the same way.
 
 Touch works throughout. With a controller, the D-pad or left stick moves between items, **A** selects,
 **LB** and **RB** switch tabs, and the right stick scrolls long text. The window follows the session's
@@ -217,6 +222,7 @@ Without a task option the script shows its menu. A task option runs that task on
 | Option | |
 |---|---|
 | `--install` | Install 7th Heaven, or update or repair it. `--yes` on its own implies it. |
+| `--assemble-1998` | Assemble a 1998 PC install from the discs in `--source` into `--game-dir`, without installing 7th Heaven. |
 | `--steam-shortcut` | Only add 7th Heaven's Steam entries, for example after closing Steam. |
 | `--backup` | Back up the saves, 7th Heaven's settings and profiles, FFNx settings and (asked) the mods. |
 | `--restore [FILE]` | Restore a backup; without FILE, the script asks which. |
@@ -229,7 +235,7 @@ Without a task option the script shows its menu. A task option runs that task on
 | `--play-steam` | The same with FFNx's Steam Compatibility on (the Steam play entry runs this). |
 | `--play-via-steam` | Ask Steam to run the headless play entry, for the overlay and achievements (the app's Play with Steam uses this). |
 | `--version stable\|canary` | The 7th Heaven build. If you leave it out, the script asks. |
-| `--source PATH` | Use this game instead of searching. Repeat it once per disc. |
+| `--source PATH` | Use this game instead of searching. Repeat it once per disc; for the 1998 release it accepts `.cue`/`.bin`/`.iso` files or extracted disc folders. |
 | `--game-dir DIR` | Where a GOG installer puts the game (default `~/Games/FINAL FANTASY VII`). |
 | `--copy-game`, `--no-copy-game` | Copy the game into 7th Heaven's prefix, or use it where it is, without asking. |
 | `--mods`, `--no-mods` | Include the mods in a backup, or leave them out, without asking. |
@@ -273,6 +279,9 @@ skipped. With `python3-gi`, `gir1.2-gtk-3.0` and `xvfb` installed:
 ```bash
 DROIDDECK_SRC=../DroidDeck xvfb-run -a python3 -m unittest discover -s tests
 ```
+
+To build the AppImage locally, see [docs/BUILDING.md](docs/BUILDING.md). The build needs
+`squashfs-tools`, `p7zip` and `curl`, and produces an artefact in `dist/`.
 
 The app is `lib/app.py`. It owns the menu and starts `7thdroid.sh` tasks, which attach to its window
 through `lib/ui.sh`, so their questions and progress appear in the same window. `lib/manager/` is the
