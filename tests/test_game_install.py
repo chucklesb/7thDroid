@@ -64,14 +64,35 @@ class InstallTest(unittest.TestCase):
             self.assertTrue(os.path.isdir(os.path.join(target, "mods", "Textures")))
             self.assertTrue(os.path.isfile(os.path.join(target, "data", "movies", "bike.avi")))
 
-    def test_non_english_install_is_refused_before_writing(self):
+    def test_battle_files_in_a_language_folder_are_put_in_place(self):
+        with tempfile.TemporaryDirectory() as d:
+            source = install_folder(os.path.join(d, "install"))
+            moved = os.path.join(source, "data", "lang-fr", "battle", "camdat0.bin")
+            os.makedirs(os.path.dirname(moved), exist_ok=True)
+            os.rename(os.path.join(source, "data", "battle", "camdat0.bin"), moved)
+            target = os.path.join(d, "target")
+            game_install.install_from_discs(target, source, [])
+            self.assertTrue(os.path.isfile(os.path.join(target, "data", "battle",
+                                                        "camdat0.bin")))
+
+    def test_language_movies_in_the_install_are_copied(self):
+        with tempfile.TemporaryDirectory() as d:
+            source = install_folder(os.path.join(d, "install"))
+            write(os.path.join(source, "data", "lang-fr", "movies", "ending2.avi"), b"fin")
+            target = os.path.join(d, "target")
+            report = game_install.install_from_discs(target, source, [])
+            self.assertIn("ending2.avi", report["movies"])
+            with open(os.path.join(target, "data", "movies", "ending2.avi"), "rb") as f:
+                self.assertEqual(f.read(), b"fin")
+
+    def test_non_english_install_is_converted(self):
         with tempfile.TemporaryDirectory() as d:
             source = install_folder(os.path.join(d, "install"), language="f")
             target = os.path.join(d, "target")
-            with self.assertRaises(game_install.GameInstallError) as caught:
-                game_install.install_from_discs(target, source, [])
-            self.assertIn("Non-English", str(caught.exception))
-            self.assertFalse(os.path.exists(target))
+            report = game_install.install_from_discs(target, source, [])
+            self.assertEqual(report["language"], "fr")
+            self.assertGreaterEqual(report["converted"], 1)
+            self.assertTrue(os.path.isfile(os.path.join(target, "data", "field", "flevel.lgp")))
 
     def test_non_empty_target_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
