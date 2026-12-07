@@ -16,20 +16,20 @@ run_task() {
 # Compatibility turned on first) and the overlay and Steam Input apply. Steam copies of FF7 only.
 launch_with_steam() {
   if [ ! -x "$STEAM_LAUNCH" ]; then
-    pause "This DroidDeck has no droiddeck-steam-launch ($STEAM_LAUNCH). Start \"$LAUNCHER_NAME\" from Steam's library instead."
+    pause "This DroidDeck has no droiddeck-steam-launch ($STEAM_LAUNCH). Start \"$MANAGER_SHORTCUT_NAME\" from Steam's library instead."
     return
   fi
   if ! has_steam_shortcut; then
-    ask_yn "Steam starts 7th Heaven through its \"$LAUNCHER_NAME\" shortcut, which isn't in Steam yet. Add it now? (Steam has to be closed for that.)" y \
+    ask_yn "Steam starts 7th Heaven through its \"$MANAGER_SHORTCUT_NAME\" shortcut, which isn't in Steam yet. Add it now? (Steam has to be closed for that.)" y \
       || return
     run_task --steam-shortcut
     has_steam_shortcut || { pause "The Steam shortcut wasn't added, so 7th Heaven can't be started with Steam yet."; return; }
   fi
   ready_to_launch || return
   apply_ffnx_settings 1
-  info "Starting \"$LAUNCHER_NAME\" with Steam."
+  info "Starting \"$MANAGER_SHORTCUT_NAME\" with Steam."
   steam_launch_shortcut && exit 0
-  pause "Steam could not be asked to start 7th Heaven. Start \"$LAUNCHER_NAME\" from Steam's library instead."
+  pause "Steam could not be asked to start 7th Heaven. Start \"$MANAGER_SHORTCUT_NAME\" from Steam's library instead."
 }
 
 # apply_ffnx_settings STEAM - FFNx's Graphics API (Vulkan in place of Auto) and Steam Compatibility

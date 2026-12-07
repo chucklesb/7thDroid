@@ -112,6 +112,7 @@ run_install() {
   configure_seventh_heaven "$COMPATDATA" "$GAME_EXE" "$FF7_VERSION"
 
   write_launcher "$(seventh_exe "$COMPATDATA")" "$(ff7_steam_appid)"
+  write_play_launcher "$(ff7_steam_appid)"
   [ "$DRY_RUN" = 1 ] || save_state SOURCE_KIND APPID GAME_DIR GAME_EXE GAME_COPY COMPATDATA FF7_VERSION SEVENTH_CHANNEL SEVENTH_TAG
   remove_old_entries
   if [ -n "$restore_file" ]; then
@@ -136,7 +137,7 @@ run_install() {
   if [ -n "$(ff7_steam_appid)" ]; then
     steam_note="
 
-For Steam achievements, choose \"Launch 7th Heaven with Steam\" in $APP_NAME's menu."
+For Steam achievements, choose \"Play FINAL FANTASY VII with Steam\" in $APP_NAME's menu."
     info "${steam_note#$'\n\n'}"
   fi
   info "Prefix: $COMPATDATA"

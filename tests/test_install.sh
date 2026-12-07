@@ -147,6 +147,7 @@ check "status says installed" test "$(status | field installed)" = True
 check "status names the prefix" test "$(status | field compatdata)" = "$CD"
 check "status names the game release" test "$(status | field ff7_version)" = SteamReRelease
 check "status names the launcher" test "$(status | field launcher)" = "$T/.local/share/7thdroid/7th Heaven.sh"
+check "status names the play launcher" test "$(status | field play_launcher)" = "$T/.local/share/7thdroid/7th Heaven.play.sh"
 check "status names the log" test "$(status | field log_file)" = "$T/.local/state/7thdroid/install.log"
 check "Steam's FF7 prefix untouched" test "$(other_prefixes)" = "$before"
 check "installers ran in 7thDroid's own prefix" grep -q $'run\t'"${CD##*/}"$'\t7thHeaven-v4.6.0.0_Release.exe\t0' "$STUB_LOG"
@@ -165,7 +166,12 @@ check "timeout.exe" test -f "$CD/pfx/drive_c/windows/system32/timeout.exe"
 check "launcher runs the prefix's 7th Heaven" grep -qF "$CD/pfx/drive_c/7th\\ Heaven/7th\\ Heaven.exe" "$T/.local/share/7thdroid/7th Heaven.sh"
 check "launcher reports FF7's Steam app id" grep -qFe "--options 'SteamAppId=3837340 %command%'" "$T/.local/share/7thdroid/7th Heaven.sh"
 check "no app tile or KDE entry" test ! -e "$T/opt/droiddeck-apps/7thheaven" -a ! -e "$T/.local/share/applications/7th-heaven.desktop"
-check "Steam entry added for a Steam copy" python3 "$REPO/lib/steam_shortcut.py" has "$DD_BIN/droiddeck-steam-shortcuts" "$STEAM_ROOT" "$T/.local/share/7thdroid/7th Heaven.sh"
+check "play launcher written" test -x "$T/.local/share/7thdroid/7th Heaven.play.sh"
+check "play launcher runs the copied tree" grep -qF "tree=$T/.local/share/7thdroid/7thdroid" "$T/.local/share/7thdroid/7th Heaven.play.sh"
+check "play launcher asks the tree for --play-steam" grep -qF -- '--play-steam' "$T/.local/share/7thdroid/7th Heaven.play.sh"
+check "the launcher tree is a full copy" test -f "$T/.local/share/7thdroid/7thdroid/7thdroid.sh" -a -f "$T/.local/share/7thdroid/7thdroid/lib/launch.py" -a -f "$T/.local/share/7thdroid/7thdroid/VERSION"
+check "Steam play entry added for a Steam copy" python3 "$REPO/lib/steam_shortcut.py" has "$DD_BIN/droiddeck-steam-shortcuts" "$STEAM_ROOT" "$T/.local/share/7thdroid/7th Heaven.play.sh"
+check "Steam manager entry added for a Steam copy" python3 "$REPO/lib/steam_shortcut.py" has "$DD_BIN/droiddeck-steam-shortcuts" "$STEAM_ROOT" "$T/.local/share/7thdroid/7th Heaven.sh"
 # a second run reruns only 7th Heaven's installer (an update or repair, the default answer)
 check "second run skips finished steps" bash -c "grep -v 7thHeaven-v '$STUB_LOG' > '$T/first.log'; bash '$REPO/7thdroid.sh' --install --yes --version stable --no-copy-game >/dev/null 2>&1 && cmp -s <(grep -v 7thHeaven-v '$STUB_LOG') '$T/first.log' && [ \$(grep -c 7thHeaven-v '$STUB_LOG') -eq 2 ]"
 cleanup
@@ -300,20 +306,26 @@ check "version Original98" grep -q '<FF7InstalledVersion>Original98</FF7Installe
 check "no Steam app id for the CD-ROM" bash -c "! grep -q SteamAppId '$T/.local/share/7thdroid/7th Heaven.sh'"
 cleanup
 
-echo "Steam entry (DroidDeck's shortcuts.vdf code) and Launch with Steam"
+echo "Steam entries (DroidDeck's shortcuts.vdf code) and Launch with Steam"
 fixture
 steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
 check "installer succeeds" installer
-check "entry readable by DroidDeck and untagged" python3 - "$DD_BIN/droiddeck-steam-shortcuts" "$STEAM_ROOT/userdata/12345/config/shortcuts.vdf" "$T/.local/share/7thdroid/7th Heaven.sh" <<'EOF'
+check "entries readable by DroidDeck and untagged" python3 - "$DD_BIN/droiddeck-steam-shortcuts" "$STEAM_ROOT/userdata/12345/config/shortcuts.vdf" "$T/.local/share/7thdroid/7th Heaven.play.sh" "$T/.local/share/7thdroid/7th Heaven.sh" <<'EOF'
 import runpy, sys
 tool = runpy.run_path(sys.argv[1])
 items = list(tool["parse"](open(sys.argv[2], "rb").read())["shortcuts"].values())
-assert len(items) == 1 and items[0]["Exe"] == '"%s"' % sys.argv[3] and items[0]["tags"] == {}, items
+assert len(items) == 2, items
+by_name = {item["AppName"]: item for item in items}
+assert by_name["7th Heaven"]["Exe"] == '"%s"' % sys.argv[3], items
+assert by_name["7th Heaven (Mod Manager)"]["Exe"] == '"%s"' % sys.argv[4], items
+for item in items:
+    assert item["tags"] == {}, item
 EOF
-check "re-adding replaces it" bash -c "bash '$REPO/7thdroid.sh' --yes --steam-shortcut >/dev/null 2>&1 && python3 - <<'EOF'
+check "re-adding replaces both" bash -c "bash '$REPO/7thdroid.sh' --yes --steam-shortcut >/dev/null 2>&1 && python3 - <<'EOF'
 import runpy
 tool = runpy.run_path('$DD_BIN/droiddeck-steam-shortcuts')
-assert len(tool['parse'](open('$STEAM_ROOT/userdata/12345/config/shortcuts.vdf', 'rb').read())['shortcuts']) == 1
+items = list(tool['parse'](open('$STEAM_ROOT/userdata/12345/config/shortcuts.vdf', 'rb').read())['shortcuts'].values())
+assert len(items) == 2, items
 EOF"
 check "--steam-shortcut keeps the Steam app id" grep -qFe "--options 'SteamAppId=39140 %command%'" "$T/.local/share/7thdroid/7th Heaven.sh"
 GAME="$STEAM_ROOT/steamapps/common/FINAL FANTASY VII"
@@ -333,6 +345,16 @@ check "menu: launch with Steam, once FFNx exists" windowed 7thdroid.sh 1
 check "Steam asked to start the entry" grep -q 'steam://rungameid/' "$STUB_LOG"
 check "Steam Compatibility on for a Steam launch" grep -qx 'enable_steam_achievements = true' "$GAME/FFNx.toml"
 check "a chosen Graphics API is kept" grep -qx 'renderer_backend = 5' "$GAME/FFNx.toml"
+PLAY_ID=$(python3 "$REPO/lib/steam_shortcut.py" gameid "$T/.local/share/7thdroid/7th Heaven.play.sh" "7th Heaven")
+: > "$STUB_LOG"
+check "play with Steam asks Steam to start the play entry" bash -c "bash '$REPO/7thdroid.sh' --play-via-steam --yes > '$T/play-via-steam.log' 2>&1"
+check "the play entry, not the manager, was started" grep -q "rungameid/$PLAY_ID" "$STUB_LOG"
+check "play with Steam reports it" grep -q 'starting with Steam' "$T/play-via-steam.log"
+check "Steam Compatibility on for Play with Steam" grep -qx 'enable_steam_achievements = true' "$GAME/FFNx.toml"
+check "the copied play launcher starts a Steam launch (dry run)" bash -c "bash '$T/.local/share/7thdroid/7th Heaven.play.sh' --dry-run --yes > '$T/play-steam.log' 2>&1"
+check "play-steam prepares the game" grep -q 'Dry run: FINAL FANTASY VII was not started' "$T/play-steam.log"
+check "play-steam sets Steam Compatibility" grep -q 'FFNx settings .*Steam Compatibility' "$T/play-steam.log"
+check "play-steam would start FF7 in its prefix" grep -q 'droiddeck-proton-run.*--prefix' "$T/play-steam.log"
 check "menu: launch" windowed 7thdroid.sh 0
 check "Steam Compatibility off without Steam" grep -qx 'enable_steam_achievements = false' "$GAME/FFNx.toml"
 unset DROIDDECK_STEAM_LAUNCH

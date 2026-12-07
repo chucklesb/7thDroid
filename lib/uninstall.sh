@@ -37,10 +37,12 @@ WARNING: THIS WILL PERMANENTLY DELETE ANY FF7 SAVES IN THE 7TH HEAVEN PREFIX." n
   remove_old_entries
   if [ "$HAVE_SHORTCUTS_TOOL" = 1 ]; then
     if steam_running; then
-      warn "Steam is running, so its \"$LAUNCHER_NAME\" shortcut was left. Remove it in Steam."
+      warn "Steam is running, so its \"$PLAY_SHORTCUT_NAME\" and \"$MANAGER_SHORTCUT_NAME\" shortcuts were left. Remove them in Steam."
     else
       run python "$LIB_DIR/steam_shortcut.py" remove "$SHORTCUTS_TOOL" "$STEAM_ROOT" "$LAUNCHER" \
-        || warn "Could not remove the Steam shortcut; remove it in Steam."
+        || warn "Could not remove the Steam shortcuts; remove them in Steam."
+      run python "$LIB_DIR/steam_shortcut.py" remove "$SHORTCUTS_TOOL" "$STEAM_ROOT" "$PLAY_LAUNCHER" \
+        || warn "Could not remove the Steam shortcuts; remove them in Steam."
     fi
   fi
   run python "$LIB_DIR/proton_tool.py" forget "$DROIDDECK_BIN" "$PREFIX_ID" || true

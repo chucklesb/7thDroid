@@ -117,16 +117,21 @@ logs or anything else in Downloads.
 
 Only when the user asks: it starts the user's real 7th Heaven.
 
-- Through Steam (Steam copies of FF7): `$CTL start steam --wait --reuse --timeout 240`,
-  `$CTL library --query "7th Heaven"`, then `$CTL launch --game "<id>" --wait --timeout 300`,
-  `$CTL wait game --timeout 180`, a screenshot (Read it), `$CTL pacing --seconds 20` if the game is
-  running, then `$CTL quit` and read `launch.log`.
+- Through Steam (Steam copies of FF7): `$CTL start steam --wait --reuse --timeout 240`, then ask
+  Steam for the **7th Heaven** play entry from inside the session:
+  `$CTL guest -- droiddeck-steam-launch bigpicture "steam://rungameid/<id>"` (the id is
+  `python3 lib/steam_shortcut.py gameid "$HOME/.local/share/7thdroid/7th Heaven.play.sh" "7th Heaven"`),
+  `$CTL wait game --timeout 240`, a screenshot (Read it), `$CTL pacing --seconds 20` if the game is
+  running, then `$CTL quit` and read `launch.log`. The stable 0.7.1 agent has no `library` command.
+  In game, `input pad b` (Circle) confirms and `input pad a` (Cross) cancels; `input pad y` opens
+  the field menu.
 - Through 7thDroid's menu: the menu's launch sets FFNx options first, so it is the path users take.
 
 ## menu (the window, driven like a player would)
 
 Run the deployed tree in a tile-like gamescope session. With `SEVENTHDROID_GUI_APP=1` and a display
-it opens the Python app (lib/app.py): Play / Manage / Logs, plus Installed mods. Without that variable
+it opens the Python app (lib/app.py): Play / Manage / Logs, plus Installed mods, Profiles and, for a
+Steam copy, Play FINAL FANTASY VII with Steam. Without that variable
 it opens the shell menu's window (lib/ui_gtk.py). Add `--dry-run` and every task the app starts is a
 dry run:
 
@@ -136,9 +141,15 @@ $CTL wait ready --timeout 120
 ```
 
 **Play FINAL FANTASY VII** in the app starts FF7 through AppWrapper with the current profile, without
-opening 7th Heaven. The game window covers the app; press A / Start after the opening credits, and the
-menu comes back when the game exits. `--runtime-debug` writes AppWrapper's mod list to `log.txt` in
-the game folder.
+opening 7th Heaven. The game window covers the app; press Circle / the pad's B after the opening
+credits, and the menu comes back when the game exits. `--runtime-debug` writes AppWrapper's mod list
+to `log.txt` in the game folder.
+
+**Profiles** creates, selects and deletes 7th Heaven profiles in the app; create starts an empty
+profile and selects it, and the current profile can't be deleted. The current profile is what Play
+loads. **Play FINAL FANTASY VII with Steam** asks Steam to start the **7th Heaven** play entry, so the
+overlay and achievements apply; the app stays open. Launching that entry from Steam's library tests
+the same path without the app.
 
 To exercise the Installed page without touching the real library, push a scratch home and give it a
 fake prefix, library and profile:

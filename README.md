@@ -36,9 +36,10 @@ Valve's ARM64 Proton and FEX.
    - It makes Wine prefer 7th Heaven's `dinput.dll`. Without that, mods silently don't load.
 3. **Installs 7th Heaven** silently into `C:\7th Heaven` in that prefix, then points it at your game.
    - You choose the build: the newest stable release, or the canary (development) build.
-4. **For a Steam copy of FF7, adds 7th Heaven to Steam** as a non-Steam game. That entry is how
-   **Launch 7th Heaven with Steam** starts it. If Steam is running during the install, the entry is
-   added the first time you choose that instead.
+4. **For a Steam copy of FF7, adds 7th Heaven to Steam** as two non-Steam games: **7th Heaven**,
+   which plays FF7 headlessly with Steam's overlay and achievements, and **7th Heaven (Mod Manager)**,
+   which opens 7th Heaven for managing mods. If Steam is running during the install, they are added
+   the first time you choose **Launch 7th Heaven with Steam** instead.
 
 7thDroid asks all its questions first; once it starts preparing the prefix, it runs without stopping
 (only a GOG or CD installer that has to run shows its own windows).
@@ -60,7 +61,7 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
 - **Disc folders you supply are never written to:** 7thDroid maps them as CD drives through small folders of links under `~/.local/share/7thdroid/cd/`.
 - **Launch from 7thDroid's menu.** Just before each launch, the menu sets two of FFNx's options (7th Heaven's Game Driver settings):
   - **Graphics API:** Vulkan in place of Auto, since Auto picks Direct3D 12 and crashes under DroidDeck. A different API you choose in 7th Heaven is kept.
-  - **Steam Compatibility:** on for **Launch 7th Heaven with Steam**, off otherwise.
+  - **Steam Compatibility:** on for **Play FINAL FANTASY VII with Steam**, **Launch 7th Heaven with Steam** and the Steam play entry, off otherwise.
 
   7th Heaven installs FFNx, with its default settings, the first time you play, so these apply from the second launch on. 7th Heaven also resets them when it updates FFNx, and the menu sets them again on the next launch.
 
@@ -83,7 +84,7 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
   - an `info.txt` with the versions and setup.
 
   Every file goes through the same redaction as DroidDeck's own Share logs. It removes tokens, passwords, Steam Guard codes, account names, emails, Steam IDs, device serials and network addresses, and leaves out binary files. Still, look through it before you share it. The launch log needs a launcher written by this version: run **Update or repair** once after updating 7thDroid.
-- **Steam achievements (Steam copies only):** choose **Launch 7th Heaven with Steam**. The menu offers it once you've played FF7 through 7th Heaven once, because FFNx, which carries the Steam Compatibility setting, is installed at that first play. 7th Heaven starts as FF7's Steam app (39140 or 3837340) through its entry in Steam, so FF7 can use the Steam API. Starting that entry from Steam's library works too, but only the menu sets Steam Compatibility for you. Steam Cloud doesn't sync these saves, because they're kept in 7th Heaven's prefix.
+- **Steam achievements (Steam copies only):** choose **Play FINAL FANTASY VII with Steam** in 7thDroid's app, or the **7th Heaven** entry in Steam's library. FFNx's Steam Compatibility is turned on and FF7's Steam app (39140 or 3837340) is passed to the Steam API, so the overlay and achievements work. 7thDroid installs FFNx before the game starts, so this works on the first play. Steam Cloud doesn't sync these saves, because they're kept in 7th Heaven's prefix.
 
 ## Installing
 
@@ -98,8 +99,9 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
    Android's Downloads folder when you need to point it at an installer or disc images. While it works,
    the **Log** tab shows the install log as it is written.
 4. When it's done, the menu comes back with everything else, in tabs:
-   - **Play:** **Play FINAL FANTASY VII**, **Installed mods**, **Open 7th Heaven** (and **Open 7th
-     Heaven with Steam** for Steam copies), and **Quit**;
+   - **Play:** **Play FINAL FANTASY VII** (and **Play FINAL FANTASY VII with Steam** for Steam
+     copies), **Installed mods**, **Profiles**, **Open 7th Heaven** (and **Open 7th Heaven with
+     Steam**), and **Quit**;
    - **Manage:** **Update or repair 7th Heaven**, **Back up 7th Heaven**, **Restore a backup** and
      **Uninstall 7th Heaven**;
    - **Logs:** **Show the last log** and **Save logs**.
@@ -108,12 +110,19 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
    The 7thDroid tile is how you start 7th Heaven: 7thDroid adds no tile or menu entry of its own.
 
    **Play FINAL FANTASY VII** starts the game through AppWrapper, using the selected profile, without
-   opening 7th Heaven's window. The app hides while the game runs and comes back when it exits.
+   opening 7th Heaven's window. The game covers the app with its own window and the menu comes back
+   when it exits.
+   **Play FINAL FANTASY VII with Steam** asks Steam to start the same headless launch through its
+   **7th Heaven** entry, so Steam's overlay and achievements apply; the app stays open.
    **Open 7th Heaven** is still there for managing mods.
 
    **Installed mods** shows 7th Heaven's current profile and everything in it: each mod's version,
    load order, whether it is active, and mods whose files are missing. This is the first part of
    7thDroid's own mod manager; installing, enabling and reordering mods come next.
+
+   **Profiles** lists 7th Heaven's profiles, marks the current one, and lets you switch, create an
+   empty profile and delete a profile. **Play** loads the current profile; creating a profile starts
+   it empty, with the mods still installed in the library. The current profile can't be deleted.
 
 Touch works throughout. With a controller, the D-pad or left stick moves between items, **A** selects,
 **LB** and **RB** switch tabs, and the right stick scrolls long text. The window follows the session's
@@ -159,6 +168,8 @@ Without a task option the script shows its menu. A task option runs that task on
 | `--launch` | Prepare FFNx and start 7th Heaven's launcher (the app uses this). |
 | `--launch-steam` | The same through Steam, for a Steam copy of FF7. |
 | `--play` | Start FINAL FANTASY VII directly through AppWrapper, using the current profile, without opening 7th Heaven (the app's Play uses this). |
+| `--play-steam` | The same with FFNx's Steam Compatibility on (the Steam play entry runs this). |
+| `--play-via-steam` | Ask Steam to run the headless play entry, for the overlay and achievements (the app's Play with Steam uses this). |
 | `--version stable\|canary` | The 7th Heaven build. If you leave it out, the script asks. |
 | `--source PATH` | Use this game instead of searching. Repeat it once per disc. |
 | `--game-dir DIR` | Where a GOG installer puts the game (default `~/Games/FINAL FANTASY VII`). |
@@ -177,10 +188,10 @@ The log is written to `~/.local/state/7thdroid/install.log`.
 
 To report a problem, choose **Save logs** in 7thDroid's menu and attach the file it saves in `Documents/7thDroid Logs`.
 
-- **Launch with Steam doesn't start.** 7th Heaven's Steam entry is a Linux script. If Steam tries to run it with Proton, open its Properties → Compatibility and turn off the forced compatibility tool.
-- **The Steam entry wasn't added.** Steam has to be closed while it's written. Choose **Launch 7th Heaven with Steam**, and 7thDroid offers to add it once Steam is closed.
-- **FF7 says "Steam must be running".** Steam Compatibility is on, which happens when 7th Heaven was last started with Steam, or from its entry in Steam's library. Start it from 7thDroid's menu, which sets it for the way you launch.
-- **Achievements don't unlock.** They need a Steam copy of FF7, **Launch 7th Heaven with Steam**, and Steam online. On the very first play, FFNx is still being installed, so start the game a second time. If you installed with an earlier 7thDroid, run **Update or repair 7th Heaven** once so the launcher reports FF7's app id to Steam.
+- **The Steam play entry doesn't start.** The **7th Heaven** and **7th Heaven (Mod Manager)** entries are Linux scripts. If Steam tries to run either with Proton, open its Properties → Compatibility and turn off the forced compatibility tool.
+- **The Steam entries weren't added.** Steam has to be closed while they are written. Choose **Play FINAL FANTASY VII with Steam** or **Open 7th Heaven with Steam**, and 7thDroid offers to add them once Steam is closed.
+- **FF7 says "Steam must be running".** Steam Compatibility is on, which happens when FF7 was last started with Steam. Start it from 7thDroid's app (**Play FINAL FANTASY VII with Steam**) or from the **7th Heaven** entry in Steam's library.
+- **Achievements don't unlock.** They need a Steam copy of FF7, **Play FINAL FANTASY VII with Steam** (or the **7th Heaven** entry in Steam), and Steam online. If you installed with an earlier 7thDroid, run **Update or repair 7th Heaven** once so the play entry exists and reports FF7's app id to Steam.
 - **"Could not find file '…\FFNx_steam_api.dll'" when launching the game.** The game folder still has an FFNx older than 1.25, installed by an earlier 7th Heaven, and 7th Heaven 4.6 refuses to start FF7 with it. Start 7th Heaven from 7thDroid's menu, or run **Update or repair 7th Heaven**, and 7thDroid updates FFNx first. You can also update it in 7th Heaven: **Settings > General Settings**, the FFNx **Check for Updates** button, then **Yes** (that resets your FFNx settings).
 - **Mods don't load.** Re-run with `--winetricks-dinput` if a Proton with protonfixes is installed, and please report it.
 - **An earlier 7thDroid installed into Steam's FF7 prefix.** That prefix is left as it is. If vanilla FF7 misbehaves, delete `~/.local/share/Steam/steamapps/compatdata/39140` (or `3837340`) and Steam recreates it the next time the game starts.

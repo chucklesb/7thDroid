@@ -1,9 +1,16 @@
 # shellcheck shell=bash
-# Starting 7th Heaven: the launcher script 7thDroid's menu runs, and the Steam library entry behind
-# "Launch 7th Heaven with Steam" (Steam copies only). 7thDroid adds no other shortcuts.
+# Starting 7th Heaven and FINAL FANTASY VII: the manager launcher script, the headless play launcher,
+# and the Steam library entries behind "Open 7th Heaven with Steam" and "Play ... with Steam".
 
 LAUNCHER_NAME="7th Heaven"
 LAUNCHER=$DATA_DIR/$LAUNCHER_NAME.sh
+# The headless play launcher is a second script, so the manager stays reachable ("7th Heaven
+# (Mod Manager)") while the "7th Heaven" Steam entry plays the game. It runs a copy of 7thDroid in
+# $DATA_DIR: the AppImage's own tree is a temporary mount.
+PLAY_LAUNCHER=$DATA_DIR/$LAUNCHER_NAME.play.sh
+PLAY_SHORTCUT_NAME="7th Heaven"
+MANAGER_SHORTCUT_NAME="7th Heaven (Mod Manager)"
+LAUNCHER_TREE=$DATA_DIR/7thdroid
 ICON=$DATA_DIR/7th-heaven.png
 APP_ENTRY_ID=7thheaven
 
@@ -54,27 +61,92 @@ EOF
   chmod +x "$LAUNCHER"
 }
 
-# Is 7th Heaven in Steam as a non-Steam game?
+# copy_launcher_tree - the small tree the Steam play entry runs. Steam starts a script in $DATA_DIR,
+# which outlives the AppImage: the AppImage's own tree is a temporary mount, so 7thDroid copies the
+# launcher here at install time.
+copy_launcher_tree() {
+  local dest=$LAUNCHER_TREE
+  if [ "$DRY_RUN" = 1 ]; then
+    info "Would install $APP_NAME's launcher into $dest."
+    return 0
+  fi
+  run mkdir -p "$dest"
+  run rm -rf -- "$dest/lib" "$dest/assets"
+  run cp -a -- "$LIB_DIR" "$dest/lib"
+  run cp -a -- "$ASSETS_DIR" "$dest/assets"
+  run cp -f -- "$SELF" "$dest/7thdroid.sh"
+  run cp -f -- "$ROOT_DIR/VERSION" "$dest/VERSION"
+  run find "$dest" -type d -name __pycache__ -prune -exec rm -rf -- {} +
+  [ "$DRY_RUN" = 1 ] || chmod +x "$dest/7thdroid.sh"
+}
+
+# write_play_launcher [STEAM_APPID] - the script Steam's "7th Heaven" entry runs. It starts FF7
+# headlessly; --play-steam turns FFNx's Steam Compatibility on, and play_game passes the app id.
+write_play_launcher() {
+  local steam_appid=${1:-} why=''
+  info "Steam play launcher: $PLAY_LAUNCHER"
+  if [ -n "$steam_appid" ]; then
+    [[ $steam_appid =~ ^[1-9][0-9]*$ ]] || die "Internal error: '$steam_appid' is not a Steam app id"
+    why="
+# FF7 is the Steam copy (app $steam_appid): --play-steam tells the Steam API so, for achievements."
+  fi
+  copy_launcher_tree
+  [ "$DRY_RUN" = 1 ] && return 0
+  mkdir -p "$DATA_DIR"
+  cp -f "$ASSETS_DIR/7th-heaven.png" "$ICON"
+  cat > "$PLAY_LAUNCHER" <<EOF
+#!/bin/bash
+# Starts FINAL FANTASY VII through AppWrapper, without 7th Heaven's manager. Steam runs this entry,
+# so FFNx's Steam API sees the game and the overlay and achievements work. Written by $APP_NAME;
+# re-running the installer replaces it.$why
+export UI_MODE=none
+tree=$(printf '%q' "$LAUNCHER_TREE")
+if [ ! -f "\$tree/7thdroid.sh" ]; then
+  echo "$APP_NAME's launcher is missing from \$tree. Run $APP_NAME's installer again." >&2
+  exit 1
+fi
+exec bash "\$tree/7thdroid.sh" --play-steam "\$@"
+EOF
+  chmod +x "$PLAY_LAUNCHER"
+}
+
+# Is 7th Heaven (the manager) in Steam as a non-Steam game?
 has_steam_shortcut() {
   [ -f "$SHORTCUTS_TOOL" ] && python "$LIB_DIR/steam_shortcut.py" has "$SHORTCUTS_TOOL" "$STEAM_ROOT" "$LAUNCHER" 2>/dev/null
 }
 
-# Starts 7th Heaven's Steam shortcut through Steam, as DroidDeck's own desktop entries start games:
-# the desktop's Steam client on the KDE desktop, Steam's Big Picture otherwise.
-steam_launch_shortcut() {
-  local ui=bigpicture id
+# Is the headless play entry in Steam?
+has_play_shortcut() {
+  [ -f "$SHORTCUTS_TOOL" ] && python "$LIB_DIR/steam_shortcut.py" has "$SHORTCUTS_TOOL" "$STEAM_ROOT" "$PLAY_LAUNCHER" 2>/dev/null
+}
+
+# Starts an entry through Steam, as DroidDeck's own desktop entries start games: the desktop's Steam
+# client on the KDE desktop, Steam's Big Picture otherwise.
+steam_launch() {
+  local exe=$1 name=$2 ui=bigpicture id
   [ "${BL_DESKTOP:-}" = 1 ] && ui=desktop
-  id=$(python "$LIB_DIR/steam_shortcut.py" gameid "$LAUNCHER" "$LAUNCHER_NAME") || return 1
+  id=$(python "$LIB_DIR/steam_shortcut.py" gameid "$exe" "$name") || return 1
   "$STEAM_LAUNCH" "$ui" "steam://rungameid/$id"
 }
 
+# Starts 7th Heaven's manager through Steam (mod management; Steam Input and the overlay apply).
+steam_launch_shortcut() {
+  steam_launch "$LAUNCHER" "$MANAGER_SHORTCUT_NAME"
+}
+
+# Starts the headless play entry through Steam, for the overlay and achievements.
+steam_launch_play_shortcut() {
+  steam_launch "$PLAY_LAUNCHER" "$PLAY_SHORTCUT_NAME"
+}
+
 # add_steam_shortcut [ask] - Steam rewrites its shortcuts when it exits, so it has to be closed. With
-# "ask", a running Steam is a question to close it and retry; without, the entry is left for later.
+# "ask", a running Steam is a question to close it and retry; without, the entries are left for later.
+# The play entry takes the old "7th Heaven" name; the manager gets its own "7th Heaven (Mod Manager)".
 add_steam_shortcut() {
   [ "$HAVE_SHORTCUTS_TOOL" = 1 ] || { warn "droiddeck-steam-shortcuts is missing; skipping the Steam shortcut."; return 1; }
   while steam_running; do
     if [ "${1:-}" != ask ]; then
-      info "Steam is running, so 7th Heaven's Steam entry is added the first time you choose \"Launch 7th Heaven with Steam\" in $APP_NAME."
+      info "Steam is running, so 7th Heaven's Steam entries are added the first time you choose \"Launch 7th Heaven with Steam\" in $APP_NAME."
       return 1
     fi
     warn "Steam is running. It rewrites its shortcuts when it exits, so it has to be closed first."
@@ -83,13 +155,18 @@ add_steam_shortcut() {
       return 1
     fi
   done
-  info "Steam: non-Steam game \"$LAUNCHER_NAME\""
+  info "Steam: non-Steam games \"$PLAY_SHORTCUT_NAME\" (plays FF7) and \"$MANAGER_SHORTCUT_NAME\""
   [ "$DRY_RUN" = 1 ] && return 0
   local id
-  id=$(python "$LIB_DIR/steam_shortcut.py" add "$SHORTCUTS_TOOL" "$STEAM_ROOT" "$LAUNCHER_NAME" "$LAUNCHER" "$DATA_DIR" "$ICON") \
-    || { warn "Could not add the Steam shortcut."; return 1; }
-  debug "Steam shortcut id $id"
-  info "If Steam starts it with Proton, turn off Properties > Compatibility for \"$LAUNCHER_NAME\": it is a Linux script."
+  python "$LIB_DIR/steam_shortcut.py" remove "$SHORTCUTS_TOOL" "$STEAM_ROOT" "$LAUNCHER" >/dev/null 2>&1 || true
+  python "$LIB_DIR/steam_shortcut.py" remove "$SHORTCUTS_TOOL" "$STEAM_ROOT" "$PLAY_LAUNCHER" >/dev/null 2>&1 || true
+  id=$(python "$LIB_DIR/steam_shortcut.py" add "$SHORTCUTS_TOOL" "$STEAM_ROOT" "$PLAY_SHORTCUT_NAME" "$PLAY_LAUNCHER" "$DATA_DIR" "$ICON") \
+    || { warn "Could not add the Steam play shortcut."; return 1; }
+  debug "Steam play shortcut id $id"
+  id=$(python "$LIB_DIR/steam_shortcut.py" add "$SHORTCUTS_TOOL" "$STEAM_ROOT" "$MANAGER_SHORTCUT_NAME" "$LAUNCHER" "$DATA_DIR" "$ICON") \
+    || { warn "Could not add the Steam manager shortcut."; return 1; }
+  debug "Steam manager shortcut id $id"
+  info "If Steam starts either with Proton, turn off Properties > Compatibility for it: both are Linux scripts."
 }
 
 # The DroidDeck app tile and KDE menu entry earlier versions added; launching is from the menu now.

@@ -90,3 +90,19 @@ play_game() {
     || warn "Could not remove AppWrapper's files from the game folder."
   ok "FINAL FANTASY VII has exited."
 }
+
+# play_with_steam - start the headless play entry through Steam, for the overlay and achievements.
+# The request returns as soon as Steam accepts it; Steam owns the game process, so the app stays open.
+play_with_steam() {
+  [ -n "$(ff7_steam_appid)" ] || die "Only the Steam copy of FINAL FANTASY VII can be started with Steam."
+  [ -x "$STEAM_LAUNCH" ] || die "This DroidDeck has no droiddeck-steam-launch ($STEAM_LAUNCH). Start \"$PLAY_SHORTCUT_NAME\" from Steam's library instead."
+  if ! has_play_shortcut; then
+    add_steam_shortcut ask || die "The Steam play entry could not be added. Run Update or repair with Steam closed, then try again."
+  fi
+  ready_to_launch || exit 1
+  apply_ffnx_settings 1
+  info "Starting FINAL FANTASY VII with Steam."
+  steam_launch_play_shortcut \
+    || die "Steam could not be asked to start FINAL FANTASY VII. Start \"$PLAY_SHORTCUT_NAME\" from Steam's library instead."
+  ok "FINAL FANTASY VII is starting with Steam. Steam owns the overlay and achievements; $APP_NAME stays here."
+}

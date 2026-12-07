@@ -60,6 +60,9 @@ updating, backing up and restoring, the logs and uninstalling. A task runs on it
   --launch-steam                   The same through Steam, for a Steam copy of FF7
   --play                           Start FINAL FANTASY VII directly through AppWrapper, without
                                    opening 7th Heaven (the app's Play uses this)
+  --play-steam                     The same with FFNx's Steam Compatibility on; the Steam play entry
+                                   runs this (the overlay and achievements need Steam)
+  --play-via-steam                 Start FINAL FANTASY VII by asking Steam to run the play entry
 
 Options:
   --version stable|canary          7th Heaven build: the newest release, or the newest development build
@@ -101,6 +104,8 @@ while [ $# -gt 0 ]; do
     --launch) TASK=launch ;;
     --launch-steam) TASK='launch-steam' ;;
     --play) TASK=play ;;
+    --play-steam) TASK='play-steam' ;;
+    --play-via-steam) TASK='play-via-steam' ;;
     --backup) TASK=backup ;;
     --save-logs) TASK='save-logs' ;;
     --restore)
@@ -158,7 +163,7 @@ for arg in "${ARGS[@]}"; do
   if [ "$skip_next" = 1 ]; then skip_next=0; continue; fi
   case $arg in
     --restore) skip_next=1 ;;
-    --restore=*|--install|--launch|--launch-steam|--play|--steam-shortcut|--update-ffnx|--backup|--save-logs|--uninstall|--runtime-debug) ;;
+    --restore=*|--install|--launch|--launch-steam|--play|--play-steam|--play-via-steam|--steam-shortcut|--update-ffnx|--backup|--save-logs|--uninstall|--runtime-debug) ;;
     *) FILTERED_ARGS+=("$arg") ;;
   esac
 done
@@ -174,8 +179,8 @@ fi
 # Saving logs keeps a log of its own, so install.log stays the last install's.
 case $TASK in
   save-logs) LOG_FILE=$STATE_DIR/save-logs.log ;;
-  launch|launch-steam) LOG_FILE=$STATE_DIR/launch-prep.log ;;
-  play) LOG_FILE=$STATE_DIR/launch.log ;;
+  launch|launch-steam|play-via-steam) LOG_FILE=$STATE_DIR/launch-prep.log ;;
+  play|play-steam) LOG_FILE=$STATE_DIR/launch.log ;;
 esac
 start_log
 case $TASK in
@@ -188,6 +193,8 @@ case $TASK in
   launch) title="Starting 7th Heaven" ;;
   launch-steam) title="Starting 7th Heaven with Steam" ;;
   play) title="Starting FINAL FANTASY VII" ;;
+  play-steam) title="Starting FINAL FANTASY VII with Steam" ;;
+  play-via-steam) title="Starting FINAL FANTASY VII with Steam" ;;
   *) title="Updating FFNx" ;;
 esac
 [ "$DRY_RUN" = 1 ] && title="$title (dry run)"
@@ -223,6 +230,7 @@ Your backup is $BACKUP_FILE. Install 7th Heaven again to restore it.}" ;;
     load_state || die "No earlier install found ($STATE_FILE). Run the full installer first."
     [ "$COMPATDATA" = "$DEDICATED" ] || die "The last install was made by an older $APP_NAME. Run the full installer once."
     write_launcher "$(seventh_exe "$COMPATDATA")" "$(ff7_steam_appid)"
+    write_play_launcher "$(ff7_steam_appid)"
     step "Adding 7th Heaven to Steam"
     add_steam_shortcut ask || exit 1 ;;
   backup)
@@ -264,6 +272,16 @@ Your backup is $BACKUP_FILE. Install 7th Heaven again to restore it.}" ;;
     load_state || die "No 7th Heaven install to start ($STATE_FILE)."
     [ "$COMPATDATA" = "$DEDICATED" ] || die "The last install was made by an older $APP_NAME. Run the full installer once."
     play_game 0
+    ;;
+  play-steam)
+    load_state || die "No 7th Heaven install to start ($STATE_FILE)."
+    [ "$COMPATDATA" = "$DEDICATED" ] || die "The last install was made by an older $APP_NAME. Run the full installer once."
+    [ -n "${SteamGameId:-}" ] && info "Steam started this launch (game $SteamGameId)."
+    play_game 1
+    ;;
+  play-via-steam)
+    load_state || die "No 7th Heaven install to start ($STATE_FILE)."
+    play_with_steam
     ;;
   install)
     run_install ;;

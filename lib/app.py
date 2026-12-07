@@ -171,6 +171,7 @@ class App(ui_gtk.Window):
             Action("Play", "Play FINAL FANTASY VII", self.play),
             Action("Play", "Installed mods", self.show_installed,
                    detail=self.profile_detail()),
+            Action("Play", "Profiles", self.show_profiles, detail=self.profiles_detail()),
             Action("Play", "Open 7th Heaven", lambda: self.launch(False)),
             Action("Play", "Quit", self.quit),
             Action("Manage", "Update or repair 7th Heaven",
@@ -182,7 +183,8 @@ class App(ui_gtk.Window):
             Action("Logs", "Save logs", lambda: self.start_task(["--save-logs"])),
         ]
         if s.get("source_kind") == "steam" and s.get("ffnx_installed"):
-            found.insert(3, Action("Play", "Open 7th Heaven with Steam",
+            found.insert(1, Action("Play", "Play FINAL FANTASY VII with Steam", self.play_steam))
+            found.insert(5, Action("Play", "Open 7th Heaven with Steam",
                                    lambda: self.launch(True)))
         return found
 
@@ -198,6 +200,14 @@ class App(ui_gtk.Window):
         if not count:
             return "no mods installed"
         return "%s · %d installed" % (profile.name, count)
+
+    def profiles_detail(self):
+        try:
+            profile = workshop.Workshop(self.status["compatdata"]).load().load_profile()
+        except (KeyError, workshop.WorkshopError):
+            return None
+        active = len(profile.active_items)
+        return "%s · %d active mod%s" % (profile.name, active, "" if active == 1 else "s")
 
     def grouped_actions(self):
         tabs = []
@@ -239,13 +249,14 @@ class App(ui_gtk.Window):
     def back_button(self):
         return self.button("← Back to the menu", self.show_menu)
 
-    def page_with_back(self, title, content, back_text=None):
-        back = self.button(back_text or "← Back to the menu", self.show_menu)
+    def page_with_back(self, title, content, back_text=None, back=None):
+        on_back = back or self.show_menu
+        widget = self.button(back_text or "← Back to the menu", on_back)
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.column(*content), True, True, 0)
-        page.pack_start(self.column(self.buttons(back), scroll=False), False, False, 0)
+        page.pack_start(self.column(self.buttons(widget), scroll=False), False, False, 0)
         self.show(page, title=title, closable=False)
-        self.on_cancel = self.show_menu
+        self.on_cancel = on_back
         return page
 
     def show_installed(self):
@@ -307,6 +318,129 @@ class App(ui_gtk.Window):
             lines += ["", mod.description]
         self.page_with_back(mod.name, [label("\n".join(lines))])
 
+    # ---- profiles ---------------------------------------------------------------------------
+
+    def shop(self):
+        return workshop.Workshop(self.status["compatdata"]).load()
+
+    def show_profiles(self):
+        self.refresh()
+        if not self.status.get("installed"):
+            self.show_message("Profiles", "7th Heaven is not installed yet.")
+            return
+        try:
+            w = self.shop()
+            names = w.profile_names()
+        except (KeyError, workshop.WorkshopError) as e:
+            self.show_message("Could not read the profiles", str(e))
+            return
+        current = w.settings.current_profile
+        content = [label("Profiles", "page-title"),
+                   label("The current profile is the one Play loads. Creating a profile starts it "
+                         "empty; the mods stay installed in the library.", "muted")]
+        if not names:
+            content.append(label("There are no profiles yet.", "muted"))
+        for name in names:
+            try:
+                active = len(w.load_profile(name).active_items)
+            except workshop.WorkshopError:
+                active = 0
+            detail = "%d active mod%s" % (active, "" if active == 1 else "s")
+            if name == current:
+                detail = "current · " + detail
+            content.append(self.row(name, lambda n=name: self.show_profile(n), detail=detail))
+        content.append(self.button("Create a new profile", self.show_new_profile))
+        self.page_with_back("Profiles", content)
+
+    def show_profile(self, name):
+        try:
+            w = self.shop()
+            profile = w.load_profile(name)
+            current = w.settings.current_profile
+        except (KeyError, workshop.WorkshopError) as e:
+            self.show_message("Could not read the profile", str(e))
+            return
+        active = len(profile.active_items)
+        lines = ["%d mod%s active" % (active, "" if active == 1 else "s")]
+        if name == current:
+            lines.append("This is the current profile: Play loads it.")
+        content = [label(name, "page-title"), label("\n".join(lines))]
+        if name != current:
+            content.append(self.button("Use this profile",
+                                       lambda: self.select_profile(name), primary=True))
+            content.append(self.button("Delete this profile",
+                                       lambda: self.confirm_delete_profile(name)))
+        self.page_with_back(name, content, back_text="← Back to profiles", back=self.show_profiles)
+
+    def profile_error(self, title, message):
+        self.page_with_back(title, [label(title, "page-title"), self.text_card(message)],
+                            back_text="OK", back=self.show_profiles)
+
+    def select_profile(self, name):
+        try:
+            self.shop().select_profile(name)
+        except (KeyError, workshop.WorkshopError) as e:
+            self.profile_error("Could not select the profile", str(e))
+            return
+        self.show_profiles()
+
+    def suggest_profile_name(self):
+        try:
+            names = {name.casefold() for name in self.shop().profile_names()}
+        except (KeyError, workshop.WorkshopError):
+            names = set()
+        number = 1
+        while ("profile %d" % number).casefold() in names:
+            number += 1
+        return "Profile %d" % number
+
+    def show_new_profile(self):
+        entry = Gtk.Entry()
+        entry.set_text(self.suggest_profile_name())
+        entry.connect("activate", lambda *_: self.create_profile(entry.get_text()))
+        create = self.button("Create profile", lambda: self.create_profile(entry.get_text()),
+                             primary=True)
+        cancel = self.button("Cancel", self.show_profiles)
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.pack_start(self.column(label("New profile", "page-title"),
+                                    label("Give the new profile a name. It starts with no mods; "
+                                          "the mods stay installed in the library.", "muted"),
+                                    entry), True, True, 0)
+        page.pack_start(self.column(self.buttons(create, cancel), scroll=False), False, False, 0)
+        self.show(page, title="New profile", closable=False, focus=entry)
+        self.on_cancel = self.show_profiles
+
+    def create_profile(self, name):
+        try:
+            w = self.shop()
+            name = w.create_profile(name)
+            w.select_profile(name)
+        except (KeyError, workshop.WorkshopError) as e:
+            self.profile_error("Could not create the profile", str(e))
+            return
+        self.show_profile(name)
+
+    def confirm_delete_profile(self, name):
+        delete = self.button("Delete profile", lambda: self.delete_profile(name), primary=True)
+        cancel = self.button("Cancel", lambda: self.show_profile(name))
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.pack_start(self.column(
+            label("Delete the profile \"%s\"?" % name, "page-title"),
+            self.text_card("Its file and its list of active mods are removed. The mods stay "
+                           "installed in the library, and the current profile is not touched."),
+        ), True, True, 0)
+        page.pack_start(self.column(self.buttons(delete, cancel), scroll=False), False, False, 0)
+        self.show(page, title="Delete profile", closable=False, focus=cancel)
+        self.on_cancel = lambda: self.show_profile(name)
+
+    def delete_profile(self, name):
+        try:
+            self.shop().delete_profile(name)
+        except (KeyError, workshop.WorkshopError) as e:
+            self.profile_error("Could not delete the profile", str(e))
+            return
+        self.show_profiles()
+
     def show_log(self):
         path = self.status.get("log_file", "")
         try:
@@ -347,6 +481,15 @@ class App(ui_gtk.Window):
         if self.task is not None:
             return
         self.start_task(["--play"], on_success=self.after_play)
+
+    def play_steam(self):
+        """Ask Steam to run the play entry: Steam owns the game, so the app stays open."""
+        if self.task is not None:
+            return
+        self.start_task(["--play-via-steam"], on_success=lambda: self.show_message(
+            "Started with Steam",
+            "FINAL FANTASY VII is starting through Steam, with its overlay and achievements.\n\n"
+            "Steam brings the game up; 7thDroid stays here for mods and logs."))
 
     def after_play(self):
         self.refresh()
