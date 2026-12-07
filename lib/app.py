@@ -222,12 +222,13 @@ class App(ui_gtk.Window):
 
     def catalog_detail(self):
         try:
+            subscriptions = self.shop().settings.subscriptions
             sources = self.catalog_cache().sources()
-        except OSError:
+        except (KeyError, workshop.WorkshopError):
             return None
-        if not sources:
+        if not subscriptions:
             return "no subscriptions"
-        return "%d catalog%s" % (len(sources), "" if len(sources) == 1 else "s")
+        return "%d subscribed · %d cached" % (len(subscriptions), len(sources))
 
     def grouped_actions(self):
         tabs = []
@@ -310,6 +311,7 @@ class App(ui_gtk.Window):
                     content.append(self.mod_row(mod))
         if [mod for mod in view.mods if mod.in_profile]:
             content.append(self.button("Sort by category", self.sort_mods))
+        content.append(self.button("Import a mod", self.show_import))
         if not os.path.isfile(self.status.get("launcher", "")):
             content.append(label("7th Heaven's launcher is missing; run Update or repair.",
                                  "muted"))
@@ -343,7 +345,7 @@ class App(ui_gtk.Window):
         if mod is None:
             self.show_installed()
             return
-        lines = [mod.name, "Version %s" % mod.version]
+        lines = ["Version %s" % mod.version]
         if mod.author:
             lines.append("by %s" % mod.author)
         if mod.category:
@@ -692,6 +694,86 @@ class App(ui_gtk.Window):
         card = self.text_card(text)
         self.page_with_back(title, [label(title, "page-title"), card], back_text="OK")
 
+    # ---- local mods -------------------------------------------------------------------------
+
+    def show_import(self, folder=None):
+        self.refresh()
+        if not self.status.get("installed"):
+            self.show_message("Import a mod", "7th Heaven is not installed yet.")
+            return
+        folder = folder or getattr(self, "import_folder", "") \
+            or os.path.join(os.path.expanduser("~"), "Storage", "Download")
+        if not os.path.isdir(folder):
+            folder = os.path.expanduser("~")
+        self.import_folder = folder
+        folders, files = ui_gtk.list_folder(folder, ["*.iro", "*.zip", "*.7z"], True)
+        content = [label("Import a mod", "page-title"),
+                   label("Pick an .iro, .zip, .7z or a folder with mod.xml. A local import is "
+                         "copied into 7th Heaven's library; the original stays where it is.",
+                         "muted"),
+                   label(ui_gtk.friendly_path(folder), "pathbar")]
+        parent = os.path.dirname(folder.rstrip("/")) or "/"
+        if folder != "/":
+            content.append(self.row("← Up to %s" % (os.path.basename(parent) or "/"),
+                                    lambda: self.show_import(parent), chevron=False))
+        for name in folders:
+            content.append(self.row(name, lambda f=os.path.join(folder, name): self.show_import(f),
+                                    detail="Folder"))
+        for name in files:
+            content.append(self.row(name, lambda f=os.path.join(folder, name): self.import_mod(f),
+                                    detail="Import this archive"))
+        if os.path.isfile(os.path.join(folder, "mod.xml")):
+            content.append(self.button("Import this folder", lambda: self.import_mod(folder),
+                                       primary=True))
+        else:
+            content.append(self.button("Import this folder", lambda: self.import_mod(folder)))
+        if not folders and not files and not os.path.isfile(os.path.join(folder, "mod.xml")):
+            content.append(label("Nothing here to import.", "muted"))
+        self.page_with_back("Import a mod", content, back_text="← Back to installed mods",
+                            back=self.show_installed)
+        self.on_cancel = self.show_installed
+
+    def import_mod(self, path):
+        if self.download is not None or self.catalog_refreshing:
+            self.show_message("Busy", "Wait for the current download or catalog refresh to finish.")
+            return
+        name = os.path.basename(path.rstrip("/\\")) or path
+        self.show_loading_page("Importing %s" % name,
+                               "Copying the mod into 7th Heaven's library.")
+        threading.Thread(target=self._import_worker, args=(path,), daemon=True).start()
+
+    def _import_worker(self, path):
+        try:
+            shop = workshop.Workshop(self.status["compatdata"]).load()
+            result = install.Installer(shop).import_local(path)
+        except Exception as e:
+            GLib.idle_add(self._import_finished, None, str(e))
+        else:
+            GLib.idle_add(self._import_finished, result, None)
+
+    def _import_finished(self, result, error):
+        if error:
+            content = [label("Import a mod", "page-title"),
+                       self.text_card("The mod was not imported.\n\n%s" % error),
+                       self.buttons(self.button("Back to installed mods", self.show_installed,
+                                                primary=True),
+                                    self.button("Choose another", self.show_import))]
+        else:
+            name = result.mod.name or result.mod.id
+            lines = ["Imported %s v%s." % (name, result.version), "Files: %s" % result.location]
+            if result.updated:
+                lines.append("The previous version was replaced.")
+            if result.pending_delete:
+                lines.append("Old files still in use will be deleted later: %s."
+                             % ", ".join(result.pending_delete))
+            content = [label(name, "page-title"), self.text_card("\n".join(lines))]
+            if result.warnings:
+                content.append(self.text_card("\n".join(result.warnings)))
+            content.append(self.button("Open Installed mods", self.show_installed, primary=True))
+        self.show(self.column(*content), title="Import a mod", closable=False)
+        self.on_cancel = self.show_installed
+        return False
+
     # ---- catalogs ---------------------------------------------------------------------------
 
     def catalog_cache(self):
@@ -814,7 +896,7 @@ class App(ui_gtk.Window):
             return
         installed = self._installed_record(mod.id)
         missing = self._missing_requirements(mod)
-        lines = [mod.name or mod.id, "Version %s" % mod.latest.version]
+        lines = ["Version %s" % mod.latest.version]
         if mod.author:
             lines.append("by %s" % mod.author)
         if mod.category:
@@ -895,6 +977,10 @@ class App(ui_gtk.Window):
     # ---- downloads --------------------------------------------------------------------------
 
     def start_install(self, mod_id):
+        if self.catalog_refreshing:
+            self.show_message("Catalogs are refreshing",
+                              "Wait for the catalog refresh to finish first.")
+            return
         if self.download is not None:
             self.show_message("A download is running",
                               "Wait for the current download to finish or cancel it first.")
@@ -1153,6 +1239,10 @@ class App(ui_gtk.Window):
 
     def refresh_catalogs(self):
         if self.catalog_refreshing:
+            return
+        if self.download is not None:
+            self.show_message("A download is running",
+                              "Wait for the current download to finish or cancel it first.")
             return
         self.refresh()
         if not self.status.get("installed"):

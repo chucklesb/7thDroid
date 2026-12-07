@@ -433,6 +433,18 @@ class InstallerTest(WorkshopFixture):
         self.assertTrue(os.path.isfile(os.path.join(self.mods, "id-folder_Folder Mod",
                                                     "mod.xml")))
 
+    def test_import_zip_with_an_iro_keeps_the_iro_extension(self):
+        inner = os.path.join(self.dir.name, "Inner.iro")
+        make_iro(inner, {"mod.xml": mod_xml("id-zip", "Zip Mod").encode()})
+        zipped = os.path.join(self.dir.name, "Zip Mod.zip")
+        with zipfile.ZipFile(zipped, "w") as z:
+            z.write(inner, "Inner.iro")
+        result = install.Installer(self.shop()).import_local(zipped)
+        self.assertEqual(result.location, "id-zip_Zip Mod.iro")
+        self.assertTrue(os.path.isfile(os.path.join(self.mods, "id-zip_Zip Mod.iro")))
+        with iro.IroArchive(os.path.join(self.mods, "id-zip_Zip Mod.iro")) as archive:
+            self.assertTrue(archive.has("mod.xml"))
+
     def test_duplicate_and_newer_imports(self):
         source = os.path.join(self.dir.name, "Local.iro")
         make_iro(source, {"mod.xml": mod_xml("id-local", "Local Mod", "1.0").encode()})

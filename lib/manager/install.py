@@ -77,6 +77,27 @@ def is_7z(path):
     return header.startswith(_SEVENZIP) or header.startswith(_RAR)
 
 
+def has_iro(path):
+    """True when a local package is an .iro or an archive that holds one."""
+    if is_iro(path):
+        return True
+    if zipfile.is_zipfile(path):
+        with zipfile.ZipFile(path) as archive:
+            return any(not info.is_dir() and info.filename.lower().endswith(".iro")
+                       for info in archive.infolist())
+    if is_7z(path) or os.fspath(path).lower().endswith((".7z", ".rar")):
+        tool = package.sevenzip()
+        if tool is None:
+            return False
+        result = subprocess.run([tool, "l", "-slt", "-ba", os.fspath(path)],
+                                capture_output=True, text=True)
+        if result.returncode != 0:
+            return False
+        return any(line.startswith("Path = ") and line.lower().endswith(".iro")
+                   for line in result.stdout.splitlines())
+    return False
+
+
 def safe_file_name(text):
     """A display name that is also a safe leaf name; spaces and most punctuation stay."""
     cleaned = "".join("_" if ch in '<>:"/\\|?*' or ord(ch) < 32 else ch for ch in str(text))
@@ -170,7 +191,7 @@ class Installer:
             raise DuplicateModError(
                 "%s v%s is already installed; this package is v%s."
                 % (existing.mod.name or mod.id, existing.version, mod.latest.version))
-        iro_mode = os.path.isfile(path) and is_iro(path)
+        iro_mode = os.path.isfile(path) and has_iro(path)
         dest_name = imported_name(mod, display, iro_mode)
         folder = self.shop.library_folder()
         if not folder:
