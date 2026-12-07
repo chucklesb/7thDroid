@@ -130,8 +130,8 @@ Only when the user asks: it starts the user's real 7th Heaven.
 ## menu (the window, driven like a player would)
 
 Run the deployed tree in a tile-like gamescope session. With `SEVENTHDROID_GUI_APP=1` and a display
-it opens the Python app (lib/app.py): Play / Manage / Logs, plus Installed mods, Profiles and, for a
-Steam copy, Play FINAL FANTASY VII with Steam. Without that variable
+it opens the Python app (lib/app.py): Play / Manage / Logs, plus Installed mods, Profiles, Catalogs
+and, for a Steam copy, Play FINAL FANTASY VII with Steam. Without that variable
 it opens the shell menu's window (lib/ui_gtk.py). Add `--dry-run` and every task the app starts is a
 dry run:
 
@@ -146,6 +146,20 @@ opening 7th Heaven. It first prepares the game the way 7th Heaven's first Play d
 patch (original kept as `.7thdroid-bak`), `ff7input.cfg` and the Steam app id. The game window covers
 the app; press Circle / the pad's B after the opening credits, and the menu comes back when the game
 exits. `--runtime-debug` writes AppWrapper's mod list to `log.txt` in the game folder.
+
+**Installed mods** opens a mod's page with **Enable/Disable**, **Move up/Move down**, **Configure**
+and **Remove**; **Sort by category** reorders the whole profile. Configure lists the mod's
+`ConfigOption`s and saves the choice in the profile; a move that breaks an `OrderConstraints` entry
+is refused with the constraint. Remove asks first, deletes the profile entry, the library entry and
+the installed files, and leaves locked files in `PendingDelete`.
+
+**Catalogs** lists the merged subscribed catalogs. **Subscriptions** adds, removes and refreshes
+them; **Refresh catalogs** fetches each subscription once (on a worker, with a waiting page) and
+keeps the last good cache when one fails. A mod's page shows its details and **Install**/**Update**;
+the **Downloads** page shows a progress bar and **Cancel download**, and the menu stays usable while
+it runs. Tests must not install into the user's real library without permission: use a scratch home
+with a fake prefix and library, or restore the real `library.xml`, profile and `settings.xml`
+afterwards.
 
 **Profiles** creates, selects and deletes 7th Heaven profiles in the app; create starts an empty
 profile and selects it, and the current profile can't be deleted. The current profile is what Play

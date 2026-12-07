@@ -40,6 +40,10 @@ Valve's ARM64 Proton and FEX.
    which plays FF7 headlessly with Steam's overlay and achievements, and **7th Heaven (Mod Manager)**,
    which opens 7th Heaven for managing mods. If Steam is running during the install, they are added
    the first time you choose **Launch 7th Heaven with Steam** instead.
+5. **Manages the mods itself**, in 7thDroid's own app: browse the subscribed catalogs, download and
+   install or update mods, import local folders and archives, and enable, disable, reorder,
+   configure and remove them. This writes the same `library.xml` and profiles 7th Heaven uses, so the
+   two managers stay in step and **Play** loads the result.
 
 7thDroid asks all its questions first; once it starts preparing the prefix, it runs without stopping
 (only a GOG or CD installer that has to run shows its own windows).
@@ -107,8 +111,8 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
    the **Log** tab shows the install log as it is written.
 4. When it's done, the menu comes back with everything else, in tabs:
    - **Play:** **Play FINAL FANTASY VII** (and **Play FINAL FANTASY VII with Steam** for Steam
-     copies), **Installed mods**, **Profiles**, **Open 7th Heaven** (and **Open 7th Heaven with
-     Steam**), and **Quit**;
+     copies), **Installed mods**, **Profiles**, **Catalogs**, **Open 7th Heaven** (and **Open 7th
+     Heaven with Steam**), and **Quit**;
    - **Manage:** **Update or repair 7th Heaven**, **Back up 7th Heaven**, **Restore a backup** and
      **Uninstall 7th Heaven**;
    - **Logs:** **Show the last log** and **Save logs**.
@@ -124,8 +128,21 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
    **Open 7th Heaven** is still there for managing mods.
 
    **Installed mods** shows 7th Heaven's current profile and everything in it: each mod's version,
-   load order, whether it is active, and mods whose files are missing. This is the first part of
-   7thDroid's own mod manager; installing, enabling and reordering mods come next.
+   load order, category, whether it is active, and mods whose files are missing. Open a mod to
+   **Enable** or **Disable** it, **Move up/Move down** (load order), **Configure** its options, or
+   **Remove** it (from the profile and the library, with the files). **Sort by category** reorders
+   the profile the way 7th Heaven does, and a move that would break a mod's `OrderConstraints` is
+   refused with the reason. Removing a mod whose files are locked queues the files and retries
+   later.
+
+   **Catalogs** browses the subscribed catalogs. **Subscriptions** adds, removes and refreshes
+   them; a refresh fetches each catalog once and keeps the last good copy when one fails. Search
+   matches names, authors, tags, categories and languages. A mod's page shows its version, release
+   notes, requirements and preview, and **Install**/**Update** downloads it with a progress bar and
+   a cancel button while the rest of the app stays usable. Installed mods land in 7th Heaven's
+   library as `<ModID>_<Name>_<Version>.iro` or a folder, get a profile entry, and **Play** uses
+   them immediately. Local `.iro`, `.zip`, `.7z` and folder mods can be installed too; updates
+   replace the old version and a wrong-sized or interrupted download leaves the library unchanged.
 
    **Profiles** lists 7th Heaven's profiles, marks the current one, and lets you switch, create an
    empty profile and delete a profile. **Play** loads the current profile; creating a profile starts
@@ -225,8 +242,9 @@ DROIDDECK_SRC=../DroidDeck xvfb-run -a python3 -m unittest discover -s tests
 
 The app is `lib/app.py`. It owns the menu and starts `7thdroid.sh` tasks, which attach to its window
 through `lib/ui.sh`, so their questions and progress appear in the same window. `lib/manager/` is the
-manager core — 7th Heaven's settings, library, profiles, catalogs, `.iro` archives and `mod.xml` — and
-runs without a display; `tests/test_manager.py` covers it. The window is `lib/ui_gtk.py`, on
+manager core — 7th Heaven's settings, library and profile writers, catalogs and their cache,
+downloads, installation, `.iro` archives and `mod.xml` — and runs without a display;
+`tests/test_manager.py` and `tests/test_install.py` cover it. The window is `lib/ui_gtk.py`, on
 DroidDeck's own `python3` and GTK 3; `lib/ui.sh` talks to it one request at a time. A run with no
 terminal and a display (the AppImage, or `bash 7thdroid.sh` started under DroidDeck's gamescope) uses
 the app; a terminal gets typed answers.

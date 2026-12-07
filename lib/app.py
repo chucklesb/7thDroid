@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,10 +24,12 @@ import gi  # noqa: E402
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
 
 import ui_gtk  # noqa: E402
-from manager import paths, workshop  # noqa: E402
+from manager import catalog, catalog_store, download, install, paths, workshop  # noqa: E402
+from manager.model import OptionValue  # noqa: E402
 from ui_gtk import label, styled  # noqa: E402
 
 APP_NAME = "7thDroid"
@@ -48,6 +51,13 @@ class App(ui_gtk.Window):
         self.task = None
         self.task_done = None
         self.menu_tab = 0
+        self.catalog_cache_store = None
+        self.catalog_loading = False
+        self.catalog_search = ""
+        self.catalog_limit = 60
+        self.catalog_refreshing = False
+        self.download = None
+        self.download_widgets = None
         self.fifo_dir = tempfile.mkdtemp(prefix="7thdroid-app-")
         request = os.path.join(self.fifo_dir, "req")
         reply = os.path.join(self.fifo_dir, "resp")
@@ -172,6 +182,7 @@ class App(ui_gtk.Window):
             Action("Play", "Installed mods", self.show_installed,
                    detail=self.profile_detail()),
             Action("Play", "Profiles", self.show_profiles, detail=self.profiles_detail()),
+            Action("Play", "Catalogs", self.show_catalogs, detail=self.catalog_detail()),
             Action("Play", "Open 7th Heaven", lambda: self.launch(False)),
             Action("Play", "Quit", self.quit),
             Action("Manage", "Update or repair 7th Heaven",
@@ -208,6 +219,15 @@ class App(ui_gtk.Window):
             return None
         active = len(profile.active_items)
         return "%s · %d active mod%s" % (profile.name, active, "" if active == 1 else "s")
+
+    def catalog_detail(self):
+        try:
+            sources = self.catalog_cache().sources()
+        except OSError:
+            return None
+        if not sources:
+            return "no subscriptions"
+        return "%d catalog%s" % (len(sources), "" if len(sources) == 1 else "s")
 
     def grouped_actions(self):
         tabs = []
@@ -259,7 +279,7 @@ class App(ui_gtk.Window):
         self.on_cancel = on_back
         return page
 
-    def show_installed(self):
+    def show_installed(self, note=None):
         self.refresh()
         if not self.status.get("installed"):
             self.show_message("Installed mods", "7th Heaven is not installed yet.")
@@ -275,6 +295,8 @@ class App(ui_gtk.Window):
                                                 len([m for m in view.mods if m.found])),
                         "page-title")
         content.append(heading)
+        if note:
+            content.append(self.text_card(note))
         if view.missing:
             content.append(label("%d mod%s in the profile could not be found." % (
                 len(view.missing), "" if len(view.missing) == 1 else "s"), "muted"))
@@ -286,6 +308,8 @@ class App(ui_gtk.Window):
                 content.append(label(title, "muted"))
                 for mod in group:
                     content.append(self.mod_row(mod))
+        if [mod for mod in view.mods if mod.in_profile]:
+            content.append(self.button("Sort by category", self.sort_mods))
         if not os.path.isfile(self.status.get("launcher", "")):
             content.append(label("7th Heaven's launcher is missing; run Update or repair.",
                                  "muted"))
@@ -294,19 +318,39 @@ class App(ui_gtk.Window):
     def mod_row(self, mod):
         if not mod.found:
             detail = "missing: %s" % mod.missing_reason
+        elif not mod.in_profile:
+            detail = "v%s · not in the current profile" % mod.version
         elif mod.active:
-            detail = "v%s · active, %d" % (mod.version, mod.order)
+            detail = "v%s · active, %d · %s" % (mod.version, mod.order,
+                                                mod.category or "no category")
         else:
-            detail = "v%s · disabled" % mod.version
-        return self.row(mod.name, lambda m=mod: self.show_mod(m), detail=detail)
+            detail = "v%s · disabled · %s" % (mod.version, mod.category or "no category")
+        return self.row(mod.name, lambda m=mod: self.show_mod(m.id), detail=detail)
 
-    def show_mod(self, mod):
+    def mod_page(self, mod_id):
+        """The installed mod with MOD_ID, from a freshly read view, or None."""
+        try:
+            view = self.shop().installed_view()
+        except (KeyError, workshop.WorkshopError):
+            return None
+        for mod in view.mods:
+            if mod.id.strip().casefold() == str(mod_id).strip().casefold():
+                return mod
+        return None
+
+    def show_mod(self, mod_id, note=None):
+        mod = self.mod_page(mod_id)
+        if mod is None:
+            self.show_installed()
+            return
         lines = [mod.name, "Version %s" % mod.version]
         if mod.author:
             lines.append("by %s" % mod.author)
         if mod.category:
-            lines.append(mod.category)
-        if mod.active:
+            lines.append("Category: %s" % mod.category)
+        if not mod.in_profile:
+            lines.append("Not in the current profile")
+        elif mod.active:
             lines.append("Active, position %d" % mod.order)
         else:
             lines.append("Not active")
@@ -316,7 +360,181 @@ class App(ui_gtk.Window):
             lines.append("Files: %s" % ui_gtk.friendly_path(mod.location))
         if mod.description:
             lines += ["", mod.description]
-        self.page_with_back(mod.name, [label("\n".join(lines))])
+        content = [label(mod.name, "page-title"), label("\n".join(lines))]
+        if note:
+            content.append(self.text_card(note))
+        actions = []
+        if mod.found:
+            actions.append(self.button("Disable" if mod.active else "Enable",
+                                       lambda: self.toggle_mod(mod.id),
+                                       primary=not mod.active))
+        if mod.found and mod.in_profile:
+            actions.append(self.buttons(
+                self.button("Move up", lambda: self.move_mod(mod.id, -1)),
+                self.button("Move down", lambda: self.move_mod(mod.id, 1))))
+        if mod.found and mod.in_profile and mod.options:
+            actions.append(self.button("Configure", lambda: self.show_configure(mod.id)))
+        if mod.found and not mod.in_profile:
+            actions.append(self.button("Remove from the library",
+                                       lambda: self.confirm_remove_mod(mod.id)))
+        elif mod.in_profile:
+            actions.append(self.button("Remove",
+                                       lambda: self.confirm_remove_mod(mod.id)))
+        content.extend(actions)
+        self.page_with_back(mod.name, content, back_text="← Back to installed mods",
+                            back=self.show_installed)
+        self.on_cancel = self.show_installed
+
+    def mod_error(self, mod_id, title, message):
+        mod = self.mod_page(mod_id)
+        name = mod.name if mod else "Installed mods"
+        body = label(title, "page-title")
+        back = self.back_button()
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.pack_start(self.column(body, self.text_card(message)), True, True, 0)
+        page.pack_start(self.column(self.buttons(back), scroll=False), False, False, 0)
+        self.show(page, title=name, closable=False)
+        self.on_cancel = self.show_installed
+
+    def toggle_mod(self, mod_id):
+        mod = self.mod_page(mod_id)
+        if mod is None:
+            self.show_installed()
+            return
+        try:
+            warnings = self.shop().set_mod_active(mod_id, not mod.active)
+        except (KeyError, workshop.WorkshopError) as e:
+            self.mod_error(mod_id, "Could not change the mod", str(e))
+            return
+        note = "\n".join(warnings) if warnings else None
+        self.show_mod(mod_id, note=note)
+
+    def move_mod(self, mod_id, offset):
+        try:
+            self.shop().move_mod(mod_id, offset)
+        except workshop.OrderConstraintError as e:
+            self.mod_error(mod_id, "That move would break the load order", str(e))
+            return
+        except (KeyError, workshop.WorkshopError) as e:
+            self.mod_error(mod_id, "Could not move the mod", str(e))
+            return
+        self.show_mod(mod_id)
+
+    def sort_mods(self):
+        try:
+            self.shop().auto_sort()
+        except workshop.OrderConstraintError as e:
+            self.show_message("Could not sort the mods", str(e))
+            return
+        except (KeyError, workshop.WorkshopError) as e:
+            self.show_message("Could not sort the mods", str(e))
+            return
+        self.show_installed()
+
+    def option_value_text(self, option):
+        if option.option.type.strip().lower() == "bool":
+            return "On" if option.value else "Off"
+        for value in option.option.values:
+            if value.value == option.value:
+                return value.name or str(option.value)
+        return str(option.value)
+
+    def show_configure(self, mod_id):
+        try:
+            options = self.shop().mod_options(mod_id)
+        except (KeyError, workshop.WorkshopError) as e:
+            self.mod_error(mod_id, "Could not read the mod's options", str(e))
+            return
+        mod = self.mod_page(mod_id)
+        name = mod.name if mod else "Configure"
+        if not options:
+            self.mod_error(mod_id, "No options", "This mod has no options to configure.")
+            return
+        content = [label(name, "page-title"),
+                   label("Choose an option to change its value. Settings are saved in the "
+                         "current profile and Play applies them.", "muted")]
+        for option in options:
+            content.append(self.row(option.option.name or option.option.id,
+                                    lambda o=option.option.id: self.show_option_choice(mod_id, o),
+                                    detail=self.option_value_text(option)))
+        self.page_with_back(name, content, back_text="← Back to the mod",
+                            back=lambda: self.show_mod(mod_id))
+        self.on_cancel = lambda: self.show_mod(mod_id)
+
+    def show_option_choice(self, mod_id, option_id):
+        try:
+            options = self.shop().mod_options(mod_id)
+        except (KeyError, workshop.WorkshopError) as e:
+            self.mod_error(mod_id, "Could not read the mod's options", str(e))
+            return
+        found = next((entry for entry in options if entry.option.id == option_id), None)
+        if found is None:
+            self.show_configure(mod_id)
+            return
+        option = found.option
+        values = list(option.values)
+        if not values and option.type.strip().lower() == "bool":
+            values = [OptionValue(value=0, name="Off"), OptionValue(value=1, name="On")]
+        content = [label(option.name or option.id, "page-title")]
+        if option.description:
+            content.append(label(option.description, "muted"))
+        for value in values:
+            label_text = value.name or str(value.value)
+            if value.value == found.value:
+                label_text = "✓ " + label_text
+            content.append(self.row(label_text,
+                                    lambda v=value.value: self.set_option(mod_id, option_id, v)))
+        if not values:
+            content.append(label("This option has no values to choose from.", "muted"))
+        self.page_with_back(option.name or option.id, content,
+                            back_text="← Back to the options",
+                            back=lambda: self.show_configure(mod_id))
+        self.on_cancel = lambda: self.show_configure(mod_id)
+
+    def set_option(self, mod_id, option_id, value):
+        try:
+            w = self.shop()
+            current = {entry.option.id: entry.value for entry in w.mod_options(mod_id)}
+            current[option_id] = value
+            w.set_mod_settings(mod_id, current)
+        except (KeyError, workshop.WorkshopError) as e:
+            self.mod_error(mod_id, "Could not save the option", str(e))
+            return
+        self.show_configure(mod_id)
+
+    def confirm_remove_mod(self, mod_id):
+        mod = self.mod_page(mod_id)
+        name = mod.name if mod else mod_id
+        if mod is None or not mod.found:
+            text = ("Remove %s from the current profile? Its library entry is gone, so no files "
+                    "are deleted." % name)
+        else:
+            text = ("Remove %s from the current profile and delete its files from the mod "
+                    "library? This can't be undone. Files the game or another program is using "
+                    "are queued and retried later." % name)
+        remove = self.button("Remove", lambda: self.remove_mod(mod_id), primary=True)
+        cancel = self.button("Cancel", lambda: self.show_mod(mod_id))
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.pack_start(self.column(label("Remove %s?" % name, "page-title"),
+                                    self.text_card(text)), True, True, 0)
+        page.pack_start(self.column(self.buttons(remove, cancel), scroll=False), False, False, 0)
+        self.show(page, title="Remove mod", closable=False, focus=cancel)
+        self.on_cancel = lambda: self.show_mod(mod_id)
+
+    def remove_mod(self, mod_id):
+        mod = self.mod_page(mod_id)
+        name = mod.name if mod else mod_id
+        try:
+            result = self.shop().remove_mod(mod_id)
+        except (KeyError, workshop.WorkshopError) as e:
+            self.mod_error(mod_id, "Could not remove the mod", str(e))
+            return
+        note = "%s was removed." % name
+        if result.pending_delete:
+            note += ("\n\nStill in use, so %s will be deleted later: %s." % (
+                "it" if len(result.pending_delete) == 1 else "they",
+                ", ".join(result.pending_delete)))
+        self.show_installed(note=note)
 
     # ---- profiles ---------------------------------------------------------------------------
 
@@ -473,6 +691,513 @@ class App(ui_gtk.Window):
     def show_message(self, title, text):
         card = self.text_card(text)
         self.page_with_back(title, [label(title, "page-title"), card], back_text="OK")
+
+    # ---- catalogs ---------------------------------------------------------------------------
+
+    def catalog_cache(self):
+        if self.catalog_cache_store is None:
+            self.catalog_cache_store = catalog_store.CatalogStore()
+        return self.catalog_cache_store
+
+    def show_loading_page(self, title, note=None):
+        spinner = Gtk.Spinner()
+        spinner.start()
+        spinner.set_halign(Gtk.Align.START)
+        content = [label(title, "page-title")]
+        if note:
+            content.append(label(note, "muted"))
+        content.append(spinner)
+        self.show(self.column(*content), title=APP_NAME, closable=False)
+        self.on_cancel = None
+
+    def show_catalogs(self, note=None, search=None):
+        self.refresh()
+        if not self.status.get("installed"):
+            self.show_message("Catalogs", "7th Heaven is not installed yet.")
+            return
+        if search is not None:
+            self.catalog_search = search
+            self.catalog_limit = 60
+        store = self.catalog_cache()
+        if self.catalog_loading:
+            self.show_loading_page("Reading the catalog cache",
+                                   "The catalogs are kept in the app's cache; this only happens "
+                                   "once per start.")
+            return
+        if not store.loaded and store.sources():
+            self.catalog_loading = True
+            self.show_loading_page("Reading the catalog cache",
+                                   "The catalogs are kept in the app's cache; this only happens "
+                                   "once per start.")
+            threading.Thread(target=self._load_catalog_worker, args=(store,), daemon=True).start()
+            return
+        try:
+            merged = store.load()
+            w = self.shop()
+            subscriptions = w.settings.subscriptions
+            library = w.load_library()
+        except (KeyError, workshop.WorkshopError) as e:
+            self.show_message("Could not read the catalogs", str(e))
+            return
+        installed = {record.mod_id.strip().casefold(): record
+                     for record in library.items}
+        entry = Gtk.Entry()
+        entry.set_text(self.catalog_search)
+        entry.connect("activate", lambda *_: self.show_catalogs(search=entry.get_text()))
+        search_button = self.button("Search", lambda: self.show_catalogs(search=entry.get_text()))
+        subscriptions_button = self.button("Subscriptions", self.show_subscriptions)
+        refresh_button = self.button("Refresh catalogs", self.refresh_catalogs)
+        names = ", ".join(subscription.name or subscription.url
+                          for subscription in subscriptions) or "no subscriptions"
+        mods = catalog_store.search(merged, self.catalog_search)
+        shown = mods[:self.catalog_limit]
+        content = [label("Catalogs", "page-title"),
+                   label("Subscribed: %s" % names, "muted"),
+                   entry,
+                   self.buttons(search_button, subscriptions_button, refresh_button)]
+        if note:
+            content.append(self.text_card(note))
+        if not subscriptions:
+            content.append(label("Subscribe to a catalog to browse and install mods.", "muted"))
+        elif not mods:
+            content.append(label("No matching mods in the catalogs.", "muted"))
+        else:
+            content.append(label("%d mod%s%s" % (
+                len(mods), "" if len(mods) == 1 else "s",
+                (" · showing %d" % len(shown)) if len(shown) < len(mods) else ""), "muted"))
+            for mod in shown:
+                record = installed.get(mod.id.strip().casefold())
+                detail = "v%s" % mod.latest.version
+                if record is not None:
+                    detail += " · installed v%s" % record.version
+                if mod.author:
+                    detail += " · %s" % mod.author
+                content.append(self.row(mod.name or mod.id,
+                                        lambda m=mod: self.show_catalog_mod(m.id),
+                                        detail=detail))
+            if len(shown) < len(mods):
+                content.append(self.button("Show more mods", self.show_more_catalogs))
+        self.page_with_back("Catalogs", content)
+        self.on_cancel = self.show_menu
+
+    def show_more_catalogs(self):
+        self.catalog_limit += 60
+        self.show_catalogs()
+
+    def _load_catalog_worker(self, store):
+        try:
+            store.load()
+        except Exception as e:
+            GLib.idle_add(self._catalog_loaded, str(e))
+        else:
+            GLib.idle_add(self._catalog_loaded, None)
+
+    def _catalog_loaded(self, error):
+        self.catalog_loading = False
+        if error:
+            self.show_message("Could not read the catalog cache", error)
+        else:
+            self.show_catalogs()
+        return False
+
+    def _installed_record(self, mod_id):
+        try:
+            return self.shop().load_library().get(mod_id)
+        except (KeyError, workshop.WorkshopError):
+            return None
+
+    def show_catalog_mod(self, mod_id):
+        store = self.catalog_cache()
+        mod = store.mod(mod_id)
+        if mod is None:
+            self.show_catalogs()
+            return
+        installed = self._installed_record(mod.id)
+        missing = self._missing_requirements(mod)
+        lines = [mod.name or mod.id, "Version %s" % mod.latest.version]
+        if mod.author:
+            lines.append("by %s" % mod.author)
+        if mod.category:
+            lines.append("Category: %s" % mod.category)
+        if mod.game_languages:
+            lines.append("Game languages: %s" % ", ".join(mod.game_languages))
+        if mod.tags:
+            lines.append("Tags: %s" % ", ".join(mod.tags))
+        if installed is not None:
+            lines.append("Installed: v%s" % installed.version)
+        if mod.latest.release_date:
+            lines.append("Released: %s" % mod.latest.release_date)
+        if mod.latest.download_size:
+            lines.append("Download: %s" % ui_gtk.human_size(mod.latest.download_size))
+        if mod.patches:
+            lines.append("Updatable with %d patch%s" % (
+                len(mod.patches), "" if len(mod.patches) == 1 else "es"))
+        if mod.description:
+            lines += ["", mod.description]
+        if mod.latest.release_notes:
+            lines += ["", "Release notes:", mod.latest.release_notes]
+        content = [label(mod.name or mod.id, "page-title"), label("\n".join(lines))]
+        image = Gtk.Image()
+        image.set_halign(Gtk.Align.START)
+        if mod.latest.preview_image.lower().startswith(("http://", "https://")):
+            content.append(image)
+            self._load_preview(mod.latest.preview_image, image)
+        if missing:
+            content.append(self.text_card("\n".join(
+                "This mod needs %s, which is not installed." % entry for entry in missing)))
+        newer = installed is None or installed.version < mod.latest.version
+        if newer:
+            action = self.button("Update to v%s" % mod.latest.version if installed else "Install",
+                                 lambda: self.start_install(mod.id), primary=True)
+            content.append(action)
+        elif installed is not None:
+            content.append(label("Installed v%s; there is no newer version in the catalog."
+                                 % installed.version, "muted"))
+            content.append(self.button("Open Installed mods", self.show_installed))
+        self.page_with_back(mod.name or mod.id, content,
+                            back_text="← Back to catalogs", back=self.show_catalogs)
+        self.on_cancel = self.show_catalogs
+
+    def _missing_requirements(self, mod):
+        try:
+            library = self.shop().load_library()
+        except (KeyError, workshop.WorkshopError):
+            library = None
+        missing = []
+        for requirement in mod.requirements:
+            if library is None or library.get(requirement.mod_id) is None:
+                missing.append(requirement.description or requirement.mod_id)
+        return missing
+
+    def _load_preview(self, url, image):
+        def worker():
+            try:
+                data = catalog_store.fetch_url(url, timeout=20)
+            except Exception:
+                return
+            def apply():
+                try:
+                    loader = GdkPixbuf.PixbufLoader()
+                    loader.write(data)
+                    loader.close()
+                    pixbuf = loader.get_pixbuf()
+                except Exception:
+                    return False
+                if pixbuf is not None and image.get_mapped():
+                    width = min(pixbuf.get_width(), 520)
+                    height = max(1, int(pixbuf.get_height() * width / pixbuf.get_width()))
+                    image.set_from_pixbuf(pixbuf.scale_simple(
+                        width, height, GdkPixbuf.InterpType.BILINEAR))
+                return False
+            GLib.idle_add(apply)
+        threading.Thread(target=worker, daemon=True).start()
+
+    # ---- downloads --------------------------------------------------------------------------
+
+    def start_install(self, mod_id):
+        if self.download is not None:
+            self.show_message("A download is running",
+                              "Wait for the current download to finish or cancel it first.")
+            return
+        store = self.catalog_cache()
+        mod = store.mod(mod_id)
+        if mod is None:
+            self.show_catalogs()
+            return
+        links = catalog.http_links(mod.latest.links)
+        if not links:
+            self.show_message("No download link",
+                              "%s has no HTTP download link in the catalog." % (
+                                  mod.name or mod.id))
+            return
+        state = {"mod": mod, "cancel": threading.Event(), "done": 0,
+                 "total": mod.latest.download_size or 0, "phase": "Downloading"}
+        self.download = state
+        self.show_download_page()
+        threading.Thread(target=self._download_worker, args=(mod, links, state),
+                         daemon=True).start()
+
+    def _download_worker(self, mod, links, state):
+        try:
+            shop = workshop.Workshop(self.status["compatdata"]).load()
+            folder = shop.library_folder()
+            if not folder:
+                raise download.DownloadError("7th Heaven's LibraryLocation is not set.")
+            filename = install.downloaded_name(mod, mod.latest.version)
+            last = [0.0]
+
+            def report(done, total):
+                state["done"] = done
+                if total:
+                    state["total"] = total
+                now = time.monotonic()
+                if now - last[0] >= 0.1:
+                    last[0] = now
+                    GLib.idle_add(self._refresh_download_page)
+
+            path = download.download_to_temp(
+                folder, filename, links, expected_size=mod.latest.download_size,
+                progress=report, cancel=state["cancel"].is_set)
+            state["phase"] = "Installing"
+            GLib.idle_add(self._refresh_download_page)
+            result = install.Installer(shop).install_download(mod, path)
+        except Exception as e:
+            GLib.idle_add(self._download_finished, None, str(e))
+        else:
+            GLib.idle_add(self._download_finished, result, None)
+
+    def show_download_page(self):
+        state = self.download
+        if state is None:
+            self.show_catalogs()
+            return
+        mod = state["mod"]
+        bar = Gtk.ProgressBar()
+        bar.set_show_text(True)
+        status = label("Starting…", "muted")
+        cancel = self.button("Cancel download", self.cancel_download)
+        self.download_widgets = {"bar": bar, "status": status, "cancel": cancel}
+        content = [label(mod.name or mod.id, "page-title"),
+                   label("Version %s" % mod.latest.version, "muted"),
+                   bar, status, cancel]
+        self.page_with_back("Downloading", content, back_text="← Back to catalogs",
+                            back=self.show_catalogs)
+        self.on_cancel = self.show_catalogs
+        self._refresh_download_page()
+
+    def _refresh_download_page(self):
+        state = self.download
+        widgets = self.download_widgets
+        if state is None or widgets is None:
+            return False
+        done, total = state["done"], state["total"]
+        fraction = (done / total) if total else 0.0
+        widgets["bar"].set_fraction(min(max(fraction, 0.0), 1.0))
+        if total:
+            widgets["bar"].set_text("%s / %s" % (ui_gtk.human_size(done),
+                                                 ui_gtk.human_size(total)))
+        else:
+            widgets["bar"].set_text(ui_gtk.human_size(done))
+        widgets["status"].set_text(state["phase"])
+        return False
+
+    def cancel_download(self):
+        state = self.download
+        if state is None:
+            return
+        state["cancel"].set()
+        state["phase"] = "Cancelling…"
+        if self.download_widgets is not None:
+            self.download_widgets["status"].set_text(state["phase"])
+            self.download_widgets["cancel"].set_sensitive(False)
+
+    def _download_finished(self, result, error):
+        state = self.download
+        self.download = None
+        self.download_widgets = None
+        if state is None:
+            return False
+        mod = state["mod"]
+        name = mod.name or mod.id
+        content = [label(name, "page-title")]
+        if error:
+            content.append(self.text_card("The mod was not installed.\n\n%s\n\n"
+                                          "The library and profile are unchanged." % error))
+            content.append(self.button("← Back to catalogs", self.show_catalogs, primary=True))
+        else:
+            lines = ["Installed v%s." % result.version]
+            if result.updated:
+                lines.append("The previous version was replaced.")
+            if result.pending_delete:
+                lines.append("Still in use, so these files will be deleted later: %s."
+                             % ", ".join(result.pending_delete))
+            content.append(self.text_card("\n".join(lines)))
+            if result.warnings:
+                content.append(self.text_card("\n".join(result.warnings)))
+            content.append(self.buttons(
+                self.button("Installed mods", self.show_installed, primary=True),
+                self.button("Back to catalogs", self.show_catalogs)))
+        self.show(self.column(*content), title="Download", closable=False)
+        self.on_cancel = self.show_catalogs
+        return False
+
+    # ---- subscriptions ----------------------------------------------------------------------
+
+    def show_subscriptions(self, note=None):
+        self.refresh()
+        try:
+            w = self.shop()
+            subscriptions = w.settings.subscriptions
+        except (KeyError, workshop.WorkshopError) as e:
+            self.show_message("Could not read the subscriptions", str(e))
+            return
+        content = [label("Catalog subscriptions", "page-title"),
+                   label("Catalogs are fetched only when you refresh them; the last good copy "
+                         "stays cached.", "muted")]
+        if note:
+            content.append(self.text_card(note))
+        if not subscriptions:
+            content.append(label("There are no subscriptions yet.", "muted"))
+        for index, subscription in enumerate(subscriptions):
+            detail = "last checked %s" % subscription.last_check if subscription.last_check \
+                else "never checked"
+            if subscription.failures:
+                detail += " · %d failed check%s" % (
+                    subscription.failures, "" if subscription.failures == 1 else "s")
+            content.append(self.row(subscription.name or subscription.url,
+                                    lambda i=index: self.show_subscription(i), detail=detail))
+        content.append(self.buttons(
+            self.button("Refresh all catalogs", self.refresh_catalogs, primary=True),
+            self.button("Add a subscription", self.show_add_subscription)))
+        self.page_with_back("Subscriptions", content, back_text="← Back to catalogs",
+                            back=self.show_catalogs)
+        self.on_cancel = self.show_catalogs
+
+    def show_subscription(self, index):
+        try:
+            subscriptions = self.shop().settings.subscriptions
+        except (KeyError, workshop.WorkshopError) as e:
+            self.show_message("Could not read the subscription", str(e))
+            return
+        if index < 0 or index >= len(subscriptions):
+            self.show_subscriptions()
+            return
+        subscription = subscriptions[index]
+        lines = [subscription.url]
+        if subscription.last_check:
+            lines.append("Last successful check: %s" % subscription.last_check)
+        else:
+            lines.append("Never checked successfully.")
+        if subscription.failures:
+            lines.append("Failed checks in a row: %d" % subscription.failures)
+        content = [label(subscription.name or "Catalog", "page-title"),
+                   label("\n".join(lines))]
+        content.append(self.buttons(
+            self.button("Refresh now", self.refresh_catalogs, primary=True),
+            self.button("Remove", lambda: self.confirm_remove_subscription(index))))
+        self.page_with_back(subscription.name or "Catalog", content,
+                            back_text="← Back to subscriptions", back=self.show_subscriptions)
+        self.on_cancel = self.show_subscriptions
+
+    def confirm_remove_subscription(self, index):
+        try:
+            subscription = self.shop().settings.subscriptions[index]
+        except (KeyError, IndexError, workshop.WorkshopError):
+            self.show_subscriptions()
+            return
+        remove = self.button("Remove subscription",
+                             lambda: self.remove_subscription(index), primary=True)
+        cancel = self.button("Cancel", lambda: self.show_subscription(index))
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.pack_start(self.column(
+            label("Remove this subscription?", "page-title"),
+            self.text_card("%s\n\nThe cached catalog and the installed mods stay; only the "
+                           "subscription list changes." % (subscription.name or subscription.url))),
+            True, True, 0)
+        page.pack_start(self.column(self.buttons(remove, cancel), scroll=False), False, False, 0)
+        self.show(page, title="Remove subscription", closable=False, focus=cancel)
+        self.on_cancel = lambda: self.show_subscription(index)
+
+    def remove_subscription(self, index):
+        try:
+            w = self.shop()
+            subscription = w.settings.subscriptions[index]
+            w.settings.remove_subscription(subscription.url)
+            w.settings.save()
+        except (KeyError, IndexError, workshop.WorkshopError) as e:
+            self.show_message("Could not remove the subscription", str(e))
+            return
+        self.catalog_cache_store = None
+        self.show_subscriptions(note="Removed %s." % (subscription.name or subscription.url))
+
+    def show_add_subscription(self):
+        name = Gtk.Entry()
+        name.set_text("")
+        url = Gtk.Entry()
+        url.set_placeholder_text("iros://Url/https$example.com/catalog.xml or https://…")
+        create = self.button("Add subscription", lambda: self.add_subscription(name.get_text(),
+                                                                              url.get_text()),
+                             primary=True)
+        cancel = self.button("Cancel", self.show_subscriptions)
+        url.connect("activate", lambda *_: self.add_subscription(name.get_text(), url.get_text()))
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.pack_start(self.column(
+            label("Add a subscription", "page-title"),
+            label("The name is for this app; the URL is the catalog 7th Heaven's subscriptions "
+                  "use. A plain https link is accepted too.", "muted"),
+            label("Name"), name, label("Catalog URL"), url), True, True, 0)
+        page.pack_start(self.column(self.buttons(create, cancel), scroll=False), False, False, 0)
+        self.show(page, title="Add subscription", closable=False, focus=name)
+        self.on_cancel = self.show_subscriptions
+
+    def add_subscription(self, name, url):
+        url = url.strip()
+        if not url:
+            self.show_subscriptions(note="The catalog needs a URL.")
+            return
+        if not url.lower().startswith("iros://"):
+            url = catalog.iros_url(url)
+        if not catalog.http_url(url):
+            self.show_subscriptions(note="That URL is not an HTTP catalog link this app can "
+                                          "fetch.")
+            return
+        try:
+            w = self.shop()
+            w.settings.add_subscription(name.strip() or url, url)
+            w.settings.save()
+        except (KeyError, workshop.WorkshopError) as e:
+            self.show_message("Could not add the subscription", str(e))
+            return
+        self.catalog_cache_store = None
+        self.show_subscriptions(note="Added the subscription. Refresh the catalogs to fetch it.")
+
+    def refresh_catalogs(self):
+        if self.catalog_refreshing:
+            return
+        self.refresh()
+        if not self.status.get("installed"):
+            self.show_message("Catalogs", "7th Heaven is not installed yet.")
+            return
+        try:
+            subscriptions = self.shop().settings.subscriptions
+        except (KeyError, workshop.WorkshopError) as e:
+            self.show_message("Could not read the subscriptions", str(e))
+            return
+        if not subscriptions:
+            self.show_subscriptions(note="Add a subscription first.")
+            return
+        self.catalog_refreshing = True
+        self.show_loading_page("Refreshing catalogs",
+                               "Each subscription is fetched once. The big catalogs can take a "
+                               "minute; the last good copy is kept when a fetch fails.")
+        threading.Thread(target=self._refresh_worker, daemon=True).start()
+
+    def _refresh_worker(self):
+        try:
+            w = workshop.Workshop(self.status["compatdata"]).load()
+            store = catalog_store.CatalogStore()
+            result = store.refresh(w.settings.subscriptions)
+            w.settings.set_subscriptions(result.subscriptions)
+            w.settings.save()
+        except Exception as e:
+            GLib.idle_add(self._refresh_finished, None, None, str(e))
+        else:
+            GLib.idle_add(self._refresh_finished, store, result, None)
+
+    def _refresh_finished(self, store, result, error):
+        self.catalog_refreshing = False
+        if error:
+            self.show_message("Could not refresh the catalogs", error)
+            return False
+        self.catalog_cache_store = store
+        if store is not None:
+            lines = ["Updated %d catalog%s." % (len(result.fetched),
+                                                "" if len(result.fetched) == 1 else "s")]
+            if result.failed:
+                lines.append("Could not fetch:")
+                lines += ["· %s: %s" % (name, message) for name, message in result.failed]
+            self.show_catalogs(note="\n".join(lines))
+        return False
 
     # ---- launch -----------------------------------------------------------------------------
 
