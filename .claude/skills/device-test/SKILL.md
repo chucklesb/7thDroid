@@ -148,7 +148,8 @@ the app; press Circle / the pad's B after the opening credits, and the menu come
 exits. `--runtime-debug` writes AppWrapper's mod list to `log.txt` in the game folder.
 
 **Installed mods** opens a mod's page with **Enable/Disable**, **Move up/Move down**, **Configure**
-and **Remove**; **Sort by category** reorders the whole profile. Configure lists the mod's
+and **Remove**; **Sort by category** reorders the whole profile and **Import a mod** browses
+Downloads for an `.iro`, `.zip`, `.7z` or folder mod and copies it into the library. Configure lists the mod's
 `ConfigOption`s and saves the choice in the profile; a move that breaks an `OrderConstraints` entry
 is refused with the constraint. Remove asks first, deletes the profile entry, the library entry and
 the installed files, and leaves locked files in `PendingDelete`.
