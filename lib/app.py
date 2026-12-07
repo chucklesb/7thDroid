@@ -618,9 +618,10 @@ class App(ui_gtk.Window):
             target_state = "empty" if os.path.isdir(target) and not os.listdir(target) \
                 else "not empty"
         content = [label("Install a 1998 game", "page-title"),
-                   label("Assembles an English 1998 PC install from the Install Disc and the "
-                         "three play discs. It does not change which game 7th Heaven currently "
-                         "uses.", "muted")]
+                   label("Assembles a 1998 PC install from the Install Disc and the three play "
+                         "discs. French, German and Spanish installs are converted to English "
+                         "file names. It does not change which game 7th Heaven currently uses.",
+                         "muted")]
         if note:
             content.append(self.text_card(note))
         lines = [
@@ -633,7 +634,8 @@ class App(ui_gtk.Window):
         content.append(self.text_card("\n".join(lines)))
         content.append(self.row("Disc folder", lambda: self.show_folder_picker(
             "Disc folder", source, self.set_install_1998_source, self.show_install_1998,
-            "Choose the folder that holds the four .cue/.bin/.iso files."),
+            "Choose the folder that holds the four .cue/.bin/.iso files or the extracted "
+            "disc folders."),
             detail=ui_gtk.friendly_path(source)))
         content.append(self.row("Install folder", lambda: self.show_folder_picker(
             "Install folder", self.install_1998_parent(), self.set_install_1998_parent,
@@ -704,6 +706,9 @@ class App(ui_gtk.Window):
         patched = os.path.join(w.drive_c, "7th Heaven", "Resources", "FF7_1.02_Eng_Patch")
         if not os.path.isdir(patched):
             patched = None
+        resources = os.path.join(w.drive_c, "7th Heaven", "Resources", "Languages")
+        if not os.path.isdir(resources):
+            resources = None
         self.install1998_status = label("Preparing…", "muted")
         self.install1998_bar = Gtk.ProgressBar()
         self.install1998_bar.set_show_text(True)
@@ -712,7 +717,7 @@ class App(ui_gtk.Window):
         self.show(page, title=APP_NAME, closable=False)
         self.on_cancel = None
         threading.Thread(target=self._install_1998_worker,
-                         args=(target, found["install"], found["play"], patched),
+                         args=(target, found["install"], found["play"], patched, resources),
                          daemon=True).start()
 
     def _install_1998_progress(self, done, total, message):
@@ -723,13 +728,14 @@ class App(ui_gtk.Window):
             self.install1998_bar.set_fraction(min(1.0, float(done) / total))
         return False
 
-    def _install_1998_worker(self, target, install_source, play_sources, patched):
+    def _install_1998_worker(self, target, install_source, play_sources, patched, resources):
         def progress(done, total, message):
             GLib.idle_add(self._install_1998_progress, done, total, message)
 
         try:
             report = game_install.install_from_discs(
-                target, install_source, play_sources, patched_dir=patched, progress=progress)
+                target, install_source, play_sources, patched_dir=patched,
+                resources_dir=resources, progress=progress)
         except Exception as e:
             GLib.idle_add(self._install_1998_done, None, str(e))
         else:
@@ -739,6 +745,7 @@ class App(ui_gtk.Window):
         if error:
             self.install_1998_error("Could not install the 1998 game", error)
             return False
+        languages = {"fr": "French", "de": "German", "es": "Spanish"}
         lines = [
             "Folder: %s" % report["target"],
             "Stock executables: %s" % report["backup"],
@@ -747,6 +754,9 @@ class App(ui_gtk.Window):
                                                len(report["missing_movies"])),
             "Required data: %d files present" % report["required"],
         ]
+        if report.get("language"):
+            lines.insert(2, "Converted from %s: %d files" % (
+                languages.get(report["language"], report["language"]), report["converted"]))
         content = [label("1998 game installed", "page-title"),
                    self.text_card("\n".join(lines)),
                    label("To use it, run Install or Update and choose this folder as the game "

@@ -10,13 +10,90 @@
 FF7_CD_LABELS=(FF7DISC1 FF7DISC2 FF7DISC3)
 
 is_iso() { [[ ${1,,} == *.iso ]]; }
+is_image() { [[ ${1,,} == *.iso || ${1,,} == *.cue || ${1,,} == *.bin ]]; }
 is_exe() { [[ ${1,,} == *.exe ]]; }
 
-# A folder holding a 1998 disc: its root has an installer and an FF7 data folder.
-is_cd_folder() {
-  local dir=$1
-  compgen -G "$dir/[Ss][Ee][Tt][Uu][Pp].[Ee][Xx][Ee]" >/dev/null \
-    || compgen -G "$dir/[Ff][Ff]7*/" >/dev/null
+# try_cd_assemble PATHS... - detect the 1998 Install Disc and play discs and switch to the
+# deterministic assembler. Returns 1 when the paths are not a complete disc set.
+try_cd_assemble() {
+  local json install
+  json=$(python "$LIB_DIR/manager/game_install.py" find "$@" 2>/dev/null) || return 1
+  install=$(printf '%s\n' "$json" | python -c 'import json,sys; print(json.load(sys.stdin).get("install") or "")' 2>/dev/null) || return 1
+  [ -n "$install" ] || return 1
+  mapfile -t CD_PLAY < <(printf '%s\n' "$json" | python -c 'import json,sys; [print(p) for p in json.load(sys.stdin).get("play", [])]' 2>/dev/null)
+  [ ${#CD_PLAY[@]} -gt 0 ] || return 1
+  CD_INSTALL=$install
+  SOURCE_KIND=cd-assemble
+  return 0
+}
+
+default_1998_dir() {
+  if [ -d "$HOME/Storage" ]; then
+    printf '%s\n' "$HOME/Storage/Games/FINAL FANTASY VII (1998)"
+  else
+    printf '%s\n' "$HOME/Games/FINAL FANTASY VII (1998)"
+  fi
+}
+
+assemble_1998() {
+  local target=$1 args result resources
+  step "Assembling FINAL FANTASY VII (1998)"
+  info "Installing from the four PC discs into $target."
+  args=(--target "$target" --install "$CD_INSTALL")
+  local disc
+  for disc in "${CD_PLAY[@]}"; do args+=(--play "$disc"); done
+  resources="${COMPATDATA:-$DEDICATED}/pfx/drive_c/7th Heaven/Resources/Languages"
+  [ -d "$resources" ] && args+=(--resources "$resources")
+  if [ "$DRY_RUN" = 1 ]; then
+    info "Would assemble the 1998 game from $CD_INSTALL and ${#CD_PLAY[@]} play disc(s)."
+    GAME_DIR=$target GAME_EXE=$target/ff7.exe SOURCE_KIND=folder FF7_VERSION=Original98
+    return 0
+  fi
+  result=$(python "$LIB_DIR/manager/game_install.py" install "${args[@]}") \
+    || die "Could not assemble the 1998 game. See $LOG_FILE."
+  printf '%s\n' "$result" | python -c 'import json,sys
+r=json.load(sys.stdin)
+print("Assembled %d files and %d movies (%d required data files)." % (
+    r["files"], len(r["movies"]), r["required"]))
+print("Stock executables: " + r["backup"])'
+  GAME_DIR=$target
+  GAME_EXE=$target/ff7.exe
+  SOURCE_KIND=folder
+  FF7_VERSION=Original98
+  ok "FINAL FANTASY VII (1998) assembled."
+}
+
+apply_1998_patch() {
+  local game=$1 compat=$2 patched
+  patched="$compat/pfx/drive_c/7th Heaven/Resources/FF7_1.02_Eng_Patch"
+  [ -d "$patched" ] || return 0
+  step "Applying 7th Heaven's 1.02 English files"
+  python "$LIB_DIR/manager/game_install.py" patch --target "$game" --patched "$patched" >/dev/null \
+    || warn "Could not apply the 1.02 English files."
+}
+
+# A folder holding a 1998 disc: its root has the installer, or a play disc's FF7 folder.
+is_cd_install() {
+  compgen -G "$1/[Ss][Ee][Tt][Uu][Pp].[Ee][Xx][Ee]" >/dev/null \
+    || compgen -G "$1/[Ii][Nn][Ss][Tt][Aa][Ll][Ll].[Ee][Xx][Ee]" >/dev/null
+}
+is_cd_play() { compgen -G "$1/[Ff][Ff]7*/" >/dev/null; }
+is_cd_folder() { is_cd_install "$1" || is_cd_play "$1"; }
+
+# A play disc carries ff7/movies. Used to tell a folder of extracted discs from an installed
+# 2026 game, whose ff7/ folder has workingdir but no movies.
+is_cd_play_disc() {
+  compgen -G "$1/[Ff][Ff]7/[Mm][Oo][Vv][Ii][Ee][Ss]" >/dev/null
+}
+
+# has_disc_children DIR - DIR holds an extracted Install Disc or play disc as a child folder.
+has_disc_children() {
+  local entry
+  for entry in "$1"/*/; do
+    [ -d "${entry%/}" ] || continue
+    if is_cd_install "${entry%/}" || is_cd_play_disc "${entry%/}"; then return 0; fi
+  done
+  return 1
 }
 
 # pick_source ARRAY - the same choices as a typed path, with a file picker that starts in Downloads.
@@ -61,6 +138,23 @@ manual_source() {
     [ -e "$path" ] || die "$path does not exist."
     path=$(readlink -f "$path")
     if [ -d "$path" ]; then
+      # The Install Disc has ff7.exe at its root too; its setup.exe tells it apart from an
+      # installed game folder.
+      if is_cd_install "$path"; then
+        dirs+=("$path")
+        continue
+      fi
+      local image entry
+      if has_disc_children "$path"; then
+        while IFS= read -r image; do isos+=("$image"); done < <(find "$path" -maxdepth 1 -type f \( -iname '*.iso' -o -iname '*.cue' -o -iname '*.bin' \) | sort)
+        for entry in "$path"/*/; do
+          [ -d "${entry%/}" ] || continue
+          if is_cd_install "${entry%/}" || is_cd_play_disc "${entry%/}"; then
+            dirs+=("${entry%/}")
+          fi
+        done
+        continue
+      fi
       if exe=$(find_game_exe "$path") && [ -n "$exe" ]; then
         SOURCE_KIND=folder GAME_EXE=$exe GAME_DIR=${exe%/*}
         return
@@ -69,10 +163,9 @@ manual_source() {
         dirs+=("$path")
         continue
       fi
-      local iso
-      while IFS= read -r iso; do isos+=("$iso"); done < <(find "$path" -maxdepth 1 -type f -iname '*.iso' | sort)
+      while IFS= read -r image; do isos+=("$image"); done < <(find "$path" -maxdepth 1 -type f \( -iname '*.iso' -o -iname '*.cue' -o -iname '*.bin' \) | sort)
       [ ${#isos[@]} -gt 0 ] || die "$path has no FF7 executable, disc images or disc contents."
-    elif is_iso "$path"; then
+    elif is_image "$path"; then
       isos+=("$path")
     elif is_exe "$path"; then
       SOURCE_KIND=gog-setup GOG_SETUP=$path
@@ -82,8 +175,13 @@ manual_source() {
     fi
   done
 
-  if [ ${#isos[@]} -gt 0 ]; then
-    [ "$HAVE_7Z" = 1 ] || die "Unpacking .iso files needs DroidDeck's 7z ($MSITOOLS_DIR/7z). Extract the discs to folders and give those instead."
+  if [ ${#isos[@]} -gt 0 ] || [ ${#dirs[@]} -gt 0 ]; then
+    if try_cd_assemble "${dirs[@]}" "${isos[@]}"; then
+      return
+    fi
+    if [ ${#isos[@]} -gt 0 ]; then
+      [ "$HAVE_7Z" = 1 ] || die "Unpacking .iso files needs DroidDeck's 7z ($MSITOOLS_DIR/7z). Extract the discs to folders and give those instead."
+    fi
     local i=1 iso dest
     for iso in "${isos[@]}"; do
       dest=$DATA_DIR/cd/disc$i

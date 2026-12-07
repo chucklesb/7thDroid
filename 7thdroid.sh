@@ -47,6 +47,8 @@ With no task, 7thDroid shows its menu: Install 7th Heaven until it is installed,
 updating, backing up and restoring, the logs and uninstalling. A task runs on its own instead:
 
   --install                        Install 7th Heaven, or update or repair it (--yes implies this)
+  --assemble-1998                  Assemble a 1998 PC install from --source discs into --game-dir,
+                                   without installing 7th Heaven
   --steam-shortcut                 Add 7th Heaven's Steam entry, for "Launch 7th Heaven with Steam"
   --update-ffnx                    Update FFNx in the game folder if it is too old for 7th Heaven
   --backup                         Back up FF7's saves, 7th Heaven's settings and profiles, FFNx's
@@ -91,12 +93,13 @@ TASK='' ARGS=("$@")
 SEVENTH_CHANNEL='' SOURCES=() GAME_DIR='' REINSTALL=0 UPDATE_SEVENTH=0 WINETRICKS_DINPUT=0
 RUNTIME_DEBUG=${SEVENTHDROID_RUNTIME_DEBUG:-0}
 WANT_GAME_COPY='' WANT_MODS='' NO_BACKUP=0 RESTORE_FILE=''
-CD_DISCS=() CD_DRIVES=()
+CD_DISCS=() CD_DRIVES=() ASSEMBLED_1998=''
 
 # shellcheck disable=SC2034 # WANT_GAME_COPY and WANT_MODS are read by name in want_entry
 while [ $# -gt 0 ]; do
   case $1 in
     --install) TASK=install ;;
+    --assemble-1998) TASK=assemble-1998 ;;
     --steam-shortcut) TASK=steam-shortcut ;;
     --update-ffnx) TASK=update-ffnx ;;
     --uninstall) TASK=uninstall ;;
@@ -285,5 +288,24 @@ Your backup is $BACKUP_FILE. Install 7th Heaven again to restore it.}" ;;
     ;;
   install)
     run_install ;;
+  assemble-1998)
+    if [ ${#SOURCES[@]} -gt 0 ]; then
+      manual_source "${SOURCES[@]}"
+    else
+      manual_source
+    fi
+    [ "$SOURCE_KIND" = cd-assemble ] \
+      || die "Give the 1998 Install Disc and play discs with --source."
+    [ -n "$GAME_DIR" ] || GAME_DIR=$(default_1998_dir)
+    GAME_DIR=${GAME_DIR/#\~/$HOME}
+    # load_state later replaces GAME_DIR with the installed game, so keep the target here.
+    ASSEMBLED_1998=$GAME_DIR
+    assemble_1998 "$ASSEMBLED_1998"
+    if [ -f "$STATE_FILE" ]; then
+      load_state
+      apply_1998_patch "$ASSEMBLED_1998" "$COMPATDATA"
+    fi
+    GAME_DIR=$ASSEMBLED_1998
+    ui_done "FINAL FANTASY VII (1998) is assembled in $GAME_DIR" ;;
 esac
 exit 0

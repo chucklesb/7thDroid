@@ -44,6 +44,11 @@ run_install() {
     APPID=$FF7_GOG
     unpack_gog_setup || true
   fi
+  if [ "$SOURCE_KIND" = cd-assemble ]; then
+    [ -n "$GAME_DIR" ] || GAME_DIR=$(default_1998_dir)
+    GAME_DIR=${GAME_DIR/#\~/$HOME}
+    assemble_1998 "$GAME_DIR"
+  fi
   case $SOURCE_KIND in
     steam|folder|gog) ok "Game: $GAME_EXE" ;;
     gog-setup) ok "Game: GOG installer ${GOG_SETUP##*/}, installing to $GAME_DIR" ;;
@@ -107,6 +112,9 @@ run_install() {
 
   step "Installing 7th Heaven"
   install_seventh_heaven "$COMPATDATA"
+  if [ "$FF7_VERSION" = Original98 ]; then
+    apply_1998_patch "$GAME_DIR" "$COMPATDATA"
+  fi
   # before configure_seventh_heaven, while settings.xml still names the exe 7th Heaven itself chose
   update_old_ffnx "$COMPATDATA" || warn "FFNx is too old for this 7th Heaven, which won't start FF7 until it's updated: Update or repair again, or use 7th Heaven's FFNx Check for Updates (Settings > General Settings)."
   configure_seventh_heaven "$COMPATDATA" "$GAME_EXE" "$FF7_VERSION"

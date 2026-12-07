@@ -306,6 +306,70 @@ check "version Original98" grep -q '<FF7InstalledVersion>Original98</FF7Installe
 check "no Steam app id for the CD-ROM" bash -c "! grep -q SteamAppId '$T/.local/share/7thdroid/7th Heaven.sh'"
 cleanup
 
+# logged LOG COMMAND... - run a command with its output in LOG, without hiding the check's result.
+logged() { local log=$1; shift; "$@" >"$log" 2>&1; }
+
+# four_discs ROOT - a synthetic Install Disc and three play discs under ROOT/discs.
+four_discs() {
+  PYTHONPATH="$REPO/lib:$REPO/tests" python3 - "$1" <<'PY'
+import os, sys
+from test_game_install import install_folder, play_folder
+root = os.path.join(sys.argv[1], "discs")
+install = os.path.join(root, "install")
+install_folder(install)
+open(os.path.join(install, "SETUP.EXE"), "wb").close()
+for number in (1, 2, 3):
+    play_folder(os.path.join(root, "play%d" % number))
+PY
+}
+
+echo "1998 CD-ROM assembled from the four discs"
+fixture
+four_discs "$T"
+# A previous install's state must not redirect the patch away from --game-dir.
+mkdir -p "$T/fakecompat/pfx/drive_c/7th Heaven/Resources/FF7_1.02_Eng_Patch" "$T/other"
+printf 'patched exe' > "$T/fakecompat/pfx/drive_c/7th Heaven/Resources/FF7_1.02_Eng_Patch/ff7.exe"
+printf 'patched config' > "$T/fakecompat/pfx/drive_c/7th Heaven/Resources/FF7_1.02_Eng_Patch/FF7Config.exe"
+printf 'keep' > "$T/other/ff7.exe"
+mkdir -p "$T/.local/share/7thdroid"
+printf 'COMPATDATA=%s\nGAME_DIR=%s\n' "$T/fakecompat" "$T/other" > "$T/.local/share/7thdroid/install.env"
+check "assemble succeeds" logged "$T/out.log" bash "$REPO/7thdroid.sh" --assemble-1998 --yes --source "$T/discs" --game-dir "$T/game"
+check "game assembled" test -f "$T/game/ff7.exe" -a -f "$T/game/data/field/flevel.lgp"
+check "movies copied" test -f "$T/game/data/movies/bike.avi"
+check "patch went to the target" test "$(cat "$T/game/ff7.exe")" = "patched exe"
+check "stock executables kept" test "$(cat "$T/game/"7H2.0-BACKUP/*/patch/ff7.exe)" = "stock exe"
+check "the installed game was not patched" test "$(cat "$T/other/ff7.exe")" = keep
+check "7th Heaven is not installed" test ! -e "$(own_prefix)"
+cleanup
+
+echo "1998 dry run leaves nothing behind"
+fixture
+four_discs "$T"
+check "dry run succeeds" logged "$T/out.log" bash "$REPO/7thdroid.sh" --assemble-1998 --dry-run --yes --source "$T/discs" --game-dir "$T/game"
+check "dry run wrote nothing" test ! -e "$T/game"
+cleanup
+
+echo "French 1998 discs are converted to English"
+fixture
+PYTHONPATH="$REPO/lib:$REPO/tests" python3 - "$T" <<'PY'
+import os, sys
+from test_game_install import install_folder, play_folder
+from test_game_convert import language_files
+root = os.path.join(sys.argv[1], "discs")
+install = os.path.join(root, "install")
+install_folder(install)
+open(os.path.join(install, "SETUP.EXE"), "wb").close()
+language_files(install, "fr")
+for number in (1, 2, 3):
+    play_folder(os.path.join(root, "play%d" % number))
+PY
+check "converted assembly succeeds" logged "$T/out.log" bash "$REPO/7thdroid.sh" --assemble-1998 --yes --source "$T/discs" --game-dir "$T/game"
+check "field data converted" test "$(cat "$T/game/data/field/flevel.lgp")" = field
+check "disc archive converted" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from manager import lgp; names={e.name for e in lgp.read(sys.argv[2])}; raise SystemExit(0 if {"disk1_a.tex", "e_over_a.tex"} <= names else 1)' "$REPO/lib" "$T/game/data/cd/disc_us.lgp"
+check "condor models kept" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from manager import lgp; names={e.name for e in lgp.read(sys.argv[2])}; raise SystemExit(0 if {"ehelp.tim", "fa.p"} <= names else 1)' "$REPO/lib" "$T/game/data/minigame/condor.lgp"
+check "language files kept" test -f "$T/game/data/field/fflevel.lgp"
+cleanup
+
 echo "Steam entries (DroidDeck's shortcuts.vdf code) and Launch with Steam"
 fixture
 steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
