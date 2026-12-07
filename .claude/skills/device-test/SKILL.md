@@ -70,9 +70,9 @@ logs or anything else in Downloads.
 
 1. A session must be running: `$CTL state`; if `IDLE`, `$CTL start desktop --wait --timeout 240`
    (and `stop` it again at the end). If the user has a game or Steam session going, ask first.
-2. Run it. There is no terminal and no zenity under `guest`, so the script runs with `UI_MODE=none`
-   and every question must be answered by an option (`--yes`, `--version`, `--copy-game` ...),
-   or it stops at the first question.
+2. Run it. There is no terminal under `guest`, but there is a display, so the script opens its GTK
+   window unless it is told not to: set `UI_MODE=none` and answer every question with an option
+   (`--yes`, `--version`, `--copy-game` ...), or it stops at the first question.
 
    ```bash
    $CTL guest --timeout 300 -- bash /root/Storage/Download/7thDroid-dev/7thdroid.sh --install --dry-run --yes --version stable 2>/dev/null > "<scratchpad>/run.json"
@@ -141,9 +141,11 @@ $CTL wait ready --timeout 120
 ```
 
 **Play FINAL FANTASY VII** in the app starts FF7 through AppWrapper with the current profile, without
-opening 7th Heaven. The game window covers the app; press Circle / the pad's B after the opening
-credits, and the menu comes back when the game exits. `--runtime-debug` writes AppWrapper's mod list
-to `log.txt` in the game folder.
+opening 7th Heaven. It first prepares the game the way 7th Heaven's first Play does: the 2026/GOG
+`ff7/workingdir` executables from `ff7/resources/ff7_1.02`, `direct/*` and `mods/Textures`, the 4 GB
+patch (original kept as `.7thdroid-bak`), `ff7input.cfg` and the Steam app id. The game window covers
+the app; press Circle / the pad's B after the opening credits, and the menu comes back when the game
+exits. `--runtime-debug` writes AppWrapper's mod list to `log.txt` in the game folder.
 
 **Profiles** creates, selects and deletes 7th Heaven profiles in the app; create starts an empty
 profile and selects it, and the current profile can't be deleted. The current profile is what Play
