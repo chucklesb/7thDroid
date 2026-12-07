@@ -7,6 +7,7 @@ runtime profile the list of paths a mod overrides.
 
 import lzma
 import os
+import shutil
 import struct
 from dataclasses import dataclass
 
@@ -16,6 +17,8 @@ class IroError(Exception):
 
 
 SIG = 0x534F5249
+MAX_VERSION = 0x10002
+PATCH_DELETED = "%IrosPatch:Deleted"
 N = 4096
 F = 18
 THRESHOLD = 2
@@ -189,3 +192,78 @@ class IroArchive:
         size = os.path.getsize(self.path)
         return all(entry.offset >= 0 and entry.length >= 0 and entry.offset + entry.length <= size
                    for entry in self._entries.values())
+
+
+def apply_patch(base_path, patch_path, progress=None):
+    """Apply an `.irop` patch to an `.iro` archive, replacing the original atomically.
+
+    A patch is an `.iro` whose files replace or add entries; `%IrosPatch:Deleted` is a UTF-16
+    list of files to remove. Unchanged bytes stay where they are, like AppWrapper's ApplyPatch.
+    """
+    base_path = os.fspath(base_path)
+    patch_path = os.fspath(patch_path)
+    temporary = base_path + ".7thdroid-patch"
+    with IroArchive(base_path) as base, IroArchive(patch_path) as patch:
+        entries = list(base._entries.values())
+        lookup = {entry.name.casefold(): entry for entry in entries}
+        deleted = []
+        if patch.has(PATCH_DELETED):
+            try:
+                text = patch.read(PATCH_DELETED).decode("utf-16-le", "replace")
+            except IroError as e:
+                raise IroError("the patch's deleted-file list is unreadable: %s" % e) from e
+            deleted = [line.strip() for line in text.split("\n") if line.strip()]
+        for name in deleted:
+            entry = lookup.pop(name.casefold(), None)
+            if entry is not None:
+                entries.remove(entry)
+        changed = [name for name in patch.names() if not name.startswith("%")]
+        shutil.copyfile(base_path, temporary)
+        try:
+            with open(temporary, "r+b") as target:
+                target.seek(0, os.SEEK_END)
+                end = target.tell()
+                for index, name in enumerate(changed):
+                    data = patch.read(name)
+                    existing = lookup.get(name.casefold())
+                    if existing is not None and len(data) <= existing.length:
+                        target.seek(existing.offset)
+                        target.write(data)
+                        existing.flags = 0
+                        existing.length = len(data)
+                    else:
+                        target.seek(end)
+                        target.write(data)
+                        if existing is not None:
+                            existing.offset = end
+                            existing.flags = 0
+                            existing.length = len(data)
+                        else:
+                            entry = Entry(name, 0, end, len(data))
+                            entries.append(entry)
+                            lookup[name.casefold()] = entry
+                        end += len(data)
+                    if progress:
+                        progress((index + 1) / max(1, len(changed)),
+                                 "Applied %s" % name)
+                target.seek(end)
+                target.write(struct.pack("<i", len(entries)))
+                for entry in entries:
+                    encoded = entry.name.encode("utf-16-le")
+                    target.write(struct.pack("<HH", 20 + len(encoded), len(encoded)))
+                    target.write(encoded)
+                    target.write(struct.pack("<i", entry.flags))
+                    target.write(struct.pack("<q", entry.offset))
+                    target.write(struct.pack("<i", entry.length))
+                target.seek(0)
+                target.write(struct.pack("<iiii", SIG, MAX_VERSION, base.flags, end))
+            os.replace(temporary, base_path)
+        except Exception:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+            raise
+    if progress:
+        progress(1.0, "Wrote the patched archive")
+    return base_path

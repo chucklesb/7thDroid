@@ -833,6 +833,11 @@ class App(ui_gtk.Window):
             return
         installed = {record.mod_id.strip().casefold(): record
                      for record in library.items}
+        if self.download is None and not self.catalog_refreshing:
+            automatic = catalog_store.auto_update_candidate(merged.mods, installed)
+            if automatic is not None:
+                self.start_install(automatic.id)
+                return
         entry = Gtk.Entry()
         entry.set_text(self.catalog_search)
         entry.connect("activate", lambda *_: self.show_catalogs(search=entry.get_text()))
@@ -1200,14 +1205,27 @@ class App(ui_gtk.Window):
         if mod is None:
             self.show_catalogs()
             return
-        links = catalog.download_links(mod.latest.links)
+        installed = self._installed_record(mod.id)
+        patch = None
+        if (installed is not None and installed.version < mod.latest.version
+                and (installed.location or "").lower().endswith(".iro")):
+            patch = install.find_update_patch(mod, installed.version)
+        if patch is not None:
+            links = catalog.download_links([patch.link])
+            expected = patch.download_size
+            phase = "Downloading patch"
+        else:
+            links = catalog.download_links(mod.latest.links)
+            expected = mod.latest.download_size
+            phase = "Downloading"
         if not links:
             self.show_message("No download link",
-                              "%s has no HTTP download link in the catalog." % (
-                                  mod.name or mod.id))
+                              "%s has no HTTP or Google Drive download link in the catalog."
+                              % (mod.name or mod.id))
             return
         state = {"mod": mod, "cancel": threading.Event(), "done": 0,
-                 "total": mod.latest.download_size or 0, "phase": "Downloading"}
+                 "total": expected or 0, "phase": phase, "patch": patch,
+                 "expected": expected or 0}
         self.download = state
         self.show_download_page()
         threading.Thread(target=self._download_worker, args=(mod, links, state),
@@ -1220,6 +1238,8 @@ class App(ui_gtk.Window):
             if not folder:
                 raise download.DownloadError("7th Heaven's LibraryLocation is not set.")
             filename = install.downloaded_name(mod, mod.latest.version)
+            if state.get("patch") is not None:
+                filename = os.path.splitext(filename)[0] + ".irop"
             last = [0.0]
 
             def report(done, total):
@@ -1232,11 +1252,37 @@ class App(ui_gtk.Window):
                     GLib.idle_add(self._refresh_download_page)
 
             path = download.download_to_temp(
-                folder, filename, links, expected_size=mod.latest.download_size,
+                folder, filename, links, expected_size=state.get("expected") or 0,
                 progress=report, cancel=state["cancel"].is_set)
             state["phase"] = "Installing"
             GLib.idle_add(self._refresh_download_page)
-            result = install.Installer(shop).install_download(mod, path)
+            if state.get("patch") is not None:
+                try:
+                    result = install.Installer(shop).apply_patch_update(mod, path)
+                    result.warnings.append("Updated with a patch.")
+                except Exception as patch_error:
+                    state["phase"] = "Patch failed; installing the full update"
+                    state["total"] = mod.latest.download_size or 0
+                    GLib.idle_add(self._refresh_download_page)
+                    full = install.downloaded_name(mod, mod.latest.version)
+                    full_links = catalog.download_links(mod.latest.links)
+                    if not full_links:
+                        raise download.DownloadError(
+                            "The patch failed (%s) and the catalog has no full download."
+                            % patch_error)
+                    full_path = download.download_to_temp(
+                        folder, full, full_links, expected_size=mod.latest.download_size,
+                        progress=report, cancel=state["cancel"].is_set)
+                    result = install.Installer(shop).install_download(mod, full_path)
+                    result.warnings.append(
+                        "The patch could not be applied, so the full version was installed.")
+                finally:
+                    try:
+                        os.unlink(path)
+                    except OSError:
+                        pass
+            else:
+                result = install.Installer(shop).install_download(mod, path)
         except Exception as e:
             GLib.idle_add(self._download_finished, None, str(e))
         else:

@@ -514,6 +514,37 @@ class IroTest(unittest.TestCase):
             with open(os.path.join(out, "mod.xml"), "rb") as f:
                 self.assertEqual(f.read(), b"<ModInfo />")
 
+    def test_apply_patch_updates_adds_and_deletes(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = os.path.join(d, "base.iro")
+            patch = os.path.join(d, "patch.irop")
+            make_iro(base, {"a.txt": b"old", "b.txt": b"remove me", "keep.txt": b"keep"})
+            make_iro(patch, {
+                "%IrosPatch:Deleted": "b.txt\n".encode("utf-16-le"),
+                "a.txt": b"a much longer replacement",
+                "new.txt": b"new file",
+            })
+            iro.apply_patch(base, patch)
+            with iro.IroArchive(base) as archive:
+                self.assertTrue(archive.valid())
+                self.assertEqual(sorted(archive.names()), ["a.txt", "keep.txt", "new.txt"])
+                self.assertEqual(archive.read("a.txt"), b"a much longer replacement")
+                self.assertEqual(archive.read("keep.txt"), b"keep")
+                self.assertEqual(archive.read("new.txt"), b"new file")
+
+    def test_apply_patch_updates_in_place_when_it_fits(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = os.path.join(d, "base.iro")
+            patch = os.path.join(d, "patch.irop")
+            make_iro(base, {"a.txt": b"old", "keep.txt": b"keep"})
+            before = os.path.getsize(base)
+            make_iro(patch, {"a.txt": b"new"})
+            iro.apply_patch(base, patch)
+            self.assertLessEqual(os.path.getsize(base), before + 4096)
+            with iro.IroArchive(base) as archive:
+                self.assertEqual(archive.read("a.txt"), b"new")
+                self.assertEqual(archive.read("keep.txt"), b"keep")
+
     def test_lzs_entry(self):
         stream = bytes([0x07, ord("A"), ord("B"), ord("C"), 0xEE, 0xF0])
         self.assertEqual(iro._lzs(stream), b"ABCABC")

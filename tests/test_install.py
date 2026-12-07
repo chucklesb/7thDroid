@@ -23,7 +23,7 @@ LIB = os.path.join(REPO, "lib")
 sys.path.insert(0, LIB)
 
 from manager import catalog, catalog_store, download, iro, install, package, workshop  # noqa: E402
-from manager.model import Mod, Requirement, Subscription  # noqa: E402
+from manager.model import Mod, ModPatch, Requirement, Subscription  # noqa: E402
 
 SETTINGS = """<?xml version="1.0" encoding="utf-8"?>
 <Settings xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
@@ -262,6 +262,8 @@ class CatalogStoreTest(unittest.TestCase):
             mods, installed=installed, install_filter="installed")], ["Alpha"])
         self.assertEqual([m.name for m in catalog_store.filter_mods(
             mods, installed=installed, update_filter="available")], ["Alpha"])
+        installed["id-one"].update_type = "Install"
+        self.assertEqual(catalog_store.auto_update_candidate(mods, installed).name, "Alpha")
 
     def test_unsupported_link_is_a_failure(self):
         result = self.store.refresh(
@@ -536,6 +538,32 @@ class InstallerTest(WorkshopFixture):
         self.assertEqual(sum(1 for item in self.shop().load_profile().items
                              if item.mod_id == "id-local"), 1)
         self.assertTrue(os.path.isfile(os.path.join(self.mods, "id-local_Local Mod.iro")))
+
+    def test_update_with_an_irop_patch_keeps_the_same_file(self):
+        old = self.download_package("id-a_Mod_A_1.0.iro", "1.0")
+        install.Installer(self.shop()).install_download(catalog_mod(version="1.0"), old)
+        shop = self.shop()
+        shop.set_mod_active("id-a", True)
+        target = self.mods + "/id-a_Mod_A_1.0.iro"
+        with iro.IroArchive(target) as archive:
+            self.assertEqual(archive.read("data.bin"), b"x")
+        patch = os.path.join(self.mods, "temp", "id-a_Mod_A_1.1.irop")
+        os.makedirs(os.path.dirname(patch), exist_ok=True)
+        make_iro(patch, {"mod.xml": mod_xml("id-a", "Mod A", "1.1").encode(),
+                         "data.bin": b"patched"})
+        mod = catalog_mod(version="1.1")
+        mod.patches.append(ModPatch(ver_from="1.0", ver_to=Decimal("1.1"),
+                                    link="iros://Url/https$example.com/p.irop",
+                                    download_size=123))
+        found = install.find_update_patch(mod, self.shop().load_library().get("id-a").version)
+        self.assertIs(found, mod.patches[0])
+        result = install.Installer(self.shop()).apply_patch_update(mod, patch)
+        self.assertTrue(result.updated)
+        self.assertEqual(result.location, "id-a_Mod_A_1.0.iro")
+        self.assertEqual(str(self.shop().load_library().get("id-a").version), "1.1")
+        self.assertTrue(self.shop().load_profile().get("id-a").active)
+        with iro.IroArchive(target) as archive:
+            self.assertEqual(archive.read("data.bin"), b"patched")
 
     def test_update_keeps_the_profile_state_and_deletes_the_old_version(self):
         old = self.download_package("id-a_Mod_A_1.0.iro", "1.0")

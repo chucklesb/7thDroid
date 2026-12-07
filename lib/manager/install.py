@@ -15,7 +15,7 @@ import tempfile
 import zipfile
 from dataclasses import dataclass, field
 
-from . import library, package, workshop
+from . import iro, library, package, workshop
 from .iro import IroArchive, IroError
 from .model import InstalledItem, InstalledVersion, ProfileItem, number
 
@@ -57,6 +57,18 @@ def downloaded_name(mod, version):
 
 def imported_name(mod, name, iro):
     return "%s_%s%s" % (mod.id, name, ".iro" if iro else "")
+
+
+def find_update_patch(mod, from_version):
+    """The catalog patch whose VerFrom includes FROM and whose VerTo is the latest version."""
+    target = number(mod.latest.version)
+    for patch in getattr(mod, "patches", []) or []:
+        if not patch.link or number(patch.ver_to) != target:
+            continue
+        versions = [number(part) for part in str(patch.ver_from).replace(",", " ").split()]
+        if from_version in versions:
+            return patch
+    return None
 
 
 def is_iro(path):
@@ -202,6 +214,28 @@ class Installer:
         final = self._prepare(path, folder, dest_name, keep_source=True, replace=replace)
         details = self._details_from_package(final, mod, mod.latest.version)
         return self._register(details, os.path.basename(final), existing)
+
+    def apply_patch_update(self, mod, patch_path, version=None):
+        """Apply a downloaded `.irop` to the installed `.iro`, then update its library entry."""
+        existing = self.shop.load_library().get(mod.id)
+        if existing is None:
+            raise InstallError("The mod %s is not installed." % (mod.name or mod.id))
+        location = existing.location
+        if not location.lower().endswith(".iro"):
+            raise InstallError("Patches can only update .iro mods; this is %s." % location)
+        folder = self.shop.library_folder()
+        if not folder:
+            raise InstallError("7th Heaven's LibraryLocation is not set.")
+        target = library.safe_library_path(folder, location)
+        if target is None or not os.path.isfile(target):
+            raise InstallError("The installed .iro is missing: %s" % location)
+        try:
+            iro.apply_patch(target, patch_path)
+        except (IroError, OSError) as e:
+            raise InstallError("Could not apply the update patch: %s" % e) from e
+        version = number(version if version is not None else mod.latest.version)
+        details = self._details_from_package(target, mod, version)
+        return self._register(details, location, existing)
 
     # -- preparing the files ----------------------------------------------------------------
 

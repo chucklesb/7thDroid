@@ -64,6 +64,17 @@ def has_update(mod, installed):
     return installed is not None and installed.version < mod.latest.version
 
 
+def auto_update_candidate(mods, installed):
+    """The first installed mod whose update policy is Install and whose catalog is newer."""
+    installed = installed or {}
+    for mod in mods:
+        record = installed.get(mod.id.strip().casefold())
+        if (record is not None and (record.update_type or "").casefold() == "install"
+                and has_update(mod, record)):
+            return mod
+    return None
+
+
 def filter_mods(mods, category="", language="", installed=None, install_filter="all",
                 update_filter="all"):
     """Filter by category, game language, installed state or an available update.
