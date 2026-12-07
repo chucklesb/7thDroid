@@ -55,6 +55,12 @@ class App(ui_gtk.Window):
         self.catalog_loading = False
         self.catalog_search = ""
         self.catalog_limit = 60
+        self.catalog_category = ""
+        self.catalog_language = ""
+        self.catalog_install_filter = "all"
+        self.catalog_update_filter = "all"
+        self.catalog_sort = "name"
+        self.catalog_sort_desc = False
         self.catalog_refreshing = False
         self.download = None
         self.download_widgets = None
@@ -831,18 +837,29 @@ class App(ui_gtk.Window):
         entry.set_text(self.catalog_search)
         entry.connect("activate", lambda *_: self.show_catalogs(search=entry.get_text()))
         search_button = self.button("Search", lambda: self.show_catalogs(search=entry.get_text()))
+        filter_button = self.button("Filter", self.show_catalog_filters)
+        sort_button = self.button("Sort: %s" % self.catalog_sort_label(), self.show_catalog_sort)
         subscriptions_button = self.button("Subscriptions", self.show_subscriptions)
         refresh_button = self.button("Refresh catalogs", self.refresh_catalogs)
         names = ", ".join(subscription.name or subscription.url
                           for subscription in subscriptions) or "no subscriptions"
-        mods = catalog_store.search(merged, self.catalog_search)
+        mods = catalog_store.filter_mods(
+            merged.mods, category=self.catalog_category, language=self.catalog_language,
+            installed=installed, install_filter=self.catalog_install_filter,
+            update_filter=self.catalog_update_filter)
+        mods = catalog_store.search(mods, self.catalog_search)
+        mods = catalog_store.sort_mods(mods, self.catalog_sort, self.catalog_sort_desc)
         shown = mods[:self.catalog_limit]
         content = [label("Catalogs", "page-title"),
                    label("Subscribed: %s" % names, "muted"),
                    entry,
-                   self.buttons(search_button, subscriptions_button, refresh_button)]
+                   self.buttons(search_button, filter_button, sort_button),
+                   self.buttons(subscriptions_button, refresh_button)]
         if note:
             content.append(self.text_card(note))
+        summary = self.catalog_filter_summary()
+        if summary:
+            content.append(label(summary, "muted"))
         if not subscriptions:
             content.append(label("Subscribe to a catalog to browse and install mods.", "muted"))
         elif not mods:
@@ -855,9 +872,12 @@ class App(ui_gtk.Window):
                 record = installed.get(mod.id.strip().casefold())
                 size = (ui_gtk.human_size(mod.latest.download_size)
                         if mod.latest.download_size else "size unknown")
-                details = "%s · %s · %s%s" % (
-                    mod.author or "unknown author", mod.category or "Unknown category", size,
-                    " · installed v%s" % record.version if record is not None else "")
+                details = "%s · %s · %s" % (
+                    mod.author or "unknown author", mod.category or "Unknown category", size)
+                if record is not None:
+                    details += " · installed v%s" % record.version
+                    if record.version < mod.latest.version:
+                        details += " · update v%s" % mod.latest.version
                 content.append(self.row(mod.name or mod.id,
                                         lambda m=mod: self.show_catalog_mod(m.id),
                                         detail=details))
@@ -868,6 +888,119 @@ class App(ui_gtk.Window):
 
     def show_more_catalogs(self):
         self.catalog_limit += 60
+        self.show_catalogs()
+
+    SORT_LABELS = {"name": "Name", "author": "Author", "release": "Release date",
+                   "category": "Category", "size": "Size"}
+
+    def catalog_sort_label(self):
+        label = self.SORT_LABELS.get(self.catalog_sort, "Name")
+        return "%s %s" % (label, "↓" if self.catalog_sort_desc else "↑")
+
+    def catalog_filter_summary(self):
+        parts = []
+        if self.catalog_category:
+            parts.append("category %s" % self.catalog_category)
+        if self.catalog_language:
+            parts.append("language %s" % self.catalog_language)
+        if self.catalog_install_filter != "all":
+            parts.append("installed" if self.catalog_install_filter == "installed"
+                         else "not installed")
+        if self.catalog_update_filter == "available":
+            parts.append("update available")
+        elif self.catalog_update_filter == "none":
+            parts.append("no update")
+        if self.catalog_search:
+            parts.append("search \"%s\"" % self.catalog_search)
+        return ("Filtered: " + " · ".join(parts)) if parts else ""
+
+    def show_catalog_filters(self):
+        store = self.catalog_cache()
+        try:
+            mods = store.load().mods
+        except Exception as e:
+            self.show_message("Could not read the catalogs", str(e))
+            return
+        content = [label("Filter catalogs", "page-title"),
+                   label("Filters apply to the catalog list; the current search is kept.",
+                         "muted")]
+        content.append(label("Category", "step"))
+        content.append(self.row("✓ All categories" if not self.catalog_category else "All categories",
+                                lambda: self.set_catalog_filter("category", "")))
+        for category in catalog_store.categories(mods):
+            mark = "✓ " if category.casefold() == self.catalog_category.casefold() else ""
+            content.append(self.row(mark + category,
+                                    lambda category=category: self.set_catalog_filter(
+                                        "category", category)))
+        content.append(label("Game language", "step"))
+        content.append(self.row("✓ All languages" if not self.catalog_language else "All languages",
+                                lambda: self.set_catalog_filter("language", "")))
+        for language in catalog_store.language_options(mods):
+            mark = "✓ " if language.casefold() == self.catalog_language.casefold() else ""
+            content.append(self.row(mark + language,
+                                    lambda language=language: self.set_catalog_filter(
+                                        "language", language)))
+        content.append(label("Installed", "step"))
+        for value, text in (("all", "All mods"), ("installed", "Installed"),
+                            ("not-installed", "Not installed")):
+            mark = "✓ " if self.catalog_install_filter == value else ""
+            content.append(self.row(mark + text,
+                                    lambda value=value: self.set_catalog_filter(
+                                        "install_filter", value)))
+        content.append(label("Updates", "step"))
+        for value, text in (("all", "All mods"), ("available", "Update available"),
+                            ("none", "No update")):
+            mark = "✓ " if self.catalog_update_filter == value else ""
+            content.append(self.row(mark + text,
+                                    lambda value=value: self.set_catalog_filter(
+                                        "update_filter", value)))
+        content.append(self.button("Clear all filters", self.clear_catalog_filters))
+        self.page_with_back("Filter catalogs", content, back_text="← Back to catalogs",
+                            back=self.show_catalogs)
+        self.on_cancel = self.show_catalogs
+
+    def set_catalog_filter(self, name, value):
+        attribute = {
+            "category": "catalog_category",
+            "language": "catalog_language",
+            "install_filter": "catalog_install_filter",
+            "update_filter": "catalog_update_filter",
+        }[name]
+        setattr(self, attribute, value)
+        self.catalog_limit = 60
+        self.show_catalogs()
+
+    def clear_catalog_filters(self):
+        self.catalog_category = ""
+        self.catalog_language = ""
+        self.catalog_install_filter = "all"
+        self.catalog_update_filter = "all"
+        self.catalog_limit = 60
+        self.show_catalogs()
+
+    def show_catalog_sort(self):
+        content = [label("Sort catalogs", "page-title")]
+        for key in ("name", "author", "release", "category", "size"):
+            mark = "✓ " if self.catalog_sort == key else ""
+            content.append(self.row(mark + self.SORT_LABELS[key],
+                                    lambda key=key: self.set_catalog_sort(key)))
+        content.append(label("Direction", "step"))
+        content.append(self.row("✓ Ascending" if not self.catalog_sort_desc else "Ascending",
+                                lambda: self.set_catalog_sort_direction(False)))
+        content.append(self.row("✓ Descending" if self.catalog_sort_desc else "Descending",
+                                lambda: self.set_catalog_sort_direction(True)))
+        self.page_with_back("Sort catalogs", content, back_text="← Back to catalogs",
+                            back=self.show_catalogs)
+        self.on_cancel = self.show_catalogs
+
+    def set_catalog_sort(self, key):
+        self.catalog_sort = key
+        self.catalog_limit = 60
+        self.show_catalogs()
+
+    def set_catalog_sort_direction(self, descending):
+        self.catalog_sort_desc = descending
+        self.catalog_limit = 60
         self.show_catalogs()
 
     def _load_catalog_worker(self, store):
@@ -912,6 +1045,8 @@ class App(ui_gtk.Window):
             rows.append(("Tags", ", ".join(mod.tags)))
         rows.append(("Status", "Installed v%s" % installed.version
                       if installed is not None else "Not installed"))
+        if installed is not None:
+            rows.append(("Updates", installed.update_type or "Notify"))
         return "\n".join("%s: %s" % (name, value) for name, value in rows)
 
     def show_catalog_mod(self, mod_id):
@@ -930,21 +1065,31 @@ class App(ui_gtk.Window):
         if mod.latest.release_notes:
             content += [label("Release notes", "step"),
                         self.text_card(mod.latest.release_notes)]
-        links = []
-        if mod.link:
-            links.append("Link: %s" % mod.link)
-        if mod.donation_link:
-            links.append("Donation link: %s" % mod.donation_link)
-        if links:
-            content += [label("Links", "step"), self.text_card("\n".join(links))]
+        if mod.link or mod.donation_link:
+            content.append(label("Links", "step"))
+            link_buttons = []
+            if mod.link:
+                link = Gtk.LinkButton.new_with_label(mod.link, "Open mod page")
+                link.set_tooltip_text(mod.link)
+                link_buttons.append(link)
+            if mod.donation_link:
+                donation = Gtk.LinkButton.new_with_label(mod.donation_link, "Donate")
+                donation.set_tooltip_text(mod.donation_link)
+                link_buttons.append(donation)
+            content.append(self.buttons(*link_buttons))
         content.append(label("Preview", "step"))
         image = Gtk.Image()
         image.set_halign(Gtk.Align.START)
         if mod.latest.preview_image.lower().startswith(("http://", "https://")):
             content.append(image)
             self._load_preview(mod.latest.preview_image, image)
+            content.append(self.button("View full screenshot",
+                                       lambda: self.show_catalog_screenshot(mod.id)))
         else:
             content.append(label("No preview image.", "muted"))
+        if installed is not None:
+            content.append(self.button("Updates: %s" % (installed.update_type or "Notify"),
+                                       lambda: self.show_update_type(mod.id)))
         if missing:
             content.append(self.text_card("\n".join(
                 "This mod needs %s, which is not installed." % entry for entry in missing)))
@@ -961,6 +1106,33 @@ class App(ui_gtk.Window):
                             back_text="← Back to catalogs", back=self.show_catalogs)
         self.on_cancel = self.show_catalogs
 
+    def show_update_type(self, mod_id):
+        try:
+            current = self.shop().update_type(mod_id)
+        except (KeyError, workshop.WorkshopError) as e:
+            self.show_message("Could not read the update setting", str(e))
+            return
+        content = [label("Update setting", "page-title"),
+                   label("Notify marks updates in the catalog, Install downloads them when "
+                         "seen, and Ignore keeps the installed version.", "muted")]
+        for value, text in (("Notify", "Notify me about updates"),
+                            ("Install", "Install updates automatically"),
+                            ("Ignore", "Ignore updates")):
+            mark = "✓ " if value == current else ""
+            content.append(self.row(mark + text,
+                                    lambda value=value: self.set_update_type(mod_id, value)))
+        self.page_with_back("Update setting", content, back_text="← Back to the mod",
+                            back=lambda: self.show_catalog_mod(mod_id))
+        self.on_cancel = lambda: self.show_catalog_mod(mod_id)
+
+    def set_update_type(self, mod_id, value):
+        try:
+            self.shop().set_update_type(mod_id, value)
+        except (KeyError, workshop.WorkshopError) as e:
+            self.show_message("Could not save the update setting", str(e))
+            return
+        self.show_catalog_mod(mod_id)
+
     def _missing_requirements(self, mod):
         try:
             library = self.shop().load_library()
@@ -972,7 +1144,24 @@ class App(ui_gtk.Window):
                 missing.append(requirement.description or requirement.mod_id)
         return missing
 
-    def _load_preview(self, url, image):
+    def show_catalog_screenshot(self, mod_id):
+        mod = self.catalog_cache().mod(mod_id)
+        if mod is None:
+            self.show_catalogs()
+            return
+        content = [label(mod.name or mod.id, "page-title"), label("Screenshot", "step")]
+        image = Gtk.Image()
+        image.set_halign(Gtk.Align.CENTER)
+        content.append(image)
+        if mod.latest.preview_image.lower().startswith(("http://", "https://")):
+            self._load_preview(mod.latest.preview_image, image, max_width=1000)
+        else:
+            content.append(label("No preview image.", "muted"))
+        self.page_with_back("Screenshot", content, back_text="← Back to the mod",
+                            back=lambda: self.show_catalog_mod(mod_id))
+        self.on_cancel = lambda: self.show_catalog_mod(mod_id)
+
+    def _load_preview(self, url, image, max_width=520):
         def worker():
             try:
                 data = catalog_store.fetch_url(url, timeout=20)
@@ -987,7 +1176,7 @@ class App(ui_gtk.Window):
                 except Exception:
                     return False
                 if pixbuf is not None and image.get_mapped():
-                    width = min(pixbuf.get_width(), 520)
+                    width = min(pixbuf.get_width(), max_width)
                     height = max(1, int(pixbuf.get_height() * width / pixbuf.get_width()))
                     image.set_from_pixbuf(pixbuf.scale_simple(
                         width, height, GdkPixbuf.InterpType.BILINEAR))

@@ -850,6 +850,14 @@ class InstalledEditsTest(unittest.TestCase):
         self.assertEqual(self.order(), ["id-d", "id-c", "id-a", "id-b"])
         self.assertIn("<ExtraProfileItem>keep</ExtraProfileItem>", self.profile_text())
 
+    def test_update_type_is_written_and_read_back(self):
+        w = self.shop()
+        self.assertEqual(w.set_update_type("id-a", "Install"), "Install")
+        self.assertEqual(self.shop().update_type("id-a"), "Install")
+        self.assertIn("<UpdateType>Install</UpdateType>", self.library_text())
+        with self.assertRaises(workshop.WorkshopError):
+            w.set_update_type("id-a", "Something")
+
     def test_remove_deletes_the_mod_and_keeps_unknown_library_elements(self):
         w = self.shop()
         result = w.remove_mod("Mod A")

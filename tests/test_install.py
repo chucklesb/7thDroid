@@ -229,6 +229,40 @@ class CatalogStoreTest(unittest.TestCase):
                                  ["Example Mod"])
         self.assertEqual(catalog_store.search(parsed, "nothing"), [])
 
+    def test_sort_and_filter_catalog_mods(self):
+        from decimal import Decimal
+        from manager.model import InstalledItem
+        one = catalog_mod("id-one", "Alpha", "1.0")
+        one.author, one.category = "Zed", "Gameplay"
+        one.game_languages = ["EN, FR"]
+        one.latest.download_size = 100
+        one.latest.release_date = "2020-01-01"
+        two = catalog_mod("id-two", "Beta", "2.0")
+        two.author, two.category = "Amy", "User Interface"
+        two.game_languages = []
+        two.latest.download_size = 50
+        two.latest.release_date = "2021-01-01"
+        three = catalog_mod("id-three", "Gamma", "1.1")
+        three.author, three.category = "Bob", "Gameplay"
+        three.game_languages = ["DE"]
+        three.latest.download_size = 75
+        three.latest.release_date = ""
+        mods = [one, two, three]
+        installed = {"id-one": InstalledItem(mod_id="id-one", versions=[])}
+        installed["id-one"].versions = []
+        # InstalledItem.version is 0 without a version entry, so id-one has 1.0 available.
+        self.assertEqual([m.name for m in catalog_store.sort_mods(mods)], ["Alpha", "Beta", "Gamma"])
+        self.assertEqual([m.name for m in catalog_store.sort_mods(mods, "author")],
+                         ["Beta", "Gamma", "Alpha"])
+        self.assertEqual([m.name for m in catalog_store.filter_mods(
+            mods, category="Gameplay")], ["Alpha", "Gamma"])
+        self.assertEqual([m.name for m in catalog_store.filter_mods(
+            mods, language="fr")], ["Alpha", "Beta"])
+        self.assertEqual([m.name for m in catalog_store.filter_mods(
+            mods, installed=installed, install_filter="installed")], ["Alpha"])
+        self.assertEqual([m.name for m in catalog_store.filter_mods(
+            mods, installed=installed, update_filter="available")], ["Alpha"])
+
     def test_unsupported_link_is_a_failure(self):
         result = self.store.refresh(
             [self.subscription(url="iros://MegaSharedFolder/abc")], fetcher=self.fetcher)

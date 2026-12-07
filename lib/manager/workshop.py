@@ -1007,6 +1007,27 @@ class Workshop:
                         description, _version_range(require), installed.version))
         return warnings
 
+    def set_update_type(self, ref, update_type):
+        """Set an installed mod's update policy: Notify, Install or Ignore."""
+        update_type = str(update_type or "").strip()
+        if update_type not in ("Notify", "Install", "Ignore"):
+            raise WorkshopError("The update setting must be Notify, Install or Ignore.")
+        mod_id, record = self.resolve_mod(ref)
+        if record is None:
+            raise WorkshopError("The mod %s is not installed." % mod_id)
+        record.update_type = update_type
+        library_file = self.library_file_object()
+        library_file.put(record, details=False)
+        library_file.save()
+        self.library = library_file.library
+        return update_type
+
+    def update_type(self, ref):
+        mod_id, record = self.resolve_mod(ref)
+        if record is None:
+            raise WorkshopError("The mod %s is not installed." % mod_id)
+        return record.update_type or self.load_library().default_update
+
     # -- removal ------------------------------------------------------------------------------
 
     def remove_mod(self, ref):

@@ -9,6 +9,7 @@ catalogs page never touches the network.
 import hashlib
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -37,6 +38,77 @@ def _key(url):
 
 def now_text():
     return time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def languages(mod):
+    """The language tokens in a catalog entry (`EN, FR`, `en`, `any`)."""
+    found = []
+    for entry in getattr(mod, "game_languages", []) or []:
+        for token in re.split(r"[,;\s/]+", str(entry).strip()):
+            if token:
+                found.append(token)
+    return found
+
+
+def categories(mods):
+    return sorted({mod.category.strip() for mod in mods if mod.category and mod.category.strip()},
+                  key=str.casefold)
+
+
+def language_options(mods):
+    return sorted({token.upper() for mod in mods for token in languages(mod)},
+                  key=str.casefold)
+
+
+def has_update(mod, installed):
+    return installed is not None and installed.version < mod.latest.version
+
+
+def filter_mods(mods, category="", language="", installed=None, install_filter="all",
+                update_filter="all"):
+    """Filter by category, game language, installed state or an available update.
+
+    INSTALLED maps case-folded mod IDs to InstalledItem records. A mod with no declared
+    languages is compatible with every selection, like 7th Heaven's IsSupportedBy.
+    """
+    installed = installed or {}
+    result = []
+    for mod in mods:
+        record = installed.get(mod.id.strip().casefold())
+        if category and (mod.category or "").casefold() != category.casefold():
+            continue
+        if language:
+            declared = [token.casefold() for token in languages(mod)]
+            if declared and language.casefold() not in declared and "any" not in declared:
+                continue
+        if install_filter == "installed" and record is None:
+            continue
+        if install_filter == "not-installed" and record is not None:
+            continue
+        update = has_update(mod, record)
+        if update_filter == "available" and not update:
+            continue
+        if update_filter == "none" and update:
+            continue
+        result.append(mod)
+    return result
+
+
+def sort_mods(mods, key="name", descending=False):
+    """Stable mobile-list sorting; empty release dates sort last."""
+    keys = {
+        "name": lambda mod: (mod.name or "").casefold(),
+        "author": lambda mod: (mod.author or "").casefold(),
+        "category": lambda mod: (mod.category or "").casefold(),
+        "release": lambda mod: mod.latest.release_date or "9999-99-99",
+        "size": lambda mod: mod.latest.download_size,
+    }
+    if key not in keys:
+        key = "name"
+    ordered = sorted(mods, key=lambda mod: (keys[key](mod), (mod.name or "").casefold()))
+    if descending:
+        ordered.reverse()
+    return ordered
 
 
 def search(catalog_or_mods, text):
