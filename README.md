@@ -165,7 +165,10 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
    the Steam re-release, Windows Store and GOG versions) and the `ff7input.cfg` controls preset.
    The language affects which mods can be enabled; switching it turns off active mods that don't
    support the new language. **Play** copies the selected preset from 7th Heaven's
-   `Resources/Controls` the first time, without replacing an existing remap.
+   `Resources/Controls` the first time, without replacing an existing remap. The selected preset
+   can also be edited: each of the 14 game actions has a keyboard and a gamepad binding, and
+   choosing an input that another action already uses clears it there. **Save changes** writes the
+   preset in place.
 
 Touch works throughout. With a controller, the D-pad or left stick moves between items, **A** selects,
 **LB** and **RB** switch tabs, and the right stick scrolls long text. The window follows the session's

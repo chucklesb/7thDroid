@@ -28,7 +28,7 @@ gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
 
 import ui_gtk  # noqa: E402
-from manager import catalog, catalog_store, download, install, paths, workshop  # noqa: E402
+from manager import catalog, catalog_store, controls, download, install, paths, workshop  # noqa: E402
 from manager.model import OptionValue  # noqa: E402
 from ui_gtk import label, styled  # noqa: E402
 
@@ -64,6 +64,7 @@ class App(ui_gtk.Window):
         self.catalog_refreshing = False
         self.auto_update_queue = []
         self.auto_update_failed = set()
+        self.control_edit = None
         self.download = None
         self.download_widgets = None
         self.fifo_dir = tempfile.mkdtemp(prefix="7thdroid-app-")
@@ -359,7 +360,7 @@ class App(ui_gtk.Window):
             note += "\nDeactivated mods that don't support this language: %s." % ", ".join(removed)
         self.show_game_settings(note)
 
-    def show_control_presets(self):
+    def show_control_presets(self, note=None):
         try:
             w = self.shop()
             presets = w.control_presets()
@@ -370,6 +371,8 @@ class App(ui_gtk.Window):
         content = [label("In-game controls", "page-title"),
                    label("Play copies the selected preset as ff7input.cfg the first time, "
                          "without replacing an existing remap.", "muted")]
+        if note:
+            content.append(self.text_card(note))
         if not presets:
             content.append(label("No .cfg presets were found in 7th Heaven/Resources/Controls.",
                                  "muted"))
@@ -377,6 +380,10 @@ class App(ui_gtk.Window):
             mark = "✓ " if filename == current else ""
             content.append(self.row(mark + display,
                                     lambda filename=filename: self.set_input_config(filename)))
+        if current:
+            content.append(label("Bindings", "step"))
+            content.append(self.row("Edit the selected preset", self.begin_control_edit,
+                                    detail=os.path.splitext(current)[0]))
         self.page_with_back("In-game controls", content,
                             back_text="← Back to game settings", back=self.show_game_settings)
         self.on_cancel = self.show_game_settings
@@ -387,7 +394,167 @@ class App(ui_gtk.Window):
         except (KeyError, workshop.WorkshopError) as e:
             self.game_settings_error("Could not change the controls preset", str(e))
             return
+        self.control_edit = None
         self.show_game_settings("Controls set to %s." % os.path.splitext(filename)[0])
+
+    def begin_control_edit(self):
+        try:
+            w = self.shop()
+            name = w.settings.game_launch_settings.get("InGameConfigOption", "").strip()
+            if not name:
+                raise workshop.WorkshopError("Choose a controls preset first.")
+            bindings = w.read_control_config(name)
+        except (KeyError, workshop.WorkshopError) as e:
+            self.game_settings_error("Could not read the controls preset", str(e))
+            return
+        self.control_edit = {"name": name, "bindings": bindings}
+        self.show_control_editor()
+
+    def show_control_editor(self, note=None):
+        state = self.control_edit
+        if state is None:
+            self.show_control_presets()
+            return
+        content = [label("Edit controls", "page-title"),
+                   label("Changes are kept here until you save them to %s." % state["name"],
+                         "muted")]
+        if note:
+            content.append(self.text_card(note))
+        for action in controls.ACTIONS:
+            entry = state["bindings"][action]
+            detail = "%s · %s" % (
+                controls.label(entry["keyboard"], "keyboard"),
+                controls.label(entry["gamepad"], "gamepad"))
+            content.append(self.row(controls.ACTION_LABELS[action],
+                                    lambda action=action: self.show_control_binding(action),
+                                    detail=detail))
+        content.append(self.button("Save changes", self.save_control_edits, primary=True))
+        self.page_with_back("Edit controls", content, back_text="← Back without saving",
+                            back=self.cancel_control_edits)
+        self.on_cancel = self.cancel_control_edits
+
+    def cancel_control_edits(self):
+        self.control_edit = None
+        self.show_control_presets()
+
+    def show_control_binding(self, action, note=None):
+        state = self.control_edit
+        if state is None:
+            self.show_control_presets()
+            return
+        entry = state["bindings"][action]
+        content = [label("Bind %s" % controls.ACTION_LABELS[action], "page-title"),
+                   self.text_card("Keyboard: %s\nGamepad: %s" % (
+                       controls.label(entry["keyboard"], "keyboard"),
+                       controls.label(entry["gamepad"], "gamepad")))]
+        if note:
+            content.append(self.text_card(note))
+        content.append(self.row("Keyboard", lambda: self.show_keyboard_groups(action),
+                                detail=controls.label(entry["keyboard"], "keyboard")))
+        content.append(self.row("Gamepad", lambda: self.show_gamepad_inputs(action),
+                                detail=controls.label(entry["gamepad"], "gamepad")))
+        if entry["keyboard"]:
+            content.append(self.button("Clear keyboard",
+                                       lambda: self.set_control_binding(action, "keyboard", 0)))
+        if entry["gamepad"]:
+            content.append(self.button("Clear gamepad",
+                                       lambda: self.set_control_binding(action, "gamepad", 0)))
+        self.page_with_back("Bind %s" % controls.ACTION_LABELS[action], content,
+                            back_text="← Back to controls", back=self.show_control_editor)
+        self.on_cancel = self.show_control_editor
+
+    def set_control_binding(self, action, kind, value):
+        state = self.control_edit
+        if state is None:
+            self.show_control_presets()
+            return
+        try:
+            cleared = controls.assign(state["bindings"], action, kind, value)
+        except controls.ControlError as e:
+            self.game_settings_error("Could not change the binding", str(e))
+            return
+        if value:
+            note = "%s %s set to %s." % (
+                controls.ACTION_LABELS[action], kind,
+                controls.label(value, kind))
+        else:
+            note = "%s %s cleared." % (controls.ACTION_LABELS[action], kind)
+        if cleared:
+            note += "\nRemoved the same input from: %s." % ", ".join(
+                controls.ACTION_LABELS[item] for item in cleared)
+        self.show_control_binding(action, note)
+
+    def show_keyboard_groups(self, action):
+        state = self.control_edit
+        if state is None:
+            self.show_control_presets()
+            return
+        content = [label("Keyboard: %s" % controls.ACTION_LABELS[action], "page-title"),
+                   label("Pick a group, then the key. The same key can only be bound once.",
+                         "muted")]
+        for group in controls.KEYBOARD_GROUPS:
+            count = len(controls.keyboard_inputs(group))
+            content.append(self.row(group, lambda group=group: self.show_keyboard_inputs(
+                action, group), detail="%d key%s" % (count, "" if count == 1 else "s")))
+        self.page_with_back("Keyboard: %s" % controls.ACTION_LABELS[action], content,
+                            back_text="← Back to the binding",
+                            back=lambda: self.show_control_binding(action))
+        self.on_cancel = lambda: self.show_control_binding(action)
+
+    def show_keyboard_inputs(self, action, group):
+        state = self.control_edit
+        if state is None:
+            self.show_control_presets()
+            return
+        current = state["bindings"][action]["keyboard"]
+        content = [label(group, "page-title"),
+                   label("Keyboard binding for %s." % controls.ACTION_LABELS[action], "muted")]
+        if current:
+            content.append(self.row("Clear keyboard",
+                                    lambda: self.set_control_binding(action, "keyboard", 0)))
+        for value, name in controls.keyboard_inputs(group):
+            mark = "✓ " if value == current else ""
+            content.append(self.row(mark + name,
+                                    lambda value=value: self.set_control_binding(
+                                        action, "keyboard", value)))
+        self.page_with_back(group, content, back_text="← Back to the groups",
+                            back=lambda: self.show_keyboard_groups(action))
+        self.on_cancel = lambda: self.show_keyboard_groups(action)
+
+    def show_gamepad_inputs(self, action):
+        state = self.control_edit
+        if state is None:
+            self.show_control_presets()
+            return
+        current = state["bindings"][action]["gamepad"]
+        content = [label("Gamepad: %s" % controls.ACTION_LABELS[action], "page-title"),
+                   label("Pick a button. The same button can only be bound once.", "muted")]
+        if current:
+            content.append(self.row("Clear gamepad",
+                                    lambda: self.set_control_binding(action, "gamepad", 0)))
+        for value, name in controls.inputs("gamepad"):
+            mark = "✓ " if value == current else ""
+            content.append(self.row(mark + name,
+                                    lambda value=value: self.set_control_binding(
+                                        action, "gamepad", value)))
+        self.page_with_back("Gamepad: %s" % controls.ACTION_LABELS[action], content,
+                            back_text="← Back to the binding",
+                            back=lambda: self.show_control_binding(action))
+        self.on_cancel = lambda: self.show_control_binding(action)
+
+    def save_control_edits(self):
+        state = self.control_edit
+        if state is None:
+            self.show_control_presets()
+            return
+        try:
+            name = self.shop().save_control_config(state["bindings"], state["name"])
+        except (KeyError, workshop.WorkshopError) as e:
+            self.game_settings_error("Could not save the controls preset", str(e))
+            return
+        self.control_edit = None
+        self.show_control_presets("Saved %s. Play copies it when ff7input.cfg doesn't exist yet."
+                                  % name)
 
     # ---- installed mods ---------------------------------------------------------------------
 

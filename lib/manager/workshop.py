@@ -11,7 +11,7 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
-from . import catalog, library, paths, xmlutil
+from . import catalog, controls, library, paths, xmlutil
 from .iro import IroArchive, IroError
 from .model import (ConfigOption, Library, Profile, ProfileItem, ProfileSetting, Subscription,
                     number)
@@ -779,6 +779,37 @@ class Workshop:
         self.settings.set_game_launch_value("InGameConfigOption", name)
         self.settings.save()
         return name
+
+    def control_preset_path(self, name=None):
+        """The file of the selected preset, or of NAME when given."""
+        if self.settings is None:
+            self.load()
+        name = str(name if name is not None
+                   else self.settings.game_launch_settings.get("InGameConfigOption", "")).strip()
+        if not name:
+            raise WorkshopError("Choose a controls preset first.")
+        if os.path.basename(name) != name:
+            raise WorkshopError("The controls preset name is not a plain file name.")
+        path = os.path.join(self.drive_c, "7th Heaven", "Resources", "Controls", name)
+        if not os.path.isfile(path):
+            raise WorkshopError("The controls preset is missing: %s" % name)
+        return path
+
+    def read_control_config(self, name=None):
+        """Every action's keyboard and gamepad binding in the selected preset."""
+        try:
+            return controls.read(self.control_preset_path(name))
+        except controls.ControlError as e:
+            raise WorkshopError(str(e)) from e
+
+    def save_control_config(self, bindings, name=None):
+        """Write bindings back to the selected preset, keeping the file's other bytes."""
+        path = self.control_preset_path(name)
+        try:
+            controls.write(path, bindings)
+        except controls.ControlError as e:
+            raise WorkshopError(str(e)) from e
+        return os.path.basename(path)
 
     def deactivate_unsupported_language_mods(self):
         """Turn off active mods that don't run in the selected game language."""
