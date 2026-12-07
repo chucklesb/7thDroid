@@ -598,6 +598,14 @@ def _version_allowed(installed_version, require):
     return False
 
 
+def _dedupe_messages(messages):
+    found = []
+    for message in messages:
+        if message not in found:
+            found.append(message)
+    return found
+
+
 def _version_range(require):
     parts = []
     if (require.get("Versions") or "").strip():
@@ -848,28 +856,144 @@ class Workshop:
 
     # -- profile edits ------------------------------------------------------------------------
 
+    def _language_supported(self, info):
+        """Whether the mod runs in the selected game language, as 7th Heaven decides it."""
+        languages = list(getattr(info.mod, "game_languages", []) or []) if info is not None else []
+        selected = self.settings.game_launch_settings.get("SelectedGameLanguage", "en") or "en"
+        wanted = selected.strip().casefold()
+        if wanted.startswith("ff7_"):
+            wanted = wanted[4:]
+        if not languages:
+            return wanted == "en"
+        for entry in languages:
+            for token in str(entry).replace(",", " ").replace(";", " ").split():
+                token = token.strip().casefold()
+                if token in ("any", "*", "all") or token[:2] == wanted[:2]:
+                    return True
+        return False
+
+    def _compat_entries(self, info, tag):
+        compatibility = getattr(info, "compatibility", None) if info is not None else None
+        return compatibility.findall(tag) if compatibility is not None else []
+
+    def _ensure_active(self, profile_file, record):
+        if not profile_file.has(record.mod_id):
+            details = self._details(record)
+            profile_file.add(ProfileItem(mod_id=record.mod_id, name=details.name or record.mod_id,
+                                         category=details.category or "", active=False))
+        profile_file.set_active(record.mod_id, True)
+
     def set_mod_active(self, ref, active):
-        """Enable or disable a mod in the current profile. Returns requirement warnings."""
+        """Enable or disable a mod in the current profile.
+
+        Enabling follows 7th Heaven's activation checks: installed requirements are pulled in,
+        version rules are reported, active mods forbidden by this mod are disabled, and activation
+        is refused when an active mod forbids this mod or one of its requirements.
+        """
         mod_id, record = self.resolve_mod(ref)
         profile_file = self.profile_file()
         item = profile_file.get(mod_id)
-        if active:
-            if record is None:
-                raise WorkshopError("The mod %s is not installed." % self._name_of(profile_file.profile, mod_id))
-            if item is None:
-                details = self._details(record)
-                profile_file.add(ProfileItem(mod_id=mod_id, name=details.name or mod_id,
-                                             category=details.category or "",
-                                             active=False))
-            profile_file.set_active(mod_id, True)
+        if not active:
+            if item is None or not item.active:
+                return []
+            profile_file.set_active(mod_id, False)
             profile_file.save()
-            warnings = self.requirement_warnings(mod_id)
-            return warnings
-        if item is None or not item.active:
             return []
-        profile_file.set_active(mod_id, False)
+        if record is None:
+            raise WorkshopError("The mod %s is not installed." % self._name_of(
+                profile_file.profile, mod_id))
+        if item is not None and item.active:
+            return []
+
+        examined = set()
+        pulled = []
+        removed = set()
+        missing = []
+        bad_version = []
+        to_examine = [record]
+        while to_examine:
+            installed = to_examine.pop()
+            key = installed.mod_id.strip().casefold()
+            if key in examined:
+                continue
+            examined.add(key)
+            info = self.mod_info(installed.mod_id)
+            if info is None:
+                continue
+            if not self._language_supported(info):
+                raise WorkshopError("%s does not support the selected game language." % (
+                    self._name_of(profile_file.profile, installed.mod_id)))
+            for required in self._compat_entries(info, "Require"):
+                required_id = (required.get("ModID") or "").strip()
+                if not required_id:
+                    continue
+                description = (required.text or "").strip() or self._name_of(
+                    profile_file.profile, required_id)
+                found = self.load_library().get(required_id)
+                if found is None:
+                    missing.append("Needs %s, which is not installed." % description)
+                elif not _version_allowed(found.version, required):
+                    bad_version.append("Needs %s version %s; %s is installed." % (
+                        description, _version_range(required), found.version))
+                else:
+                    current = profile_file.get(required_id)
+                    if current is None or not current.active:
+                        if all(entry.mod_id != required_id for entry in pulled):
+                            pulled.append(found)
+                    to_examine.append(found)
+            for forbidden in self._compat_entries(info, "Forbid"):
+                forbidden_id = (forbidden.get("ModID") or "").strip()
+                if not forbidden_id:
+                    continue
+                current = profile_file.get(forbidden_id)
+                if current is None or not current.active:
+                    continue
+                target = self.load_library().get(forbidden_id)
+                if target is not None and _version_allowed(target.version, forbidden):
+                    removed.add(forbidden_id)
+
+        candidates = [(record.mod_id, record)] + [(entry.mod_id, entry) for entry in pulled]
+        for active_item in profile_file.profile.active_items:
+            if active_item.mod_id in removed:
+                continue
+            info = self.mod_info(active_item.mod_id)
+            if info is None:
+                continue
+            for forbidden in self._compat_entries(info, "Forbid"):
+                forbidden_id = (forbidden.get("ModID") or "").strip()
+                if not forbidden_id:
+                    continue
+                for candidate_id, candidate in candidates:
+                    if candidate_id.casefold() != forbidden_id.casefold():
+                        continue
+                    if _version_allowed(candidate.version, forbidden):
+                        raise WorkshopError(
+                            "Cannot enable %s: %s conflicts with it." % (
+                                self._name_of(profile_file.profile, candidate_id),
+                                self._name_of(profile_file.profile, active_item.mod_id)))
+
+        self._ensure_active(profile_file, record)
+        for required in pulled:
+            self._ensure_active(profile_file, required)
+        for forbidden_id in removed:
+            if profile_file.has(forbidden_id):
+                profile_file.set_active(forbidden_id, False)
         profile_file.save()
-        return []
+
+        warnings = list(missing) + list(bad_version)
+        warnings += ["Enabled required mod %s." % self._name_of(profile_file.profile, entry.mod_id)
+                     for entry in pulled]
+        warnings += ["Disabled %s because it conflicts." % self._name_of(
+            profile_file.profile, mod_id_) for mod_id_ in removed]
+        warnings += self.requirement_warnings(mod_id)
+        warnings = _dedupe_messages(warnings)
+        if "AutoSortMods" in self.settings.options:
+            try:
+                self.auto_sort()
+            except WorkshopError as e:
+                warnings.append("Could not sort the profile: %s" % e)
+        warnings.extend(self.order_violations())
+        return _dedupe_messages(warnings)
 
     def move_mod(self, ref, offset):
         """Move a profile item OFFSET places; returns its new 1-based position."""

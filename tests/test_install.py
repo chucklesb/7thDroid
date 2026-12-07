@@ -263,7 +263,10 @@ class CatalogStoreTest(unittest.TestCase):
         self.assertEqual([m.name for m in catalog_store.filter_mods(
             mods, installed=installed, update_filter="available")], ["Alpha"])
         installed["id-one"].update_type = "Install"
+        installed["id-three"] = InstalledItem(mod_id="id-three", update_type="Install")
         self.assertEqual(catalog_store.auto_update_candidate(mods, installed).name, "Alpha")
+        self.assertEqual([m.name for m in catalog_store.auto_update_candidates(mods, installed)],
+                         ["Alpha", "Gamma"])
 
     def test_unsupported_link_is_a_failure(self):
         result = self.store.refresh(

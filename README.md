@@ -130,11 +130,13 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
    **Installed mods** shows 7th Heaven's current profile and everything in it: each mod's version,
    load order, category, whether it is active, and mods whose files are missing. Open a mod to
    **Enable** or **Disable** it, **Move up/Move down** (load order), **Configure** its options, or
-   **Remove** it (from the profile and the library, with the files). A mod with a readme gets a
-   **Readme** viewer. Code mods list the DLLs, assemblies, plugins or programs they can run and ask
-   before being enabled. **Sort by category** reorders the profile the way 7th Heaven does, and a
-   move that would break a mod's `OrderConstraints` is refused with the reason. Removing a mod whose
-   files are locked queues the files and retries later.
+   **Remove** it (from the profile and the library, with the files). Enabling a mod activates its
+   required mods, disables mods it forbids, refuses when an active mod forbids it, and checks
+   version ranges and the selected game language. A mod with a readme gets a **Readme** viewer.
+   Code mods list the DLLs, assemblies, plugins or programs they can run and ask before being
+   enabled. **Sort by category** reorders the profile the way 7th Heaven does, and a move that
+   would break a mod's `OrderConstraints` is refused with the reason. Removing a mod whose files
+   are locked queues the files and retries later.
 
    **Catalogs** browses the subscribed catalogs. **Subscriptions** adds, removes and refreshes
    them; a refresh fetches each catalog once and keeps the last good copy when one fails. Search
@@ -150,7 +152,8 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
    `<ModID>_<Name>_<Version>.iro` or a folder, get a profile entry, and **Play** uses them
    immediately. Local `.iro`, `.zip`, `.7z` and folder mods can be installed too. Updates use a
    catalog `.irop` patch when one is available and fall back to the full version; the update policy
-   can be Notify, Install automatically, or Ignore. An interrupted or unreadable download leaves the
+   can be Notify, Install automatically, or Ignore. Automatic updates are queued, so every mod with
+   a new version is installed one after another. An interrupted or unreadable download leaves the
    library unchanged. A catalog's `DownloadSize` is only a hint (7th Heaven catalogs often leave it
    stale), so the downloaded archive is what gets verified.
 

@@ -62,6 +62,8 @@ class App(ui_gtk.Window):
         self.catalog_sort = "name"
         self.catalog_sort_desc = False
         self.catalog_refreshing = False
+        self.auto_update_queue = []
+        self.auto_update_failed = set()
         self.download = None
         self.download_widgets = None
         self.fifo_dir = tempfile.mkdtemp(prefix="7thdroid-app-")
@@ -908,9 +910,13 @@ class App(ui_gtk.Window):
         installed = {record.mod_id.strip().casefold(): record
                      for record in library.items}
         if self.download is None and not self.catalog_refreshing:
-            automatic = catalog_store.auto_update_candidate(merged.mods, installed)
-            if automatic is not None:
-                self.start_install(automatic.id)
+            pending = [mod.id for mod in catalog_store.auto_update_candidates(merged.mods, installed)
+                       if mod.id.casefold() not in {entry.casefold()
+                                                    for entry in self.auto_update_queue}
+                       and mod.id.casefold() not in self.auto_update_failed]
+            if pending:
+                self.auto_update_queue.extend(pending)
+                self.start_install(self.auto_update_queue.pop(0), automatic=True)
                 return
         entry = Gtk.Entry()
         entry.set_text(self.catalog_search)
@@ -1265,7 +1271,7 @@ class App(ui_gtk.Window):
 
     # ---- downloads --------------------------------------------------------------------------
 
-    def start_install(self, mod_id):
+    def start_install(self, mod_id, automatic=False):
         if self.catalog_refreshing:
             self.show_message("Catalogs are refreshing",
                               "Wait for the catalog refresh to finish first.")
@@ -1299,7 +1305,7 @@ class App(ui_gtk.Window):
             return
         state = {"mod": mod, "cancel": threading.Event(), "done": 0,
                  "total": expected or 0, "phase": phase, "patch": patch,
-                 "expected": expected or 0}
+                 "expected": expected or 0, "auto": automatic}
         self.download = state
         self.show_download_page()
         threading.Thread(target=self._download_worker, args=(mod, links, state),
@@ -1413,6 +1419,13 @@ class App(ui_gtk.Window):
         self.download_widgets = None
         if state is None:
             return False
+        if state.get("auto") and self.auto_update_queue and error is None:
+            next_id = self.auto_update_queue.pop(0)
+            self.start_install(next_id, automatic=True)
+            return False
+        if error:
+            self.auto_update_queue = []
+        self.auto_update_failed = set()
         mod = state["mod"]
         name = mod.name or mod.id
         content = [label(name, "page-title")]

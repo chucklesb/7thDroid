@@ -64,15 +64,21 @@ def has_update(mod, installed):
     return installed is not None and installed.version < mod.latest.version
 
 
-def auto_update_candidate(mods, installed):
-    """The first installed mod whose update policy is Install and whose catalog is newer."""
+def auto_update_candidates(mods, installed):
+    """Installed mods whose update policy is Install and whose catalog is newer."""
     installed = installed or {}
+    found = []
     for mod in mods:
         record = installed.get(mod.id.strip().casefold())
         if (record is not None and (record.update_type or "").casefold() == "install"
                 and has_update(mod, record)):
-            return mod
-    return None
+            found.append(mod)
+    return found
+
+
+def auto_update_candidate(mods, installed):
+    found = auto_update_candidates(mods, installed)
+    return found[0] if found else None
 
 
 def filter_mods(mods, category="", language="", installed=None, install_filter="all",

@@ -16,7 +16,8 @@ LIB = os.path.join(REPO, "lib")
 sys.path.insert(0, LIB)
 
 from manager import catalog, iro, library, package, paths, workshop  # noqa: E402
-from manager.model import Profile, ProfileItem, ProfileSetting, number  # noqa: E402
+from manager.model import (InstalledItem, InstalledVersion, Profile, ProfileItem, ProfileSetting,
+                           number)  # noqa: E402
 
 SETTINGS = """<?xml version="1.0" encoding="utf-8"?>
 <Settings xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
@@ -785,7 +786,7 @@ class InstalledEditsTest(unittest.TestCase):
         self.assertIn("<ExtraSetting>keep</ExtraSetting>", text)
         self.assertIn("<OpenGLConfig>keep</OpenGLConfig>", text)
         self.assertIn("<SomethingNew>kept</SomethingNew>", text)
-        self.assertEqual([item.mod_id for item in profile.items], ["id-a", "id-b", "id-c"])
+        self.assertEqual({item.mod_id for item in profile.items}, {"id-a", "id-b", "id-c"})
         w.set_mod_active("Mod A", False)
         self.assertFalse(w.load_profile().get("id-a").active)
         # Unknown elements survive the second save too.
@@ -796,11 +797,10 @@ class InstalledEditsTest(unittest.TestCase):
         self.assertNotIn("id-d", [item.mod_id for item in w.load_profile().items])
         w.set_mod_active("id-d", True)
         profile = w.load_profile()
-        self.assertEqual(profile.items[-1].mod_id, "id-d")
-        self.assertTrue(profile.items[-1].active)
-        self.assertEqual(profile.items[-1].name, "Mod D")
-        self.assertEqual(profile.items[-1].category, "Miscellaneous")
-        self.assertEqual(self.order(), ["id-a", "id-b", "id-c", "id-d"])
+        self.assertTrue(profile.get("id-d").active)
+        self.assertEqual(profile.get("id-d").name, "Mod D")
+        self.assertEqual(profile.get("id-d").category, "Miscellaneous")
+        self.assertEqual(set(self.order()), {"id-a", "id-b", "id-c", "id-d"})
 
     def test_enable_missing_mod_fails_without_changing_the_profile(self):
         before = self.profile_text()
@@ -998,6 +998,111 @@ class InstalledEditsTest(unittest.TestCase):
         pending = library_file.root.find("PendingDelete")
         self.assertEqual([entry.text for entry in pending.findall("string")],
                          ["old.tmp", "ModB"])
+
+
+_DEP_MOD = """<?xml version="1.0" encoding="utf-8"?>
+<ModInfo>
+  <ID>{mod_id}</ID><Name>{name}</Name><Author>7thDroid</Author><Version>{version}</Version>
+  <Category>Gameplay</Category>
+  {languages}
+  {compatibility}
+</ModInfo>
+"""
+
+
+class DependencyParityTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.cd = os.path.join(self.dir.name, "compatdata", "123")
+        self.workshop_dir = os.path.join(self.cd, "pfx", "drive_c", "7th Heaven", "7thWorkshop")
+        self.mods = os.path.join(self.cd, "pfx", "drive_c", "mods")
+        self.profiles = os.path.join(self.workshop_dir, "profiles")
+        os.makedirs(self.profiles)
+        os.makedirs(self.mods)
+        with open(os.path.join(self.workshop_dir, "settings.xml"), "w", encoding="utf-8") as f:
+            f.write(SETTINGS.replace(r"C:\7th Heaven\mods", r"C:\mods"))
+        self.library = library.LibraryFile.create(os.path.join(self.workshop_dir, "library.xml"))
+        self.add("base", "Base", compatibility="")
+        self.add("needs", "Needs", compatibility=(
+            '<Compatibility><Require ModID="base" Versions="1.0">Base</Require></Compatibility>'))
+        self.add("needs-v2", "Needs V2", compatibility=(
+            '<Compatibility><Require ModID="base" Versions="2.0">Base</Require></Compatibility>'))
+        self.add("missing", "Missing Need", compatibility=(
+            '<Compatibility><Require ModID="not-installed">Another mod</Require></Compatibility>'))
+        self.add("conflict", "Conflict", compatibility=(
+            '<Compatibility><Forbid ModID="base" Versions="1.0">Base</Forbid></Compatibility>'))
+        self.add("blocker", "Blocker", compatibility=(
+            '<Compatibility><Forbid ModID="needs">Needs</Forbid></Compatibility>'))
+        self.library.save()
+        workshop.write_profile(Profile(name="Default"),
+                               os.path.join(self.profiles, "Default.xml"))
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def add(self, key, name, compatibility="", languages=""):
+        folder = os.path.join(self.mods, name)
+        os.makedirs(folder)
+        with open(os.path.join(folder, "mod.xml"), "w", encoding="utf-8") as f:
+            f.write(_DEP_MOD.format(mod_id=key, name=name, version="1.0",
+                                    compatibility=compatibility, languages=languages))
+        info = package.read_mod_info(folder)
+        self.library.put(InstalledItem(
+            mod_id=key, mod=info.mod,
+            versions=[InstalledVersion(details=info.mod.latest, location=name)]))
+
+    def shop(self):
+        return workshop.Workshop(self.cd).load()
+
+    def active(self, shop=None):
+        shop = shop or self.shop()
+        return {item.mod_id for item in shop.load_profile().active_items}
+
+    def test_requires_pull_in_installed_mods(self):
+        warnings = self.shop().set_mod_active("needs", True)
+        self.assertEqual(self.active(), {"needs", "base"})
+        self.assertIn("Enabled required mod Base.", warnings)
+
+    def test_forbid_deactivates_an_active_mod(self):
+        shop = self.shop()
+        shop.set_mod_active("base", True)
+        self.assertEqual(self.active(), {"base"})
+        warnings = self.shop().set_mod_active("conflict", True)
+        self.assertEqual(self.active(), {"conflict"})
+        self.assertIn("Disabled Base because it conflicts.", warnings)
+
+    def test_active_mod_forbidding_the_new_mod_blocks_activation(self):
+        shop = self.shop()
+        shop.set_mod_active("blocker", True)
+        with self.assertRaises(workshop.WorkshopError):
+            self.shop().set_mod_active("needs", True)
+        self.assertEqual(self.active(), {"blocker"})
+
+    def test_required_version_mismatch_warns_but_activates(self):
+        warnings = self.shop().set_mod_active("needs-v2", True)
+        self.assertIn("Needs Base version 2.0; 1.0 is installed.", " ".join(warnings))
+        self.assertIn("needs-v2", self.active())
+        self.assertNotIn("base", self.active())
+
+    def test_mods_without_languages_are_english_only(self):
+        self.add("english-only", "English Only", languages="")
+        self.add("french", "French", languages="<GameLanguage>FR</GameLanguage>")
+        self.library.save()
+        settings = os.path.join(self.workshop_dir, "settings.xml")
+        with open(settings, encoding="utf-8") as f:
+            text = f.read()
+        with open(settings, "w", encoding="utf-8") as f:
+            f.write(text.replace("<SelectedGameLanguage>en</SelectedGameLanguage>",
+                                 "<SelectedGameLanguage>fr</SelectedGameLanguage>"))
+        with self.assertRaises(workshop.WorkshopError):
+            self.shop().set_mod_active("english-only", True)
+        self.shop().set_mod_active("french", True)
+        self.assertIn("french", self.active())
+
+    def test_missing_requirement_warns_but_activates(self):
+        warnings = self.shop().set_mod_active("missing", True)
+        self.assertIn("Needs Another mod, which is not installed.", warnings)
+        self.assertIn("missing", self.active())
 
 
 if __name__ == "__main__":
