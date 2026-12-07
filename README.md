@@ -139,7 +139,8 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
    them; a refresh fetches each catalog once and keeps the last good copy when one fails. Search
    matches names, authors, tags, categories and languages. A mod's page shows its version, release
    notes, requirements and preview, and **Install**/**Update** downloads it with a progress bar and
-   a cancel button while the rest of the app stays usable. Installed mods land in 7th Heaven's
+   a cancel button while the rest of the app stays usable. HTTP mirrors and Google Drive links are
+   downloaded; Mega links are not supported yet. Installed mods land in 7th Heaven's
    library as `<ModID>_<Name>_<Version>.iro` or a folder, get a profile entry, and **Play** uses
    them immediately. Local `.iro`, `.zip`, `.7z` and folder mods can be installed too; updates
    replace the old version, and an interrupted or unreadable download leaves the library unchanged.
