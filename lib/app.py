@@ -27,8 +27,10 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
 
+import launch  # noqa: E402
 import ui_gtk  # noqa: E402
-from manager import catalog, catalog_store, controls, download, install, paths, workshop  # noqa: E402
+from manager import (catalog, catalog_store, controls, download, install, movies, paths,
+                     workshop)  # noqa: E402
 from manager.model import OptionValue  # noqa: E402
 from ui_gtk import label, styled  # noqa: E402
 
@@ -65,6 +67,7 @@ class App(ui_gtk.Window):
         self.auto_update_queue = []
         self.auto_update_failed = set()
         self.control_edit = None
+        self.movie_folder = ""
         self.download = None
         self.download_widgets = None
         self.fifo_dir = tempfile.mkdtemp(prefix="7thdroid-app-")
@@ -299,7 +302,11 @@ class App(ui_gtk.Window):
             language = w.game_language()
             current = w.settings.game_launch_settings.get("InGameConfigOption", "").strip()
             presets = dict((file, display) for display, file in w.control_presets())
-        except (KeyError, workshop.WorkshopError) as e:
+            folder = launch.game_folder_for(w)
+            movie_state = movies.status(folder)
+            movie_detail = "%d of %d present" % (movie_state["present"],
+                                                  movie_state["required"])
+        except (KeyError, workshop.WorkshopError, launch.LaunchError) as e:
             self.show_message("Could not read the game settings", str(e))
             return
         content = [label("Game settings", "page-title"),
@@ -317,6 +324,10 @@ class App(ui_gtk.Window):
         content.append(label("Controls", "step"))
         content.append(self.row("In-game controls", self.show_control_presets,
                                 detail=presets.get(current) or current or "No preset selected"))
+        content.append(label("Game files", "step"))
+        content.append(self.row("Prepare game files", self.show_game_files,
+                                detail="Executables, patch, folders, controls"))
+        content.append(self.row("Movies", self.show_movies, detail=movie_detail))
         self.page_with_back("Game settings", content)
 
     def game_settings_error(self, title, message):
@@ -359,6 +370,218 @@ class App(ui_gtk.Window):
         if removed:
             note += "\nDeactivated mods that don't support this language: %s." % ", ".join(removed)
         self.show_game_settings(note)
+
+    def show_game_files(self, note=None):
+        try:
+            w = self.shop()
+            folder = launch.game_folder_for(w)
+            english = os.path.isfile(os.path.join(folder, "data", "field", "flevel.lgp"))
+            direct = os.path.isdir(os.path.join(folder, "direct"))
+            target = launch.input_config_target(w, folder)
+            controls = os.path.isfile(target)
+            state = movies.status(folder)
+        except (KeyError, workshop.WorkshopError, launch.LaunchError) as e:
+            self.game_files_error("Could not read the game files", str(e))
+            return
+        content = [label("Game files", "page-title"),
+                   label("Play runs this preparation before a launch. You can run it here to see "
+                         "what is missing or to prepare a newly installed game.", "muted")]
+        if note:
+            content.append(self.text_card(note))
+        lines = [
+            "Game folder: %s" % folder,
+            "English game files: %s" % ("present" if english else "missing"),
+            "Direct folders: %s" % ("present" if direct else "missing"),
+            "ff7input.cfg: %s" % ("present" if controls else "not copied yet"),
+            "Movies: %d of %d present" % (state["present"], state["required"]),
+        ]
+        content.append(self.text_card("\n".join(lines)))
+        content.append(self.button("Prepare game files", self.prepare_game_files, primary=True))
+        content.append(self.row("Movies", self.show_movies,
+                                detail="%d of %d present" % (state["present"],
+                                                              state["required"])))
+        self.page_with_back("Game files", content, back_text="← Back to game settings",
+                            back=self.show_game_settings)
+        self.on_cancel = self.show_game_settings
+
+    def game_files_error(self, title, message):
+        self.page_with_back(title, [label(title, "page-title"), self.text_card(message)],
+                            back_text="OK", back=self.show_game_files)
+
+    def prepare_game_files(self):
+        self.show_loading_page("Preparing game files",
+                               "Copying executables, checking the 4 GB patch and folders.")
+        threading.Thread(target=self._prepare_worker, daemon=True).start()
+
+    def _prepare_worker(self):
+        try:
+            report = launch.game_prepare(self.shop())
+        except Exception as e:
+            GLib.idle_add(self._prepare_done, None, str(e))
+        else:
+            GLib.idle_add(self._prepare_done, report, None)
+
+    def _prepare_done(self, report, error):
+        if error:
+            self.game_files_error("Could not prepare the game files", error)
+        else:
+            self.show_game_files(self._prepare_summary(report))
+        return False
+
+    @staticmethod
+    def _prepare_summary(report):
+        lines = []
+        if report.get("rerelease"):
+            lines.append("Copied: %s." % ", ".join(report["rerelease"]))
+        else:
+            lines.append("Game executables were already in place.")
+        if report.get("directories"):
+            lines.append("Created %d direct folders." % len(report["directories"]))
+        else:
+            lines.append("Direct folders were already present.")
+        patch = report.get("4gb")
+        lines.append({
+            "patched": "Applied the 4 GB patch.",
+            "already": "The launch executable already has the 4 GB patch.",
+            "dry-run": "The 4 GB patch would be applied.",
+            "not-pe": "The launch executable is not a Windows PE file.",
+        }.get(patch, "4 GB patch: %s." % patch))
+        if report.get("english") == "ok":
+            lines.append("English game files are present.")
+        else:
+            lines.append("English game files are missing; mods will refuse to launch.")
+        if report.get("steam_appid"):
+            lines.append("steam_appid.txt: %s." % report["steam_appid"])
+        input_state = {
+            "copied": "Copied the selected controls preset.",
+            "kept": "Kept the existing ff7input.cfg.",
+            "none": "No controls preset is selected.",
+            "missing": "The selected controls preset is missing.",
+            "no-user-folder": "The controls destination folder is missing.",
+        }.get(report.get("input"), "Controls: %s." % report.get("input"))
+        lines.append(input_state)
+        return "\n".join(lines)
+
+    def show_movies(self, note=None):
+        try:
+            w = self.shop()
+            folder = launch.game_folder_for(w)
+            state = movies.status(folder)
+            available = movies.language_movies(folder)
+        except (KeyError, workshop.WorkshopError, launch.LaunchError) as e:
+            self.game_files_error("Could not read the movies", str(e))
+            return
+        content = [label("Movies", "page-title"),
+                   label("7th Heaven imports the pre-rendered .avi movies from the 1998 PC "
+                         "discs. The game ships some language movies under data/lang-*/movies; "
+                         "those can be copied here.", "muted")]
+        if note:
+            content.append(self.text_card(note))
+        lines = ["%d of %d movies are present." % (state["present"], state["required"])]
+        if state["missing"]:
+            shown = state["missing"][:12]
+            lines.append("Missing: %s%s" % (
+                ", ".join(shown), " and %d more" % (len(state["missing"]) - len(shown))
+                if len(state["missing"]) > len(shown) else ""))
+        content.append(self.text_card("\n".join(lines)))
+        if available:
+            content.append(self.button(
+                "Copy %d language movie%s" % (len(available),
+                                              "" if len(available) == 1 else "s"),
+                self.copy_language_movies, primary=not state["missing"]))
+        if state["missing"]:
+            content.append(self.button("Import from a folder or image", self.show_movie_source,
+                                       primary=True))
+        self.page_with_back("Movies", content, back_text="← Back to game settings",
+                            back=self.show_game_settings)
+        self.on_cancel = self.show_game_settings
+
+    def copy_language_movies(self):
+        self.show_loading_page("Copying movies",
+                               "Copying the game's language copies into data/movies.")
+        threading.Thread(target=self._copy_language_worker, daemon=True).start()
+
+    def _copy_language_worker(self):
+        try:
+            w = self.shop()
+            folder = launch.game_folder_for(w)
+            copied = movies.copy_language_movies(folder)
+        except Exception as e:
+            GLib.idle_add(self._movies_copied, None, None, str(e))
+        else:
+            GLib.idle_add(self._movies_copied, copied, None, None)
+
+    def _movies_copied(self, copied, missing, error):
+        if error:
+            self.game_files_error("Could not copy the movies", error)
+            return False
+        if copied:
+            note = "Copied %d movie%s: %s." % (
+                len(copied), "" if len(copied) == 1 else "s", ", ".join(copied))
+        else:
+            note = "No language copies were available."
+        self.show_movies(note)
+        return False
+
+    def show_movie_source(self, folder=None, note=None):
+        folder = folder or self.movie_folder or os.path.join(
+            os.path.expanduser("~"), "Storage", "Download")
+        if not os.path.isdir(folder):
+            folder = os.path.expanduser("~")
+        self.movie_folder = folder
+        folders, files = ui_gtk.list_folder(
+            folder, ["*.cue", "*.CUE", "*.bin", "*.BIN", "*.iso", "*.ISO"], True)
+        content = [label("Movie source", "page-title"),
+                   label("Pick a .cue, .bin or .iso image, a folder containing them, or a "
+                         "folder with ff7/movies. The game's data/movies is never overwritten.",
+                         "muted")]
+        if note:
+            content.append(self.text_card(note))
+        content.append(label(ui_gtk.friendly_path(folder), "pathbar"))
+        parent = os.path.dirname(folder.rstrip("/")) or "/"
+        if folder != "/":
+            content.append(self.row("← Up to %s" % (os.path.basename(parent) or "/"),
+                                    lambda: self.show_movie_source(parent), chevron=False))
+        for name in folders:
+            content.append(self.row(name, lambda f=os.path.join(folder, name):
+                                    self.show_movie_source(f), detail="Folder"))
+        for name in files:
+            content.append(self.row(name, lambda f=os.path.join(folder, name):
+                                    self.import_movies(f), detail="Disc image"))
+        content.append(self.button("Use this folder", lambda: self.import_movies(folder),
+                                   primary=True))
+        self.page_with_back("Movie source", content, back_text="← Back to movies",
+                            back=self.show_movies)
+        self.on_cancel = self.show_movies
+
+    def import_movies(self, folder):
+        self.show_loading_page("Importing movies",
+                               "Copying missing movies from %s." %
+                               ui_gtk.friendly_path(folder))
+        threading.Thread(target=self._import_movies_worker, args=(folder,), daemon=True).start()
+
+    def _import_movies_worker(self, folder):
+        try:
+            w = self.shop()
+            game = launch.game_folder_for(w)
+            copied, missing = movies.import_movies(folder, game)
+        except Exception as e:
+            GLib.idle_add(self._movies_imported, None, None, str(e))
+        else:
+            GLib.idle_add(self._movies_imported, copied, missing, None)
+
+    def _movies_imported(self, copied, missing, error):
+        if error:
+            self.game_files_error("Could not import the movies", error)
+            return False
+        if copied:
+            note = "Copied %d movie%s." % (len(copied), "" if len(copied) == 1 else "s")
+        else:
+            note = "No missing movies were found in that folder."
+        if missing:
+            note += " %d still missing." % len(missing)
+        self.show_movies(note)
+        return False
 
     def show_control_presets(self, note=None):
         try:

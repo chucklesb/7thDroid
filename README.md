@@ -170,6 +170,12 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
    choosing an input that another action already uses clears it there. **Save changes** writes the
    preset in place.
 
+   **Game files** runs the same preparation Play does, on demand: it copies the re-release's
+   executables into `ff7/workingdir`, applies the 4 GB patch, creates the `direct/*` folders and
+   copies the selected controls preset. **Movies** lists the pre-rendered `.avi` files the game
+   needs, copies language copies from `data/lang-*/movies`, and imports missing movies from a
+   1998 PC `.cue`/`.bin`/`.iso` disc image or a folder. Existing movies are never overwritten.
+
 Touch works throughout. With a controller, the D-pad or left stick moves between items, **A** selects,
 **LB** and **RB** switch tabs, and the right stick scrolls long text. The window follows the session's
 shape, landscape or portrait, at any resolution.

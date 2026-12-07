@@ -223,6 +223,9 @@ class GamePrepareTest(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
+    def test_game_folder_for_picks_the_workingdir(self):
+        self.assertEqual(launch.game_folder_for(self.prefix.shop), self.prefix.game)
+
     def test_2026_rerelease_workingdir_is_prepared(self):
         report = launch.game_prepare(self.prefix.shop)
         self.assertEqual(report["rerelease"], [

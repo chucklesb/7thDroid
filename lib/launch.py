@@ -227,6 +227,13 @@ def ensure_rerelease_game(folder, version, dry_run=False):
     return report
 
 
+def game_folder_for(shop):
+    """The game folder whose data/ and movies/ Play uses for this release."""
+    if shop.settings.ff7_version in ("SteamReRelease", "WindowsStore", "GOG"):
+        return rerelease_game_folder(shop)
+    return game_folder(shop)
+
+
 def game_prepare(shop, dry_run=False):
     """Make the game folder ready for mods, as 7th Heaven does before its first Play.
 
@@ -236,11 +243,10 @@ def game_prepare(shop, dry_run=False):
     settings = shop.settings
     version = settings.ff7_version
     rerelease = []
+    repo_folder = game_folder_for(shop)
+    folder = repo_folder
     if version in ("SteamReRelease", "WindowsStore", "GOG"):
-        folder = rerelease_game_folder(shop)
         rerelease = ensure_rerelease_game(folder, version, dry_run)
-    else:
-        folder = game_folder(shop)
     mods = [item for item in shop.load_profile().items if item.active]
     try:
         patch = patch_4gb(launch_executable(shop), dry_run)
