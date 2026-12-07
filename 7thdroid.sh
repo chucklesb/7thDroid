@@ -34,6 +34,8 @@ ASSETS_DIR=$ROOT_DIR/assets
 . "$LIB_DIR/installer.sh"
 # shellcheck source=lib/menu.sh
 . "$LIB_DIR/menu.sh"
+# shellcheck source=lib/launch.sh
+. "$LIB_DIR/launch.sh"
 # shellcheck source=lib/status.sh
 . "$LIB_DIR/status.sh"
 
@@ -56,6 +58,8 @@ updating, backing up and restoring, the logs and uninstalling. A task runs on it
   --status                         Print the install state as JSON (the app and scripts use this)
   --launch                         Prepare FFNx and start 7th Heaven's launcher (the app uses this)
   --launch-steam                   The same through Steam, for a Steam copy of FF7
+  --play                           Start FINAL FANTASY VII directly through AppWrapper, without
+                                   opening 7th Heaven (the app's Play uses this)
 
 Options:
   --version stable|canary          7th Heaven build: the newest release, or the newest development build
@@ -72,6 +76,8 @@ Options:
   --update                         With --install over an existing 7th Heaven: run its installer again
                                    (update or repair) without asking
   --reinstall                      Run every step again, even ones that look done
+  --runtime-debug                  Write AppWrapper's detailed startup log to log.txt in the game
+                                   folder during --play (the mods, conditionals and folders it loads)
   --yes                            Accept every default without asking
   --dry-run                        Print what would run without changing anything
   -h, --help                       Show this help
@@ -80,6 +86,7 @@ EOF
 
 TASK='' ARGS=("$@")
 SEVENTH_CHANNEL='' SOURCES=() GAME_DIR='' REINSTALL=0 UPDATE_SEVENTH=0 WINETRICKS_DINPUT=0
+RUNTIME_DEBUG=${SEVENTHDROID_RUNTIME_DEBUG:-0}
 WANT_GAME_COPY='' WANT_MODS='' NO_BACKUP=0 RESTORE_FILE=''
 CD_DISCS=() CD_DRIVES=()
 
@@ -93,6 +100,7 @@ while [ $# -gt 0 ]; do
     --status) TASK=status ;;
     --launch) TASK=launch ;;
     --launch-steam) TASK='launch-steam' ;;
+    --play) TASK=play ;;
     --backup) TASK=backup ;;
     --save-logs) TASK='save-logs' ;;
     --restore)
@@ -112,6 +120,7 @@ while [ $# -gt 0 ]; do
     --no-copy-game) WANT_GAME_COPY=0 ;;
     --winetricks-dinput) WINETRICKS_DINPUT=1 ;;
     --reinstall) REINSTALL=1 ;;
+    --runtime-debug) RUNTIME_DEBUG=1 ;;
     --update) UPDATE_SEVENTH=1 ;;
     --yes|-y) ASSUME_YES=1 ;;
     --dry-run) DRY_RUN=1 ;;
@@ -124,6 +133,7 @@ case $SEVENTH_CHANNEL in
   ''|stable|latest|canary) ;;
   *) die "Unknown 7th Heaven version '$SEVENTH_CHANNEL' (use stable or canary)." ;;
 esac
+export SEVENTHDROID_RUNTIME_DEBUG=$RUNTIME_DEBUG
 # A menu can't take its defaults, so --yes on its own means installing.
 [ -z "$TASK" ] && [ "$ASSUME_YES" = 1 ] && TASK=install
 
@@ -148,7 +158,7 @@ for arg in "${ARGS[@]}"; do
   if [ "$skip_next" = 1 ]; then skip_next=0; continue; fi
   case $arg in
     --restore) skip_next=1 ;;
-    --restore=*|--install|--launch|--launch-steam|--steam-shortcut|--update-ffnx|--backup|--save-logs|--uninstall) ;;
+    --restore=*|--install|--launch|--launch-steam|--play|--steam-shortcut|--update-ffnx|--backup|--save-logs|--uninstall|--runtime-debug) ;;
     *) FILTERED_ARGS+=("$arg") ;;
   esac
 done
@@ -165,6 +175,7 @@ fi
 case $TASK in
   save-logs) LOG_FILE=$STATE_DIR/save-logs.log ;;
   launch|launch-steam) LOG_FILE=$STATE_DIR/launch-prep.log ;;
+  play) LOG_FILE=$STATE_DIR/launch.log ;;
 esac
 start_log
 case $TASK in
@@ -176,6 +187,7 @@ case $TASK in
   steam-shortcut) title="Adding 7th Heaven to Steam" ;;
   launch) title="Starting 7th Heaven" ;;
   launch-steam) title="Starting 7th Heaven with Steam" ;;
+  play) title="Starting FINAL FANTASY VII" ;;
   *) title="Updating FFNx" ;;
 esac
 [ "$DRY_RUN" = 1 ] && title="$title (dry run)"
@@ -247,6 +259,11 @@ Your backup is $BACKUP_FILE. Install 7th Heaven again to restore it.}" ;;
   launch-steam)
     load_state || die "No 7th Heaven install to start ($STATE_FILE)."
     launch_with_steam
+    ;;
+  play)
+    load_state || die "No 7th Heaven install to start ($STATE_FILE)."
+    [ "$COMPATDATA" = "$DEDICATED" ] || die "The last install was made by an older $APP_NAME. Run the full installer once."
+    play_game 0
     ;;
   install)
     run_install ;;

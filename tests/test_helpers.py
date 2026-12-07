@@ -179,11 +179,11 @@ class FfnxTest(unittest.TestCase):
     def test_plain_launch(self):
         self.assertEqual(self.run_tool("0"), 0)
         text = self.read()
-        self.assertIn("renderer_backend = 3\r\n", text)
+        self.assertIn("renderer_backend = 5\r\n", text)
         self.assertIn("enable_steam_achievements = false # Steam Compatibility\n", text)
         self.assertIn("# - 0: Auto\n", text)
         self.assertIn("# enable_steam_achievements = true\n", text)
-        self.assertEqual(text.replace("= 3", "= 0"), FFNX_TOML)
+        self.assertEqual(text.replace("= 5", "= 0"), FFNX_TOML)
 
     def test_steam_launch(self):
         self.assertEqual(self.run_tool("1"), 0)
@@ -234,6 +234,31 @@ class FfnxTest(unittest.TestCase):
         self.assertEqual(self.driver()[1], "old")
         self.touch("FFNx_steam_api.dll")
         self.assertEqual(self.driver()[1], "current")
+
+    def test_set_applies_only_existing_keys(self):
+        import json
+        updates = os.path.join(self.dir.name, "flags.json")
+        with open(updates, "w", encoding="utf-8") as f:
+            json.dump({"renderer_backend": "3", "enable_steam_achievements": "true",
+                       "fullscreen": "true", "missing": "x"}, f)
+        result = self.tool("set", self.toml, updates)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        text = self.read()
+        self.assertIn("renderer_backend = 3\r\n", text)
+        self.assertIn("fullscreen = true\n", text)
+        self.assertIn("enable_steam_achievements = true # Steam Compatibility\n", text)
+        self.assertIn("# - 0: Auto\n", text)
+        self.assertNotIn("missing", text)
+
+    def test_set_writes_lists_and_keeps_quotes(self):
+        import json
+        with open(self.toml, "w") as f:
+            f.write('modes = ["x"]\ntitle = "old"\ncount = 1\n')
+        updates = os.path.join(self.dir.name, "flags.json")
+        with open(updates, "w", encoding="utf-8") as f:
+            json.dump({"modes": ["one", "two"], "title": "new", "count": "2"}, f)
+        self.assertEqual(self.tool("set", self.toml, updates).returncode, 0)
+        self.assertEqual(self.read(), 'modes = ["one", "two"]\ntitle = "new"\ncount = 2\n')
 
     def test_launcher_ff7exe_means_its_workingdir(self):
         # 7thDroid writes FFVII.exe (the 2026 release's launcher); 7th Heaven switches FF7Exe to

@@ -59,10 +59,15 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
 - **Game files:** 7th Heaven itself writes into the game folder on first run (for the 2026 and GOG releases, `ff7/workingdir` and its own patched `ff7_en.exe`), as it does on Windows. With the copy in 7th Heaven's prefix (offered during install), that's the copy, and the original game stays untouched. Without it, Steam's "Verify integrity of game files" restores the originals. The copy is part of the prefix, so uninstalling removes it.
 - **Disc folders you supply are never written to:** 7thDroid maps them as CD drives through small folders of links under `~/.local/share/7thdroid/cd/`.
 - **Launch from 7thDroid's menu.** Just before each launch, the menu sets two of FFNx's options (7th Heaven's Game Driver settings):
-  - **Graphics API:** Direct3D 11 in place of Auto, since it's the most compatible under DroidDeck. A different API you choose in 7th Heaven is kept.
-  - **Steam Compatibility:** on for **Launch 7th Heaven with Steam**, off for **Launch 7th Heaven**.
+  - **Graphics API:** Vulkan in place of Auto, since Auto picks Direct3D 12 and crashes under DroidDeck. A different API you choose in 7th Heaven is kept.
+  - **Steam Compatibility:** on for **Launch 7th Heaven with Steam**, off otherwise.
 
   7th Heaven installs FFNx, with its default settings, the first time you play, so these apply from the second launch on. 7th Heaven also resets them when it updates FFNx, and the menu sets them again on the next launch.
+
+  **Play FINAL FANTASY VII** does the same setup without opening 7th Heaven: it writes AppWrapper's
+  runtime profile, copies AppWrapper's DLLs beside FF7, applies the active mods' FFNx settings, and
+  starts the game directly. It removes those files and restores `FFNx.toml` when the game exits. With
+  no active mods it starts FF7 vanilla, without AppWrapper.
 - **FFNx updates:** 7th Heaven 4.6 and newer need FFNx 1.25 or newer, but updating 7th Heaven doesn't update the FFNx already in the game folder. When that FFNx is too old, 7thDroid installs the newest one from 7th Heaven's FFNx update channel, during **Update or repair 7th Heaven** or just before a launch. Your FFNx settings are kept, and the old `FFNx.toml` is saved beside the new one as `FFNx.toml.7thdroid-bak`.
 - **Backups:** **Back up 7th Heaven** saves your FF7 saves, 7th Heaven's settings and profiles, your FFNx settings and controls, and, if you want, your mods, as one `.tar` file in Android's Documents folder (`Documents/7thDroid Backups`). That folder outlives uninstalling 7th Heaven and reinstalling DroidDeck, and you can copy it to a PC.
   - 7thDroid also offers a backup before **Update or repair** and before uninstalling, and offers to restore one after a fresh install.
@@ -93,13 +98,18 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
    Android's Downloads folder when you need to point it at an installer or disc images. While it works,
    the **Log** tab shows the install log as it is written.
 4. When it's done, the menu comes back with everything else, in tabs:
-   - **Play:** **Launch 7th Heaven**, **Launch 7th Heaven with Steam** (Steam copies of FF7 only), **Installed mods** and **Quit**;
+   - **Play:** **Play FINAL FANTASY VII**, **Installed mods**, **Open 7th Heaven** (and **Open 7th
+     Heaven with Steam** for Steam copies), and **Quit**;
    - **Manage:** **Update or repair 7th Heaven**, **Back up 7th Heaven**, **Restore a backup** and
      **Uninstall 7th Heaven**;
    - **Logs:** **Show the last log** and **Save logs**.
 
    Each task returns to the menu when it finishes.
    The 7thDroid tile is how you start 7th Heaven: 7thDroid adds no tile or menu entry of its own.
+
+   **Play FINAL FANTASY VII** starts the game through AppWrapper, using the selected profile, without
+   opening 7th Heaven's window. The app hides while the game runs and comes back when it exits.
+   **Open 7th Heaven** is still there for managing mods.
 
    **Installed mods** shows 7th Heaven's current profile and everything in it: each mod's version,
    load order, whether it is active, and mods whose files are missing. This is the first part of
@@ -148,6 +158,7 @@ Without a task option the script shows its menu. A task option runs that task on
 | `--status` | Print the install state as JSON (the app uses this). |
 | `--launch` | Prepare FFNx and start 7th Heaven's launcher (the app uses this). |
 | `--launch-steam` | The same through Steam, for a Steam copy of FF7. |
+| `--play` | Start FINAL FANTASY VII directly through AppWrapper, using the current profile, without opening 7th Heaven (the app's Play uses this). |
 | `--version stable\|canary` | The 7th Heaven build. If you leave it out, the script asks. |
 | `--source PATH` | Use this game instead of searching. Repeat it once per disc. |
 | `--game-dir DIR` | Where a GOG installer puts the game (default `~/Games/FINAL FANTASY VII`). |

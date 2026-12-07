@@ -37,9 +37,12 @@ CTL="python $DD/tools/droiddeckctl"
    Setup > Developer > Debugging tools (never toggle it yourself).
 3. `$CTL state`: `appVersion` must be **0.7.1** or older (0.6.9 minimum; 0.7.11 and current
    development builds are unsupported while "Run without proot" / "Zero copy presentation" are on),
-   `session.phase`, `session.mode`. The stable 0.7.1 has debugging tools off, so `guest`/`run`/`prefs`
-   need the debuggable `.dev` package: `export DROIDDECK_PACKAGE=com.droiddeck.launcher.dev`. Its
-   session prefs must keep `nativeUserland=false`, `zeroCopy.lxqt=false`, `zeroCopy.steam=false`.
+   `session.phase`, `session.mode`. The stable 0.7.1 normally has debugging tools off, so
+   `guest`/`run`/`prefs` need a build with `agent.commands` on: either enable Setup > Developer >
+   Debugging tools on 0.7.1 itself, or use the debuggable `.dev` package
+   (`export DROIDDECK_PACKAGE=com.droiddeck.launcher.dev`). A `.dev` session's prefs must keep
+   `nativeUserland=false`, `zeroCopy.lxqt=false`, `zeroCopy.steam=false`. `$CTL access` reports
+   `commands: true` when the current package can be driven.
 4. What's deployed: `adb shell cat /sdcard/Download/7thDroid-dev/.deployed` (version, branch, commit,
    time) against `git log -1 --oneline` and `git status --short`.
 5. What's installed: `$CTL guest -- cat /root/.local/share/7thdroid/install.env` (needs a session).
@@ -131,6 +134,11 @@ dry run:
 $CTL run /usr/bin/env SEVENTHDROID_GUI_APP=1 /usr/bin/bash /root/Storage/Download/7thDroid-dev/7thdroid.sh --dry-run
 $CTL wait ready --timeout 120
 ```
+
+**Play FINAL FANTASY VII** in the app starts FF7 through AppWrapper with the current profile, without
+opening 7th Heaven. The game window covers the app; press A / Start after the opening credits, and the
+menu comes back when the game exits. `--runtime-debug` writes AppWrapper's mod list to `log.txt` in
+the game folder.
 
 To exercise the Installed page without touching the real library, push a scratch home and give it a
 fake prefix, library and profile:

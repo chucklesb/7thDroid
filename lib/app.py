@@ -125,9 +125,19 @@ class App(ui_gtk.Window):
         self.pending = None
         self.on_cancel = None
         self.stop_progress()
+        try:
+            self.win.show_all()
+        except Exception:
+            pass
         callback, self.task_done = self.task_done, None
         if code == 0 and callback is not None:
-            callback()
+            try:
+                callback()
+            except Exception:
+                import traceback
+                traceback.print_exc()
+                self.refresh()
+                self.show_menu(self.menu_tab)
             return
         self.refresh()
         self.show_menu(self.menu_tab)
@@ -158,13 +168,10 @@ class App(ui_gtk.Window):
                 Action("Play", "Quit", self.quit),
             ]
         found = [
-            Action("Play", "Launch 7th Heaven", lambda: self.launch(False)),
-        ]
-        if s.get("source_kind") == "steam" and s.get("ffnx_installed"):
-            found.append(Action("Play", "Launch 7th Heaven with Steam", lambda: self.launch(True)))
-        found += [
+            Action("Play", "Play FINAL FANTASY VII", self.play),
             Action("Play", "Installed mods", self.show_installed,
                    detail=self.profile_detail()),
+            Action("Play", "Open 7th Heaven", lambda: self.launch(False)),
             Action("Play", "Quit", self.quit),
             Action("Manage", "Update or repair 7th Heaven",
                    lambda: self.start_task(["--install", "--update"])),
@@ -174,6 +181,9 @@ class App(ui_gtk.Window):
             Action("Logs", "Show the last log", self.show_log),
             Action("Logs", "Save logs", lambda: self.start_task(["--save-logs"])),
         ]
+        if s.get("source_kind") == "steam" and s.get("ffnx_installed"):
+            found.insert(3, Action("Play", "Open 7th Heaven with Steam",
+                                   lambda: self.launch(True)))
         return found
 
     def profile_detail(self):
@@ -331,6 +341,16 @@ class App(ui_gtk.Window):
         self.page_with_back(title, [label(title, "page-title"), card], back_text="OK")
 
     # ---- launch -----------------------------------------------------------------------------
+
+    def play(self):
+        """Start FF7 through AppWrapper. The game window covers the app; the menu returns when it exits."""
+        if self.task is not None:
+            return
+        self.start_task(["--play"], on_success=self.after_play)
+
+    def after_play(self):
+        self.refresh()
+        self.show_menu(0)
 
     def launch(self, steam=False):
         if self.task is not None:

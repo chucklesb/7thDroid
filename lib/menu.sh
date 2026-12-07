@@ -32,11 +32,15 @@ launch_with_steam() {
   pause "Steam could not be asked to start 7th Heaven. Start \"$LAUNCHER_NAME\" from Steam's library instead."
 }
 
-# apply_ffnx_settings STEAM - FFNx's Graphics API (Direct3D 11 in place of Auto) and Steam Compatibility
+# apply_ffnx_settings STEAM - FFNx's Graphics API (Vulkan in place of Auto) and Steam Compatibility
 # (on only when Steam starts 7th Heaven), set in FFNx.toml just before launching. 7th Heaven installs FFNx
 # on the first Play, resetting FFNx.toml, so until then there is nothing to set.
 apply_ffnx_settings() {
   local status=0
+  if [ "$DRY_RUN" = 1 ]; then
+    info "Would apply $APP_NAME's FFNx settings (renderer and Steam Compatibility) to FFNx.toml."
+    return 0
+  fi
   python "$LIB_DIR/ffnx.py" settings "$(ffnx_settings_xml "$COMPATDATA")" "$COMPATDATA/pfx/drive_c" "$1" \
     || status=$?
   case $status in

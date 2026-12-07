@@ -6,13 +6,14 @@
     ffnx.py driver SETTINGS_XML DRIVE_C
     ffnx.py install ZIP FOLDER
     ffnx.py merge NEW OLD
+    ffnx.py set TOML JSON
     ffnx.py path SETTINGS_XML DRIVE_C TAG
 
 SETTINGS_XML is 7th Heaven's settings.xml; its FF7Exe names the game folder, which holds FFNx and
 FFNx.toml. DRIVE_C is the prefix's drive_c; other drive letters go through the prefix's dosdevices.
 
 settings - 7thDroid's FFNx options, just before a launch (STEAM is 1 when Steam starts 7th Heaven):
-  renderer_backend Auto (0) becomes Direct3D 11 (3), a backend chosen in 7th Heaven is kept, and
+  renderer_backend Auto (0) becomes Vulkan (5), a backend chosen in 7th Heaven is kept, and
   enable_steam_achievements (7th Heaven's Steam Compatibility) is on only for a Steam launch. Like
   7th Heaven, only lines already in the file are changed. Exits 3 when there is no FFNx.toml yet:
   7th Heaven installs FFNx, and writes a fresh FFNx.toml, on the first Play.
@@ -23,8 +24,11 @@ driver - prints FOLDER, STATE, CHANNEL and ASSET_PREFIX, tab-separated. STATE is
 install - unpacks an FFNx release into FOLDER as 7th Heaven's updater does, then gives the new
   FFNx.toml the values the old one had, for every key both have. The old file is kept beside it.
 merge - gives NEW (an FFNx.toml) the values of OLD in the same way.
+set - applies the JSON object of key -> value/list to an existing FFNx.toml. Only keys already
+  in the file are changed, like 7th Heaven's FFNxConfigManager.HasKey check.
 path - prints the Linux path of a path setting in settings.xml, such as LibraryLocation.
 """
+import json
 import os
 import re
 import sys
@@ -74,7 +78,7 @@ def update(text, steam):
         if match:
             indent, key, eq, value, comment, end = match.groups()
             if key == "renderer_backend" and value == "0":
-                value = "3"
+                value = "5"
             elif key == "enable_steam_achievements":
                 value = "true" if steam else "false"
             line = indent + key + eq + value + comment + end
@@ -123,6 +127,49 @@ def merge(new_text, old_text):
             line = indent + key + eq + old[key] + comment + end
         out.append(line)
     return "".join(out)
+
+
+def _toml_value(current, value):
+    """Render VALUE the way the existing setting is written (quoted, bool, number or raw)."""
+    if isinstance(value, list):
+        if all(_is_number(item) for item in value):
+            return "[" + ", ".join(str(item) for item in value) + "]"
+        return "[" + ", ".join(
+            '"%s"' % str(item).replace("\\", "\\\\").replace('"', '\\"')
+            for item in value) + "]"
+    text = str(value)
+    stripped = current.strip()
+    if stripped[:1] in ('"', "'"):
+        quote = stripped[0]
+        return quote + text.replace("\\", "\\\\").replace(quote, "\\" + quote) + quote
+    if stripped.lower() in ("true", "false"):
+        return "true" if text.strip().lower() in ("true", "1", "yes") else "false"
+    if _is_number(stripped) and text.strip().lower() in ("true", "false"):
+        return "1" if text.strip().lower() == "true" else "0"
+    return text
+
+
+def _is_number(text):
+    try:
+        float(text)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def set_values(text, updates):
+    """Apply UPDATES to the settings already in TEXT; return (text, applied keys)."""
+    out = []
+    applied = []
+    for line in text.splitlines(keepends=True):
+        match = KEY.match(line)
+        if match and not line.lstrip().startswith("#") and match.group(2) in updates:
+            indent, key, eq, rest, end = match.groups()
+            current, comment = split_value(rest)
+            line = indent + key + eq + _toml_value(current, updates[key]) + comment + end
+            applied.append(key)
+        out.append(line)
+    return "".join(out), applied
 
 
 def write(path, text):
@@ -177,6 +224,18 @@ def main(argv):
         with open(old, encoding="utf-8", errors="replace", newline="") as f:
             old_text = f.read()
         write(new, merge(new_text, old_text))
+        return 0
+    if command == "set":
+        toml, updates_file = args[:2]
+        with open(updates_file, encoding="utf-8") as f:
+            updates = json.load(f)
+        with open(toml, encoding="utf-8", errors="replace", newline="") as f:
+            text = f.read()
+        new_text, applied = set_values(text, updates)
+        if new_text != text:
+            write(toml, new_text)
+        for key in applied:
+            print(key)
         return 0
     if command == "path":
         settings, drive_c, tag = args[:3]

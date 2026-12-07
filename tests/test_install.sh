@@ -690,6 +690,11 @@ check "progress window shows the steps" grep -q '^progress-line Installing 7th H
 check "backslashes reach the window as they are" grep -qF 'to C:\7th Heaven.' "$T/ui.log"
 check "no 'close it to continue' note" bash -c "! grep -q 'close it to continue' '$T/ui.log'"
 check "game copied into the prefix" test -f "$CD/pfx/drive_c/FINAL FANTASY VII/FFVII.exe"
+check "play: dry run builds the vanilla launch" bash -c "bash '$REPO/7thdroid.sh' --play --dry-run --yes > '$T/play.log' 2>&1"
+check "play: no active mods means no wrapper" grep -q 'without AppWrapper' "$T/play.log"
+check "play: names the game folder" grep -q 'Game folder:.*FINAL FANTASY VII' "$T/play.log"
+check "play: would start FF7 in its prefix" grep -q 'droiddeck-proton-run.*--prefix' "$T/play.log"
+check "play: dry run starts nothing" grep -q 'Dry run: FINAL FANTASY VII was not started' "$T/play.log"
 check "every question before any work" bash -c "awk '/^proton-run/ { work = 1 } work && /^(question|choose|entry|paths) / { bad = 1 } /^done / { exit } END { exit bad || !work }' '$T/ui.log'"
 check "FF7Exe is the copy, on C:" grep -qF '<FF7Exe>C:\FINAL FANTASY VII\FFVII.exe</FF7Exe>' <(settings "$CD")
 check "no shortcuts asked or added" test ! -e "$T/opt/droiddeck-apps/7thheaven" -a ! -e "$T/.local/share/applications/7th-heaven.desktop"
@@ -704,7 +709,7 @@ check "menu launched 7th Heaven in its prefix" grep -q $'^waitforexitandrun\t'"$
 check "no FFNx.toml yet: settings apply next time" grep -q 'apply from the next launch' "$T/out.log"
 printf 'renderer_backend = 0\nenable_steam_achievements = true\n' > "$CD/pfx/drive_c/FINAL FANTASY VII/FFNx.toml"
 check "menu: launch again" windowed 7thdroid.sh 0
-check "Direct3D 11 in place of Auto" grep -qx 'renderer_backend = 3' "$CD/pfx/drive_c/FINAL FANTASY VII/FFNx.toml"
+check "Vulkan in place of Auto" grep -qx 'renderer_backend = 5' "$CD/pfx/drive_c/FINAL FANTASY VII/FFNx.toml"
 check "Steam Compatibility off" grep -qx 'enable_steam_achievements = false' "$CD/pfx/drive_c/FINAL FANTASY VII/FFNx.toml"
 check "menu: uninstall declined" windowed 7thdroid.sh 6 cancel cancel 7
 check "declining keeps everything" test -f "$CD/pfx/drive_c/7th Heaven/7th Heaven.exe"
