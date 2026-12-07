@@ -706,7 +706,8 @@ class App(ui_gtk.Window):
         if not os.path.isdir(folder):
             folder = os.path.expanduser("~")
         self.import_folder = folder
-        folders, files = ui_gtk.list_folder(folder, ["*.iro", "*.zip", "*.7z"], True)
+        folders, files = ui_gtk.list_folder(folder, ["*.iro", "*.IRO", "*.zip", "*.ZIP", "*.7z",
+                                        "*.7Z"], True)
         content = [label("Import a mod", "page-title"),
                    label("Pick an .iro, .zip, .7z or a folder with mod.xml. A local import is "
                          "copied into 7th Heaven's library; the original stays where it is.",
