@@ -364,11 +364,13 @@ class _Builder:
     # -- profile ------------------------------------------------------------------------
 
     def build(self):
-        install_path = windows_dirname(self.settings.ff7_exe)
-        game_linux = paths.windows_to_linux(self.settings.ff7_exe, self.shop.drive_c)
-        game_linux = os.path.dirname(game_linux) if game_linux else None
+        game_linux = paths.game_folder(self.settings.ff7_exe, self.shop.drive_c)
+        if not game_linux:
+            raise ProfileError(
+                "FF7Exe in 7th Heaven's settings is not on a drive of this prefix")
+        install_path = paths.linux_to_windows(game_linux, self.shop.drive_c)
         game_files = []
-        if game_linux and os.path.isdir(game_linux):
+        if os.path.isdir(game_linux):
             for root, _, names in os.walk(game_linux):
                 for name in names:
                     full = os.path.join(root, name)

@@ -12,7 +12,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = os.path.join(REPO, "lib")
 sys.path.insert(0, LIB)
 
-from manager import nrbf, runtime, workshop  # noqa: E402
+from manager import nrbf, paths, runtime, workshop  # noqa: E402
 from manager.model import ProfileSetting  # noqa: E402
 from runtime_fixtures import golden_profile, load_golden, make_prefix  # noqa: E402
 
@@ -118,6 +118,18 @@ class BuilderTests(unittest.TestCase):
         decoded = runtime.decode_profile(graph)
         self.assertEqual(runtime.canonical_text(decoded),
                          runtime.canonical_text(self.golden))
+
+    def test_2026_launcher_points_the_profile_at_ff7_workingdir(self):
+        # The 2026 Steam and GOG releases ship FFVII.exe as a launcher and the game in
+        # ff7/workingdir. 7th Heaven's settings can still name the launcher before its own first
+        # Play moves FF7Exe inside, so the builder follows the same workingdir rule as the launch.
+        game = paths.windows_to_linux(self.golden.ff7_path, self.shop.drive_c)
+        os.makedirs(os.path.join(game, "ff7", "workingdir"))
+        self.shop.settings.root.find("FF7Exe").text = paths.linux_to_windows(
+            os.path.join(game, "FFVII.exe"), self.shop.drive_c)
+        built = runtime.build_runtime_profile(self.shop, self.shop.load_profile())
+        self.assertEqual(built.ff7_path, self.golden.ff7_path + "\\ff7\\workingdir")
+        self.assertEqual(built.monitor_paths[0], built.ff7_path + "\\data")
 
     def test_built_graph_has_the_runtime_caches(self):
         _, graph = self.rebuild()
