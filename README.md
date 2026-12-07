@@ -139,7 +139,7 @@ To update 7thDroid itself, update the tile from the Desktop page when a new rele
 Heaven install is kept.
 
 Uninstalling removes 7th Heaven's prefix (7th Heaven, its mods, the FF7 saves made through it, and the
-game copy if you made one), its launcher, its Steam entry and its downloads. Your original FF7 game files
+game copy if you made one), its launcher, its Steam entries and its downloads. Your original FF7 game files
 are never touched. It offers to back up first, and its backups are kept.
 
 ### From a terminal
@@ -166,11 +166,11 @@ Without a task option the script shows its menu. A task option runs that task on
 | Option | |
 |---|---|
 | `--install` | Install 7th Heaven, or update or repair it. `--yes` on its own implies it. |
-| `--steam-shortcut` | Only add 7th Heaven's Steam entry, for example after closing Steam. |
+| `--steam-shortcut` | Only add 7th Heaven's Steam entries, for example after closing Steam. |
 | `--backup` | Back up the saves, 7th Heaven's settings and profiles, FFNx settings and (asked) the mods. |
 | `--restore [FILE]` | Restore a backup; without FILE, the script asks which. |
 | `--save-logs` | Save every log, redacted, to `Documents/7thDroid Logs`. |
-| `--uninstall` | Remove 7th Heaven's prefix, launcher, Steam entry and downloads (not the original game). |
+| `--uninstall` | Remove 7th Heaven's prefix, launcher, Steam entries and downloads (not the original game). |
 | `--status` | Print the install state as JSON (the app uses this). |
 | `--launch` | Prepare FFNx and start 7th Heaven's launcher (the app uses this). |
 | `--launch-steam` | The same through Steam, for a Steam copy of FF7. |
