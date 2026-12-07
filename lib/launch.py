@@ -20,9 +20,12 @@ import json
 import os
 import shutil
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+
+import regedit  # noqa: E402
 
 from manager import nrbf, paths, runtime, workshop  # noqa: E402
 
@@ -234,6 +237,83 @@ def game_folder_for(shop):
     return game_folder(shop)
 
 
+def map_play_disc(shop, state_dir=None, dry_run=False):
+    """Give a 1998 launch a CD-ROM drive labelled FF7DISC1.
+
+    7th Heaven and FF7's 1998 release look for a CD-ROM drive with that label even when every
+    movie and data file is on the hard disk. Android has no CD drive, so a small labelled folder
+    is exposed as D: (or the first free letter) and marked as a cdrom in Wine's drives key.
+    Returns the drive letter, for example `d:`.
+    """
+    if shop.settings.ff7_version != "Original98":
+        return ""
+    prefix = os.path.join(shop.compatdata, "pfx")
+    devices = os.path.join(prefix, "dosdevices")
+    state = os.fspath(state_dir or os.path.join(paths.state_dir(), "ff7disc1"))
+    if not dry_run:
+        os.makedirs(os.path.join(state, "ff7"), exist_ok=True)
+    label = os.path.join(state, ".windows-label")
+    serial = os.path.join(state, ".windows-serial")
+    if dry_run:
+        pass
+    else:
+        for path, value in ((label, "FF7DISC1"), (serial, "44000000")):
+            current = ""
+            if os.path.isfile(path):
+                with open(path, encoding="ascii") as f:
+                    current = f.read().strip()
+            if current != value:
+                with open(path, "w", encoding="ascii") as f:
+                    f.write(value + "\n")
+    wanted = os.path.realpath(state)
+    chosen = ""
+    for letter in "defgh":
+        link = os.path.join(devices, letter + ":")
+        if not os.path.lexists(link):
+            chosen = letter
+            break
+        if os.path.realpath(link) == wanted:
+            chosen = letter
+            break
+    if not chosen:
+        raise LaunchError("There is no free drive letter for FF7's game disc.")
+    if not dry_run:
+        os.makedirs(devices, exist_ok=True)
+        link = os.path.join(devices, chosen + ":")
+        if not os.path.lexists(link):
+            os.symlink(state, link)
+        registry = os.path.join(prefix, "system.reg")
+        if os.path.isfile(registry):
+            with open(registry, encoding="utf-8", errors="surrogateescape") as f:
+                lines = f.read().split("\n")
+            key = r"Software\Wine\Drives"
+            bounds = regedit.section_bounds(lines, key)
+            line = '"%s:"="cdrom"' % chosen
+            if bounds is None:
+                if lines and lines[-1].strip():
+                    lines.append("")
+                lines += ["[%s] %d" % (regedit.escape(key), int(time.time())),
+                          "#time=0", line, ""]
+            else:
+                start, end = bounds
+                replaced = False
+                for index in range(start + 1, end):
+                    if regedit.value_name(lines[index]) == chosen + ":":
+                        lines[index] = line
+                        replaced = True
+                        break
+                if not replaced:
+                    insert = end
+                    while insert > start + 1 and not lines[insert - 1].strip():
+                        insert -= 1
+                    lines.insert(insert, line)
+            temporary = registry + ".7thdroid-disc"
+            with open(temporary, "w", encoding="utf-8", errors="surrogateescape") as f:
+                f.write("\n".join(lines))
+            os.replace(temporary, registry)
+    return chosen + ":"
+
+
 def game_prepare(shop, dry_run=False):
     """Make the game folder ready for mods, as 7th Heaven does before its first Play.
 
@@ -369,7 +449,7 @@ def cleanup(folder):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="launch.py")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("flags", "exe", "folder", "has-mods"):
+    for name in ("flags", "exe", "folder", "has-mods", "map-disc"):
         command = sub.add_parser(name)
         command.add_argument("compatdata")
     prepare_parser = sub.add_parser("prepare")
@@ -409,6 +489,9 @@ def main(argv=None):
                 "no-user-folder": "no Steam user folder for the 2013 release"}[report["input"]])
             if "steam_appid" in report:
                 print("steam_appid.txt: %s" % report["steam_appid"])
+            return 0
+        if args.command == "map-disc":
+            print(map_play_disc(shop))
             return 0
         if args.command == "prepare":
             profile, _ = prepare(shop, dry_run=args.dry_run, log_file=args.log)

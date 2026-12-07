@@ -175,6 +175,10 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
    copies the selected controls preset. **Movies** lists the pre-rendered `.avi` files the game
    needs, copies language copies from `data/lang-*/movies`, and imports missing movies from a
    1998 PC `.cue`/`.bin`/`.iso` disc image or a folder. Existing movies are never overwritten.
+   For a 1998 install, Play exposes a labelled `FF7DISC1` CD drive automatically, so the game's
+   disc check passes without a physical disc. The manager core can also assemble an English 1998
+   install from the Install Disc and the three play discs, keeping the stock executables in
+   `7H2.0-BACKUP` and applying 7th Heaven's patched 1.02 files.
 
 Touch works throughout. With a controller, the D-pad or left stick moves between items, **A** selects,
 **LB** and **RB** switch tabs, and the right stick scrolls long text. The window follows the session's

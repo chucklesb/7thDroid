@@ -18,6 +18,13 @@ play_game() {
   done <<< "$result"
   if python "$LIB_DIR/game_registry.py" check "$COMPATDATA" 2>/dev/null; then
     if [ "$DRY_RUN" = 1 ]; then
+      info "Would expose a labelled FF7DISC1 CD drive."
+    else
+      disc_letter=$(python "$LIB_DIR/launch.py" map-disc "$COMPATDATA") \
+        || die "Could not prepare FF7's game disc drive."
+      [ -n "$disc_letter" ] && info "Game disc: $disc_letter (FF7DISC1)"
+    fi
+    if [ "$DRY_RUN" = 1 ]; then
       info "Would write FINAL FANTASY VII's 1998 registry values."
     else
       wait_prefix_idle "$COMPATDATA" 120 \

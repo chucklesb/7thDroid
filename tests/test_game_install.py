@@ -1,0 +1,109 @@
+"""Tests for assembling a 1998 PC install from the Install Disc and play discs."""
+
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LIB = os.path.join(REPO, "lib")
+sys.path.insert(0, LIB)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from manager import game_install  # noqa: E402
+from test_disc import make_iso  # noqa: E402
+
+
+def write(path, data=b"data"):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(data)
+    return path
+
+
+def install_folder(root, language=None):
+    write(os.path.join(root, "ff7.exe"), b"stock exe")
+    write(os.path.join(root, "FF7Config.exe"), b"stock config")
+    write(os.path.join(root, "cloudres.bmp"), b"bmp")
+    for relative in game_install.REQUIRED_FILES:
+        write(os.path.join(root, *relative.split("/")), b"required " + relative.encode())
+    if language:
+        write(os.path.join(root, "data", "field", language + "flevel.lgp"), b"language")
+    return root
+
+
+def play_folder(root):
+    write(os.path.join(root, "ff7", "movies", "ending2.avi"), b"ending")
+    write(os.path.join(root, "ff7", "movies", "bike.avi"), b"bike")
+    return root
+
+
+class InstallTest(unittest.TestCase):
+    def test_assembles_a_clean_install_and_keeps_the_stock_executables(self):
+        with tempfile.TemporaryDirectory() as d:
+            source = install_folder(os.path.join(d, "install"))
+            play = play_folder(os.path.join(d, "disc3"))
+            patched = os.path.join(d, "patched")
+            write(os.path.join(patched, "ff7.exe"), b"patched exe")
+            write(os.path.join(patched, "FF7Config.exe"), b"patched config")
+            target = os.path.join(d, "games", "FINAL FANTASY VII")
+            report = game_install.install_from_discs(target, source, [play], patched)
+            self.assertEqual(report["patched"], ["ff7.exe", "FF7Config.exe"])
+            self.assertIn("bike.avi", report["movies"])
+            self.assertIn("ending2.avi", report["movies"])
+            self.assertNotIn("bike.avi", report["missing_movies"])  # 103 others are missing
+            with open(os.path.join(target, "ff7.exe"), "rb") as f:
+                self.assertEqual(f.read(), b"patched exe")
+            with open(os.path.join(target, "FF7Config.exe"), "rb") as f:
+                self.assertEqual(f.read(), b"patched config")
+            backup = os.path.join(report["backup"], "ff7.exe")
+            with open(backup, "rb") as f:
+                self.assertEqual(f.read(), b"stock exe")
+            self.assertTrue(os.path.isdir(os.path.join(target, "direct", "world")))
+            self.assertTrue(os.path.isdir(os.path.join(target, "mods", "Textures")))
+            self.assertTrue(os.path.isfile(os.path.join(target, "data", "movies", "bike.avi")))
+
+    def test_non_english_install_is_refused_before_writing(self):
+        with tempfile.TemporaryDirectory() as d:
+            source = install_folder(os.path.join(d, "install"), language="f")
+            target = os.path.join(d, "target")
+            with self.assertRaises(game_install.GameInstallError) as caught:
+                game_install.install_from_discs(target, source, [])
+            self.assertIn("Non-English", str(caught.exception))
+            self.assertFalse(os.path.exists(target))
+
+    def test_non_empty_target_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            source = install_folder(os.path.join(d, "install"))
+            target = os.path.join(d, "target")
+            write(os.path.join(target, "keep.txt"), b"keep")
+            with self.assertRaises(game_install.GameInstallError):
+                game_install.install_from_discs(target, source, [])
+            self.assertTrue(os.path.isfile(os.path.join(target, "keep.txt")))
+
+    def test_missing_required_file_removes_the_partial_install(self):
+        with tempfile.TemporaryDirectory() as d:
+            source = install_folder(os.path.join(d, "install"))
+            os.unlink(os.path.join(source, "data", "field", "char.lgp"))
+            target = os.path.join(d, "target")
+            with self.assertRaises(game_install.GameInstallError) as caught:
+                game_install.install_from_discs(target, source, [])
+            self.assertIn("char.lgp", str(caught.exception))
+            self.assertFalse(os.path.exists(target))
+
+    def test_detects_discs_by_volume_label(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_iso(os.path.join(d, "install.iso"), label="ff7install")
+            make_iso(os.path.join(d, "disc1.iso"), label="FF7DISC1")
+            make_iso(os.path.join(d, "disc2.iso"), label="FF7DISC2")
+            make_iso(os.path.join(d, "disc3.iso"), label="FF7DISC3")
+            found = game_install.find_discs(d)
+            self.assertTrue(found["install"].endswith("install.iso"))
+            self.assertEqual([os.path.basename(path) for path in found["play"]],
+                             ["disc1.iso", "disc2.iso", "disc3.iso"])
+            self.assertEqual(found["unknown"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()
