@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ModInfo>
+  <ID>d6f7c2a4-6f3b-4e58-9d1a-2b3c4d5e6f70</ID>
+  <Name>M2 Golden Folder</Name>
+  <Author>7thDroid</Author>
+  <Version>1.0</Version>
+  <Description>Golden runtime profile fixture (folder mod).</Description>
+  <ReleaseNotes>Fixture.</ReleaseNotes>
+  <ReleaseDate>2026-12-06</ReleaseDate>
+  <Category>Gameplay</Category>
+  <Link>https://example.invalid/m2</Link>
+  <PreviewFile>preview.png</PreviewFile>
+  <GameLanguage>EN</GameLanguage>
+  <GameLanguage>FR</GameLanguage>
+  <ConfigOption>
+    <Name>Golden option</Name>
+    <ID>GoldenOption</ID>
+    <Type>Bool</Type>
+    <Default>1</Default>
+    <Description>Golden option.</Description>
+    <Option Value="0" Name="Off" />
+    <Option Value="1" Name="On" />
+  </ConfigOption>
+  <ModFolder Folder="always">
+    <ActiveWhen><GameLanguage>en</GameLanguage></ActiveWhen>
+  </ModFolder>
+  <ModFolder Folder="optional">
+    <ActiveWhen><Option>GoldenOption = 0</Option></ActiveWhen>
+  </ModFolder>
+  <Conditional Folder="conditional">
+    <ActiveWhen><Option>GoldenOption = 1</Option></ActiveWhen>
+    <And ApplyTo="field\foo.tex">
+      <RuntimeVar Var="Byte:0xDC08EB" Values="1" />
+      <Not><RuntimeVar Var="Byte:0x00BF2CA0" Values="2" /></Not>
+    </And>
+    <Or ApplyTo="field\bar.tex">
+      <RuntimeVar Var="Int:0x00BF2CA4" Values="3" />
+    </Or>
+    <Or ApplyTo="">
+      <RuntimeVar Var="Byte:0xDC08EB" Values="1" />
+    </Or>
+  </Conditional>
+  <FFNxConfig>
+    <renderer_backend HighRes="1">3</renderer_backend>
+    <modes>
+      <value>one</value>
+      <value>two</value>
+    </modes>
+  </FFNxConfig>
+  <Variable Name="Time">byte:0xDC08EB</Variable>
+</ModInfo>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Profile xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <Items>
+    <ProfileItem>
+      <ModID>d6f7c2a4-6f3b-4e58-9d1a-2b3c4d5e6f70</ModID>
+      <Settings />
+      <Name>M2 Golden Folder</Name>
+      <Category>Gameplay</Category>
+      <IsModActive>true</IsModActive>
+    </ProfileItem>
+    <ProfileItem>
+      <ModID>f1e2d3c4-b5a6-4978-8a9b-0c1d2e3f4051</ModID>
+      <Settings />
+      <Name>M2 Golden IRO</Name>
+      <Category>Gameplay</Category>
+      <IsModActive>true</IsModActive>
+    </ProfileItem>
+  </Items>
+</Profile>

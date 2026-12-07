@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Library xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <DefaultUpdate>Notify</DefaultUpdate>
+  <Items>
+    <InstalledItem>
+      <ModID>d6f7c2a4-6f3b-4e58-9d1a-2b3c4d5e6f70</ModID>
+      <CachedDetails>
+        <ID>d6f7c2a4-6f3b-4e58-9d1a-2b3c4d5e6f70</ID>
+        <Name>M2 Golden Folder</Name>
+        <Author>7thDroid</Author>
+        <LatestVersion><Version>1.0</Version></LatestVersion>
+      </CachedDetails>
+      <CachePreview></CachePreview>
+      <UpdateType>Notify</UpdateType>
+      <Versions>
+        <InstalledVersion>
+          <VersionDetails><Version>1.0</Version></VersionDetails>
+          <InstalledLocation>M2 Golden Folder</InstalledLocation>
+        </InstalledVersion>
+      </Versions>
+    </InstalledItem>
+    <InstalledItem>
+      <ModID>f1e2d3c4-b5a6-4978-8a9b-0c1d2e3f4051</ModID>
+      <CachedDetails>
+        <ID>f1e2d3c4-b5a6-4978-8a9b-0c1d2e3f4051</ID>
+        <Name>M2 Golden IRO</Name>
+        <Author>7thDroid</Author>
+        <LatestVersion><Version>2.0</Version></LatestVersion>
+      </CachedDetails>
+      <CachePreview></CachePreview>
+      <UpdateType>Notify</UpdateType>
+      <Versions>
+        <InstalledVersion>
+          <VersionDetails><Version>2.0</Version></VersionDetails>
+          <InstalledLocation>M2 Golden IRO.iro</InstalledLocation>
+        </InstalledVersion>
+      </Versions>
+    </InstalledItem>
+  </Items>
+  <PendingDelete />
+</Library>

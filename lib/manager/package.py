@@ -24,9 +24,17 @@ class PackageError(Exception):
 
 
 @dataclass
+class ModFolderInfo:
+    folder: str = ""
+    active_when: ET.Element = None
+    active_when_attribute: str = ""
+
+
+@dataclass
 class ConditionalInfo:
     folder: str = ""
     active_when: ET.Element = None
+    active_when_attribute: str = ""
     conditions: list = field(default_factory=list)
 
 
@@ -36,6 +44,7 @@ class ModInfo:
     source: str = ""
     preview_file: str = ""
     mod_folders: list = field(default_factory=list)
+    mod_folder_infos: list = field(default_factory=list)
     conditionals: list = field(default_factory=list)
     config_options: list = field(default_factory=list)
     load_libraries: list = field(default_factory=list)
@@ -217,10 +226,16 @@ def parse_mod_info(data, source="", name=None):
     info.preview_file = xmlutil.text(root, "PreviewFile")
     mod.latest.preview_image = info.preview_file
     info.mod_folders = [folder.get("Folder", "").strip() for folder in root.findall("ModFolder")]
+    info.mod_folder_infos = [ModFolderInfo(
+        folder=(folder.get("Folder") or "").strip(),
+        active_when=folder.find("ActiveWhen"),
+        active_when_attribute=(folder.get("ActiveWhen") or "").strip())
+        for folder in root.findall("ModFolder")]
     for conditional in root.findall("Conditional"):
         info.conditionals.append(ConditionalInfo(
             folder=(conditional.get("Folder") or "").strip(),
             active_when=conditional.find("ActiveWhen"),
+            active_when_attribute=(conditional.get("ActiveWhen") or "").strip(),
             conditions=[child for child in conditional if child.tag != "ActiveWhen"]))
     info.config_options = [_option(element) for element in root.findall("ConfigOption")]
     info.load_libraries = [(element.text or "").strip() for element in root.findall("LoadLibrary")]
