@@ -60,6 +60,7 @@ MOD_XML = """<?xml version="1.0" encoding="utf-8"?>
     <Name>Golden option</Name><ID>GoldenOption</ID><Type>Bool</Type><Default>1</Default>
     <Option Value="0" Name="Off" /><Option Value="1" Name="On" />
   </ConfigOption>
+  {constraints}
 </ModInfo>
 """
 
@@ -126,8 +127,8 @@ def read_text(path):
         return f.read()
 
 
-def mod_xml(mod_id="id-a", name="Mod A", version="1.0"):
-    return MOD_XML.format(mod_id=mod_id, name=name, version=version)
+def mod_xml(mod_id="id-a", name="Mod A", version="1.0", constraints=""):
+    return MOD_XML.format(mod_id=mod_id, name=name, version=version, constraints=constraints)
 
 
 def catalog_mod(mod_id="id-a", name="Mod A", version="1.0"):
@@ -248,6 +249,35 @@ class RangeHandler(http.server.BaseHTTPRequestHandler):
         if self.path == "/missing":
             self.send_error(404)
             return
+        if self.path == "/gdrive":
+            body = (b'<html><body><p>Google Drive</p><form action="/gdrive-file" method="get">'
+                    b'<input type="hidden" name="id" value="abc123">'
+                    b'<input type="hidden" name="export" value="download">'
+                    b'<input type="hidden" name="confirm" value="t">'
+                    b'<input type="submit" name="submit" value="Download anyway"></form>'
+                    b'</body></html>')
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path.startswith("/gdrive-file"):
+            body = type(self).data
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path == "/html":
+            body = b"<html><body>not a mod</body></html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         type(self).counter -= 1
         range_header = self.headers.get("Range")
         start = 0
@@ -315,6 +345,19 @@ class DownloadTest(unittest.TestCase):
                                  expected_size=len(RangeHandler.data), retries=0)
         task.run()
         self.assertTrue(os.path.isfile(self.path))
+
+    def test_gdrive_confirmation_page_is_followed(self):
+        task = download.Download([self.base + "/gdrive"], self.path,
+                                 expected_size=len(RangeHandler.data))
+        task.run()
+        with open(self.path, "rb") as f:
+            self.assertEqual(f.read(), RangeHandler.data)
+
+    def test_html_without_a_confirmation_is_an_error(self):
+        task = download.Download([self.base + "/html"], self.path, retries=0)
+        with self.assertRaises(download.DownloadError):
+            task.run()
+        self.assertFalse(os.path.exists(self.path))
 
     def test_cancel_deletes_the_partial_file(self):
         state = {"cancel": False}
@@ -472,6 +515,25 @@ class InstallerTest(WorkshopFixture):
         self.assertEqual(str(self.shop().load_library().get("id-a").version), "2.0")
         self.assertFalse(os.path.exists(os.path.join(self.mods, "id-a_Mod_A_1.0.iro")))
         self.assertTrue(os.path.isfile(os.path.join(self.mods, "id-a_Mod_A_2.0.iro")))
+
+    def test_auto_sort_holds_order_constraints_after_install(self):
+        text = SETTINGS.replace(
+            "<Options />", "<Options><GeneralOptions>AutoSortMods</GeneralOptions></Options>")
+        with open(os.path.join(self.workshop_dir, "settings.xml"), "w", encoding="utf-8") as f:
+            f.write(text)
+        before = os.path.join(self.dir.name, "Auto A")
+        after = os.path.join(self.dir.name, "Auto B")
+        os.makedirs(before)
+        os.makedirs(after)
+        with open(os.path.join(before, "mod.xml"), "w", encoding="utf-8") as f:
+            f.write(mod_xml("id-auto-a", "Auto A", "1.0",
+                            "<OrderConstraints><Before>id-auto-b</Before></OrderConstraints>"))
+        with open(os.path.join(after, "mod.xml"), "w", encoding="utf-8") as f:
+            f.write(mod_xml("id-auto-b", "Auto B", "1.0"))
+        install.Installer(self.shop()).import_local(after)
+        install.Installer(self.shop()).import_local(before)
+        self.assertEqual([item.mod_id for item in self.shop().load_profile().items],
+                         ["id-auto-a", "id-auto-b"])
 
     def test_requirement_warning_is_reported(self):
         mod = catalog_mod()

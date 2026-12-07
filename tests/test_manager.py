@@ -477,6 +477,15 @@ class CatalogTest(unittest.TestCase):
                          ["https://example.com/a.iro", "https://example.com/a.iro"])
         self.assertEqual(catalog.iros_url("https://example.com/a.iro"), "iros://Url/https$example.com/a.iro")
 
+    def test_gdrive_links_are_downloadable(self):
+        self.assertEqual(catalog.gdrive_url("iros://GDrive/abc123_-"),
+                         "https://docs.google.com/uc?id=abc123_-&export=download")
+        self.assertEqual(catalog.gdrive_url("https://example.com/a.iro"), "")
+        self.assertEqual(catalog.download_links([
+            "iros://GDrive/abc123_-", "iros://Url/https$example.com/a.iro"]), [
+            "https://docs.google.com/uc?id=abc123_-&export=download",
+            "https://example.com/a.iro"])
+
     def test_merge_keeps_first_order_and_last_details(self):
         one = catalog.parse_bytes(CATALOG.encode("utf-8"))
         other = catalog.parse_bytes(CATALOG.replace("Example Mod", "Renamed Mod").encode("utf-8"))

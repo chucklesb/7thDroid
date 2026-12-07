@@ -3,6 +3,7 @@
 import os
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
+from urllib.parse import quote
 
 from . import xmlutil
 from .model import Mod, ModPatch, ModVersion, Requirement, number
@@ -135,6 +136,31 @@ def http_links(links):
                 found.append(found[-1])
             continue
         url = http_url(link)
+        if url:
+            found.append(url)
+    return found
+
+
+def gdrive_url(link):
+    """A 7th Heaven GDrive link (`iros://GDrive/<file id>`) as Google's download URL."""
+    link = (link or "").strip()
+    if not link.lower().startswith("iros://gdrive/"):
+        return ""
+    file_id = link[len("iros://GDrive/"):].strip().strip("/")
+    if not file_id:
+        return ""
+    return "https://docs.google.com/uc?id=%s&export=download" % quote(file_id, safe="")
+
+
+def download_links(links):
+    """Every mod download URL this app can fetch: HTTP mirrors and Google Drive."""
+    found = []
+    for link in links:
+        if link.lower().rstrip("/") == "iros://externalurl":
+            if found:
+                found.append(found[-1])
+            continue
+        url = gdrive_url(link) or http_url(link)
         if url:
             found.append(url)
     return found

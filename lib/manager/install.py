@@ -387,10 +387,21 @@ class Installer:
             profile_file.save()
         else:
             active = bool(profile_file.get(mod.id).active)
+        sort_warning = ""
+        if "AutoSortMods" in self.shop.settings.options:
+            # 7th Heaven re-sorts the list after an install, so a new mod's OrderConstraints
+            # still hold (and it lands in its category's place).
+            try:
+                self.shop.auto_sort()
+            except workshop.WorkshopError as e:
+                sort_warning = "Could not sort the profile: %s" % e
+        warnings = self.shop.requirement_warnings(mod.id)
+        if sort_warning:
+            warnings.append(sort_warning)
         result = InstallResult(
             mod=mod, version=mod.latest.version, location=dest_name,
             updated=existing is not None, active=active,
-            warnings=self.shop.requirement_warnings(mod.id),
+            warnings=warnings,
             deleted=deleted.deleted, pending_delete=deleted.pending,
         )
         return result

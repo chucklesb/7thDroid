@@ -994,7 +994,7 @@ class App(ui_gtk.Window):
         if mod is None:
             self.show_catalogs()
             return
-        links = catalog.http_links(mod.latest.links)
+        links = catalog.download_links(mod.latest.links)
         if not links:
             self.show_message("No download link",
                               "%s has no HTTP download link in the catalog." % (

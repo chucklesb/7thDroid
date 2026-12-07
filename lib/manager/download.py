@@ -5,9 +5,12 @@ The same rules apply here; a cancelled download removes its partial file, while 
 attempt leaves it so the next try can resume.
 """
 
+import html.parser
+import http.cookiejar
 import os
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 USER_AGENT = "7thDroid/1.0 (+https://github.com/Droid-Deck/7thDroid)"
@@ -22,6 +25,46 @@ class Cancelled(DownloadError):
     pass
 
 
+class _DrivePage(html.parser.HTMLParser):
+    """The form Google Drive returns when a file needs a confirmation click."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.form_action = ""
+        self.inputs = {}
+        self.links = []
+
+    def handle_starttag(self, tag, attrs):
+        values = dict(attrs)
+        if tag == "form" and values.get("action"):
+            self.form_action = values["action"]
+        elif tag == "input" and values.get("name"):
+            self.inputs[values["name"]] = values.get("value", "")
+        elif tag == "a" and values.get("href"):
+            self.links.append(values["href"])
+
+
+def gdrive_confirmation(markup, base_url):
+    """The URL that confirms a large/download-quota Google Drive download."""
+    page = _DrivePage()
+    try:
+        page.feed(markup)
+    except Exception:
+        return ""
+    if page.form_action:
+        action = urllib.parse.urljoin(base_url, page.form_action)
+        parts = urllib.parse.urlsplit(action)
+        query = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+        query += [(name, value) for name, value in page.inputs.items()
+                  if name not in ("submit", "cancel")]
+        return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path,
+                                        urllib.parse.urlencode(query), parts.fragment))
+    for href in page.links:
+        if "confirm" in href and ("download" in href or "/uc" in href):
+            return urllib.parse.urljoin(base_url, href)
+    return ""
+
+
 class Download:
     def __init__(self, urls, destination, expected_size=0, timeout=45, retries=2,
                  progress=None, cancel=None):
@@ -34,6 +77,9 @@ class Download:
         self.cancel = cancel or (lambda: False)
         self.size_mismatch = None
         self._cancelled = False
+        self._confirmed = False
+        self._opener = urllib.request.build_opener(
+            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
     def run(self):
         if not self.urls:
@@ -68,15 +114,17 @@ class Download:
         except OSError:
             pass
 
-    def _one(self, url):
+    def _one(self, url, referer=None):
         os.makedirs(os.path.dirname(self.destination), exist_ok=True)
         offset = self._size()
         headers = {"User-Agent": USER_AGENT}
         if offset:
             headers["Range"] = "bytes=%d-" % offset
+        if referer:
+            headers["Referer"] = referer
         request = urllib.request.Request(url, headers=headers)
         try:
-            response = urllib.request.urlopen(request, timeout=self.timeout)
+            response = self._opener.open(request, timeout=self.timeout)
         except urllib.error.HTTPError as e:
             if e.code == 416 and offset and self.expected_size and offset == self.expected_size:
                 e.close()
@@ -85,6 +133,14 @@ class Download:
             e.close()
             raise
         with response:
+            content_type = (response.headers.get("Content-Type") or "").lower()
+            if "text/html" in content_type and not self._confirmed:
+                body = response.read(300000)
+                confirm = gdrive_confirmation(body.decode("utf-8", "replace"), response.geturl())
+                if not confirm:
+                    raise DownloadError("The download link returned an HTML page, not a mod.")
+                self._confirmed = True
+                return self._one(confirm, referer=response.geturl())
             status = getattr(response, "status", None) or response.getcode()
             length = _int(response.headers.get("Content-Length"))
             if offset and status == 206:
