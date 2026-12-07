@@ -9,7 +9,7 @@ import os
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
-from . import library, paths, xmlutil
+from . import catalog, library, paths, xmlutil
 from .model import (ConfigOption, Library, Profile, ProfileItem, ProfileSetting, Subscription,
                     number)
 from .package import PackageError, read_mod_info
@@ -204,6 +204,9 @@ class Settings:
 
     def add_subscription(self, name, url):
         """Add a subscription, updating the URL list the way 7th Heaven serializes it."""
+        url = (url or "").strip()
+        if url and not url.lower().startswith("iros://") and "://" in url:
+            url = catalog.iros_url(url)
         subs = self.subscriptions
         for subscription in subs:
             if subscription.url.strip().casefold() == url.strip().casefold():
@@ -241,7 +244,10 @@ class Settings:
             node = nodes.get(key)
             if node is None:
                 node = ET.SubElement(wrapper, "Subscription")
-            xmlutil.set_text(node, "LastSuccessfulCheck", item.last_check)
+            if item.last_check:
+                xmlutil.set_text(node, "LastSuccessfulCheck", item.last_check, before="FailureCount")
+            else:
+                xmlutil.remove(node, "LastSuccessfulCheck")
             xmlutil.set_text(node, "FailureCount", str(item.failures))
             xmlutil.set_text(node, "Url", item.url)
             xmlutil.set_text(node, "Name", item.name)

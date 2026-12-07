@@ -514,6 +514,26 @@ class SubscriptionSettingsTest(unittest.TestCase):
     def tearDown(self):
         self.dir.cleanup()
 
+    def test_empty_last_check_is_omitted_for_xml_serializer(self):
+        settings = workshop.Settings.load(self.path)
+        settings.set_subscriptions([Subscription(name="New",
+                                                 url="iros://Url/https$example.com/a.xml")])
+        settings.save()
+        text = read_text(self.path)
+        self.assertNotIn("LastSuccessfulCheck", text)
+        again = workshop.Settings.load(self.path)
+        self.assertEqual(again.subscriptions[0].last_check, "")
+
+    def test_plain_http_subscription_becomes_an_iros_url(self):
+        settings = workshop.Settings.load(self.path)
+        settings.add_subscription("Web", "https://example.com/catalog.xml")
+        settings.save()
+        again = workshop.Settings.load(self.path)
+        self.assertEqual(again.subscriptions[0].url,
+                         "iros://Url/https$example.com/catalog.xml")
+        self.assertEqual(again.subscribed_urls,
+                         ["iros://Url/https$example.com/catalog.xml"])
+
     def test_add_remove_keeps_subscribed_urls_in_step(self):
         settings = workshop.Settings.load(self.path)
         settings.add_subscription("Example", "iros://Url/https$example.com/a.xml")

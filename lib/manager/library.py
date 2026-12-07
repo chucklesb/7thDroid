@@ -193,9 +193,9 @@ def safe_library_path(library_folder, location):
     """LOCATION as a path under LIBRARY_FOLDER, or None when it would escape the library."""
     if not library_folder or not location:
         return None
-    root = os.path.abspath(os.fspath(library_folder))
+    root = os.path.realpath(os.path.abspath(os.fspath(library_folder)))
     relative = str(location).replace("\\", "/")
-    target = os.path.abspath(os.path.join(root, relative))
+    target = os.path.realpath(os.path.abspath(os.path.join(root, relative)))
     if target == root:
         return None
     try:
@@ -203,7 +203,7 @@ def safe_library_path(library_folder, location):
             return None
     except ValueError:
         return None
-    return target
+    return os.path.abspath(os.path.join(root, relative))
 
 
 def remove_path(path):
