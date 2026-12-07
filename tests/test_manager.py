@@ -8,14 +8,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 import zipfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = os.path.join(REPO, "lib")
 sys.path.insert(0, LIB)
 
-from manager import catalog, iro, package, paths, workshop  # noqa: E402
-from manager.model import Profile, ProfileItem, ProfileSetting  # noqa: E402
+from manager import catalog, iro, library, package, paths, workshop  # noqa: E402
+from manager.model import Profile, ProfileItem, ProfileSetting, number  # noqa: E402
 
 SETTINGS = """<?xml version="1.0" encoding="utf-8"?>
 <Settings xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
@@ -579,5 +580,348 @@ class PackageTest(unittest.TestCase):
                     arc.extract(os.path.join(d, "out"))
 
 
+_MOD_TEMPLATE = """<?xml version="1.0" encoding="utf-8"?>
+<ModInfo>
+  <ID>{mod_id}</ID>
+  <Name>{name}</Name>
+  <Author>7thDroid</Author>
+  <Version>1.0</Version>
+  <Description>{name}.</Description>
+  <Category>{category}</Category>
+  <ConfigOption>
+    <Name>Golden option</Name>
+    <ID>GoldenOption</ID>
+    <Type>Bool</Type>
+    <Default>1</Default>
+    <Option Value="0" Name="Off" />
+    <Option Value="1" Name="On" />
+  </ConfigOption>
+  <ConfigOption>
+    <Name>Battle color</Name>
+    <ID>BattleColor</ID>
+    <Type>List</Type>
+    <Default>0</Default>
+    <Option Value="0" Name="Original" />
+    <Option Value="1" Name="Blue" />
+  </ConfigOption>
+  {constraints}
+</ModInfo>
+"""
+
+
+def write_test_mod(folder, mod_id, name, category, before=None, after=None):
+    constraint = ""
+    if before or after:
+        constraint = "<OrderConstraints>%s%s</OrderConstraints>" % (
+            "".join("<Before>%s</Before>" % entry for entry in (before or [])),
+            "".join("<After>%s</After>" % entry for entry in (after or [])))
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "mod.xml"), "w", encoding="utf-8") as f:
+        f.write(_MOD_TEMPLATE.format(mod_id=mod_id, name=name, category=category,
+                                     constraints=constraint))
+    return folder
+
+
+LIBRARY = """<?xml version="1.0" encoding="utf-8"?>
+<Library xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <DefaultUpdate>Notify</DefaultUpdate>
+  <SomethingNew>kept</SomethingNew>
+  <Items>
+    <InstalledItem>
+      <ModID>id-a</ModID>
+      <ExtraItemField>keep</ExtraItemField>
+      <CachedDetails>
+        <ID>id-a</ID><Name>Mod A</Name><Author>A</Author>
+        <LatestVersion><Version>1.0</Version></LatestVersion>
+      </CachedDetails>
+      <CachePreview></CachePreview><UpdateType>Notify</UpdateType>
+      <Versions><InstalledVersion><VersionDetails><Version>1.0</Version></VersionDetails>
+        <InstalledLocation>ModA</InstalledLocation></InstalledVersion></Versions>
+    </InstalledItem>
+    <InstalledItem>
+      <ModID>id-b</ModID>
+      <ExtraItemField>keep b</ExtraItemField>
+      <CachedDetails>
+        <ID>id-b</ID><Name>Mod B</Name><Author>B</Author>
+        <LatestVersion><Version>1.0</Version></LatestVersion>
+      </CachedDetails>
+      <CachePreview></CachePreview><UpdateType>Notify</UpdateType>
+      <Versions><InstalledVersion><VersionDetails><Version>1.0</Version></VersionDetails>
+        <InstalledLocation>ModB</InstalledLocation></InstalledVersion></Versions>
+    </InstalledItem>
+    <InstalledItem>
+      <ModID>id-d</ModID>
+      <ExtraItemField>keep d</ExtraItemField>
+      <CachedDetails>
+        <ID>id-d</ID><Name>Mod D</Name><Author>D</Author>
+        <LatestVersion><Version>1.0</Version></LatestVersion>
+      </CachedDetails>
+      <CachePreview></CachePreview><UpdateType>Notify</UpdateType>
+      <Versions><InstalledVersion><VersionDetails><Version>1.0</Version></VersionDetails>
+        <InstalledLocation>ModD</InstalledLocation></InstalledVersion></Versions>
+    </InstalledItem>
+  </Items>
+  <PendingDelete>
+    <string>old.tmp</string>
+  </PendingDelete>
+  <Tail>keep</Tail>
+</Library>
+"""
+
+PROFILE = """<?xml version="1.0" encoding="utf-8"?>
+<Profile xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <Items>
+    <ProfileItem>
+      <ModID>id-a</ModID>
+      <ExtraProfileItem>keep</ExtraProfileItem>
+      <Settings>
+        <ProfileSetting>
+          <ID>GoldenOption</ID><Value>0</Value><ExtraSetting>keep</ExtraSetting>
+        </ProfileSetting>
+      </Settings>
+      <Name>Mod A</Name><Category>Field Textures</Category><IsModActive>false</IsModActive>
+    </ProfileItem>
+    <ProfileItem>
+      <ModID>id-b</ModID><Settings /><Name>Mod B</Name>
+      <Category>Gameplay</Category><IsModActive>true</IsModActive>
+    </ProfileItem>
+    <ProfileItem>
+      <ModID>id-c</ModID><Settings /><Name>Missing Mod</Name>
+      <Category>Animations</Category><IsModActive>true</IsModActive>
+    </ProfileItem>
+  </Items>
+  <OpenGLConfig>keep</OpenGLConfig>
+  <SomethingNew>kept</SomethingNew>
+</Profile>
+"""
+
+
+class InstalledEditsTest(unittest.TestCase):
+    """Enable, disable, reorder, configure and remove installed mods in a real workshop."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.cd = os.path.join(self.dir.name, "compatdata", "123")
+        self.workshop_dir = os.path.join(self.cd, "pfx", "drive_c", "7th Heaven", "7thWorkshop")
+        self.profiles = os.path.join(self.workshop_dir, "profiles")
+        self.mods = os.path.join(self.cd, "pfx", "drive_c", "mods")
+        os.makedirs(self.profiles)
+        os.makedirs(self.mods)
+        with open(os.path.join(self.workshop_dir, "settings.xml"), "w", encoding="utf-8") as f:
+            f.write(SETTINGS.replace(r"C:\7th Heaven\mods", r"C:\mods"))
+        write_test_mod(os.path.join(self.mods, "ModA"), "id-a", "Mod A", "Field Textures",
+                       before=["id-b"])
+        write_test_mod(os.path.join(self.mods, "ModB"), "id-b", "Mod B", "Gameplay")
+        write_test_mod(os.path.join(self.mods, "ModD"), "id-d", "Mod D", "Miscellaneous")
+        with open(os.path.join(self.workshop_dir, "library.xml"), "w", encoding="utf-8") as f:
+            f.write(LIBRARY)
+        with open(os.path.join(self.profiles, "Default.xml"), "w", encoding="utf-8") as f:
+            f.write(PROFILE)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def shop(self):
+        return workshop.Workshop(self.cd).load()
+
+    def profile_text(self):
+        with open(os.path.join(self.profiles, "Default.xml"), encoding="utf-8") as f:
+            return f.read()
+
+    def library_text(self):
+        with open(os.path.join(self.workshop_dir, "library.xml"), encoding="utf-8") as f:
+            return f.read()
+
+    def order(self):
+        return [item.mod_id for item in self.shop().load_profile().items]
+
+    def test_enable_disable_updates_profile_and_keeps_unknown_elements(self):
+        w = self.shop()
+        self.assertEqual(w.set_mod_active("id-a", True), [])
+        profile = w.load_profile()
+        self.assertTrue(profile.get("id-a").active)
+        text = self.profile_text()
+        self.assertIn("<ExtraProfileItem>keep</ExtraProfileItem>", text)
+        self.assertIn("<ExtraSetting>keep</ExtraSetting>", text)
+        self.assertIn("<OpenGLConfig>keep</OpenGLConfig>", text)
+        self.assertIn("<SomethingNew>kept</SomethingNew>", text)
+        self.assertEqual([item.mod_id for item in profile.items], ["id-a", "id-b", "id-c"])
+        w.set_mod_active("Mod A", False)
+        self.assertFalse(w.load_profile().get("id-a").active)
+        # Unknown elements survive the second save too.
+        self.assertIn("<ExtraSetting>keep</ExtraSetting>", self.profile_text())
+
+    def test_enable_installed_mod_missing_from_the_profile_adds_it_inactive_then_active(self):
+        w = self.shop()
+        self.assertNotIn("id-d", [item.mod_id for item in w.load_profile().items])
+        w.set_mod_active("id-d", True)
+        profile = w.load_profile()
+        self.assertEqual(profile.items[-1].mod_id, "id-d")
+        self.assertTrue(profile.items[-1].active)
+        self.assertEqual(profile.items[-1].name, "Mod D")
+        self.assertEqual(profile.items[-1].category, "Miscellaneous")
+        self.assertEqual(self.order(), ["id-a", "id-b", "id-c", "id-d"])
+
+    def test_enable_missing_mod_fails_without_changing_the_profile(self):
+        before = self.profile_text()
+        with self.assertRaises(workshop.WorkshopError):
+            self.shop().set_mod_active("id-c", True)
+        with self.assertRaises(workshop.WorkshopError):
+            self.shop().set_mod_active("No Such Mod", True)
+        self.assertEqual(self.profile_text(), before)
+
+    def test_move_up_and_down(self):
+        w = self.shop()
+        self.assertEqual(w.move_mod("id-b", 1), 3)
+        self.assertEqual(self.order(), ["id-a", "id-c", "id-b"])
+        self.assertEqual(w.move_mod("id-b", -1), 2)
+        self.assertEqual(self.order(), ["id-a", "id-b", "id-c"])
+        self.assertIn("<ExtraProfileItem>keep</ExtraProfileItem>", self.profile_text())
+
+    def test_move_refuses_to_break_order_constraints(self):
+        before = self.profile_text()
+        w = self.shop()
+        # Mod A must load before Mod B, so neither can cross the other.
+        with self.assertRaises(workshop.OrderConstraintError):
+            w.move_mod("id-a", 1)
+        with self.assertRaises(workshop.OrderConstraintError):
+            w.move_mod("id-b", -1)
+        self.assertEqual(self.profile_text(), before)
+        # Mod C has no constraint: it can move between the two.
+        self.assertEqual(w.move_mod("id-c", -1), 2)
+        self.assertEqual(self.order(), ["id-a", "id-c", "id-b"])
+        self.assertEqual(w.move_mod("id-c", -1), 1)
+        self.assertEqual(self.order(), ["id-c", "id-a", "id-b"])
+
+    def test_move_at_the_edges_changes_nothing(self):
+        w = self.shop()
+        with self.assertRaises(workshop.WorkshopError):
+            w.move_mod("id-a", -1)
+        with self.assertRaises(workshop.WorkshopError):
+            w.move_mod("id-c", 1)
+        self.assertEqual(self.order(), ["id-a", "id-b", "id-c"])
+
+    def test_configure_writes_profile_settings_and_validates(self):
+        w = self.shop()
+        options = {option.option.id: option.value for option in w.mod_options("id-a")}
+        self.assertEqual(options, {"GoldenOption": 0, "BattleColor": 0})
+        w.set_mod_settings("id-a", {"GoldenOption": 1, "BattleColor": 1})
+        settings = {setting.id: setting.value
+                    for setting in w.load_profile().get("id-a").settings}
+        self.assertEqual(settings, {"GoldenOption": 1, "BattleColor": 1})
+        self.assertIn("<ExtraSetting>keep</ExtraSetting>", self.profile_text())
+        for bad in ({"GoldenOption": 2}, {"BattleColor": 9}, {"Nope": 1}):
+            with self.subTest(bad=bad), self.assertRaises(workshop.WorkshopError):
+                w.set_mod_settings("id-a", bad)
+        self.assertEqual({setting.id: setting.value
+                          for setting in w.load_profile().get("id-a").settings},
+                         {"GoldenOption": 1, "BattleColor": 1})
+        with self.assertRaises(workshop.WorkshopError):
+            w.set_mod_settings("id-d", {"GoldenOption": 1})
+
+    def test_auto_sort_uses_category_order_and_constraints(self):
+        w = self.shop()
+        w.set_mod_active("id-d", True)
+        self.assertEqual(w.auto_sort(), ["id-d", "id-c", "id-a", "id-b"])
+        self.assertEqual(self.order(), ["id-d", "id-c", "id-a", "id-b"])
+        self.assertIn("<ExtraProfileItem>keep</ExtraProfileItem>", self.profile_text())
+
+    def test_remove_deletes_the_mod_and_keeps_unknown_library_elements(self):
+        w = self.shop()
+        result = w.remove_mod("Mod A")
+        self.assertEqual(result.profile_removed, 1)
+        self.assertEqual(result.files_deleted, ["old.tmp", "ModA"])
+        self.assertFalse(os.path.exists(os.path.join(self.mods, "ModA")))
+        self.assertFalse(w.load_profile().get("id-a"))
+        self.assertIsNone(w.load_library().get("id-a"))
+        text = self.library_text()
+        self.assertIn("<SomethingNew>kept</SomethingNew>", text)
+        self.assertIn("<Tail>keep</Tail>", text)
+        self.assertIn("<ExtraItemField>keep b</ExtraItemField>", text)
+        self.assertNotIn("Mod A", text)
+        self.assertEqual([mod.id for mod in self.shop().installed_view().missing], ["id-c"])
+        self.assertEqual([mod.id for mod in self.shop().installed_view().mods],
+                         ["id-b", "id-c", "id-d"])
+
+    def test_remove_locked_files_stay_in_pending_delete_and_are_retried(self):
+        from unittest import mock
+        w = self.shop()
+        with mock.patch("manager.library.remove_path", side_effect=OSError("in use")):
+            result = w.remove_mod("id-b")
+        self.assertEqual(result.pending_delete, ["ModB"])
+        self.assertTrue(os.path.isdir(os.path.join(self.mods, "ModB")))
+        self.assertIsNone(w.load_library().get("id-b"))
+        self.assertIn("<string>ModB</string>", self.library_text())
+        library_file = library.LibraryFile.load(os.path.join(self.workshop_dir, "library.xml"))
+        again = library_file.attempt_deletions(self.mods)
+        self.assertEqual(again.deleted, ["ModB"])
+        self.assertEqual(again.pending, [])
+        library_file.save()
+        self.assertFalse(os.path.exists(os.path.join(self.mods, "ModB")))
+        self.assertNotIn("<string>ModB</string>", self.library_text())
+
+    def test_remove_missing_mod_only_removes_the_profile_item(self):
+        before = self.library_text()
+        w = self.shop()
+        result = w.remove_mod("id-c")
+        self.assertEqual(result.profile_removed, 1)
+        self.assertEqual(result.files_deleted, [])
+        self.assertFalse(w.load_profile().get("id-c"))
+        self.assertEqual(self.library_text(), before)
+
+    def test_remove_refuses_paths_outside_the_library(self):
+        escape = os.path.join(self.cd, "pfx", "drive_c", "escape")
+        os.makedirs(escape)
+        with open(os.path.join(self.workshop_dir, "library.xml"), "r+", encoding="utf-8") as f:
+            text = f.read().replace("ModD", "../escape")
+            f.seek(0)
+            f.write(text)
+            f.truncate()
+        before = self.profile_text()
+        w = self.shop()
+        with self.assertRaises(workshop.WorkshopError):
+            w.remove_mod("id-d")
+        self.assertTrue(os.path.isdir(escape))
+        self.assertIsNotNone(w.load_library().get("id-d"))
+        self.assertEqual(self.profile_text(), before)
+
+    def test_library_put_updates_details_and_keeps_unknown_elements(self):
+        path = os.path.join(self.workshop_dir, "library.xml")
+        library_file = library.LibraryFile.load(path)
+        installed = library_file.get("id-a")
+        installed.mod.name = "Mod A Renamed"
+        installed.versions[0].details.version = number("2.0")
+        installed.versions[0].version = number("2.0")
+        installed.versions[0].location = "ModA2"
+        library_file.put(installed)
+        library_file.save()
+        again = workshop.parse_library(path)
+        self.assertEqual(again.get("id-a").mod.name, "Mod A Renamed")
+        self.assertEqual(str(again.get("id-a").version), "2.0")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("<ExtraItemField>keep</ExtraItemField>", text)
+        self.assertIn("<SomethingNew>kept</SomethingNew>", text)
+
+    def test_view_marks_profile_items_and_offers_options(self):
+        view = self.shop().installed_view()
+        by_id = {mod.id: mod for mod in view.mods}
+        self.assertTrue(by_id["id-a"].in_profile)
+        self.assertEqual(by_id["id-a"].options[0].id, "GoldenOption")
+        self.assertEqual(by_id["id-a"].settings[0].value, 0)
+        self.assertFalse(by_id["id-d"].in_profile)
+        self.assertTrue(by_id["id-c"].in_profile)
+        self.assertFalse(by_id["id-c"].found)
+
+    def test_pending_delete_dedupes_case_insensitively(self):
+        path = os.path.join(self.workshop_dir, "library.xml")
+        library_file = library.LibraryFile.load(path)
+        self.assertEqual(library_file.queue_pending_delete(["ModB", "modb"]), ["ModB"])
+        pending = library_file.root.find("PendingDelete")
+        self.assertEqual([entry.text for entry in pending.findall("string")],
+                         ["old.tmp", "ModB"])
+
+
 if __name__ == "__main__":
     unittest.main()
+

@@ -148,6 +148,13 @@ class Profile:
     def active_items(self):
         return [item for item in self.items if item.active]
 
+    def get(self, mod_id):
+        key = str(mod_id).strip().casefold()
+        for item in self.items:
+            if item.mod_id.strip().casefold() == key:
+                return item
+        return None
+
 
 @dataclass
 class Library:
@@ -157,3 +164,11 @@ class Library:
 
     def by_id(self):
         return {item.mod_id: item for item in self.items if item.mod_id}
+
+    def get(self, mod_id):
+        """The installed item with MOD_ID, ignoring the GUID's case."""
+        key = str(mod_id).strip().casefold()
+        for item in self.items:
+            if item.mod_id.strip().casefold() == key:
+                return item
+        return None

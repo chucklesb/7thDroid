@@ -9,14 +9,45 @@ import os
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
-from . import catalog, paths, xmlutil
-from .model import (InstalledItem, InstalledVersion, Library, Mod, Profile, ProfileItem,
-                    ProfileSetting, Subscription, number)
+from . import library, paths, xmlutil
+from .model import (ConfigOption, Library, Profile, ProfileItem, ProfileSetting, Subscription,
+                    number)
 from .package import PackageError, read_mod_info
 
 
 class WorkshopError(Exception):
     pass
+
+
+class OrderConstraintError(WorkshopError):
+    pass
+
+
+MOD_CATEGORY_ORDER = {
+    "miscellaneous": 0,
+    "animations": 1,
+    "battle models": 2,
+    "battle textures": 3,
+    "field models": 4,
+    "field textures": 5,
+    "gameplay": 6,
+    "media": 7,
+    "minigames": 8,
+    "spell textures": 9,
+    "user interface": 10,
+    "world models": 11,
+    "world textures": 12,
+    "shaders": 13,
+    "unknown": 14,
+}
+
+
+def category_order(category):
+    """7th Heaven's ModLoadOrder.Get: unknown categories load after every known one."""
+    name = (category or "").strip().casefold()
+    if not name:
+        return MOD_CATEGORY_ORDER["unknown"]
+    return MOD_CATEGORY_ORDER.get(name, MOD_CATEGORY_ORDER["unknown"])
 
 
 _PROFILE_NAME_INVALID = set('<>:"/\\|?*')
@@ -150,16 +181,18 @@ class Settings:
     def set_ff7_exe(self, value):
         xmlutil.set_text(self.root, "FF7Exe", value)
 
-    def set_subscriptions(self, subscriptions):
-        old = self.root.find("Subscriptions")
-        wrapper = ET.Element("Subscriptions")
-        for item in subscriptions:
-            node = ET.SubElement(wrapper, "Subscription")
-            if item.last_check:
-                ET.SubElement(node, "LastSuccessfulCheck").text = item.last_check
-            ET.SubElement(node, "FailureCount").text = str(item.failures)
-            ET.SubElement(node, "Url").text = item.url
-            ET.SubElement(node, "Name").text = item.name
+    @property
+    def subscribed_urls(self):
+        return xmlutil.strings(self.root, "SubscribedUrls")
+
+    def set_subscribed_urls(self, urls):
+        self._replace_strings("SubscribedUrls", urls)
+
+    def _replace_strings(self, tag, values):
+        old = self.root.find(tag)
+        wrapper = ET.Element(tag)
+        for value in values:
+            ET.SubElement(wrapper, "string").text = value
         if old is not None:
             children = list(self.root)
             position = children.index(old)
@@ -169,17 +202,60 @@ class Settings:
         else:
             self.root.append(wrapper)
 
+    def add_subscription(self, name, url):
+        """Add a subscription, updating the URL list the way 7th Heaven serializes it."""
+        subs = self.subscriptions
+        for subscription in subs:
+            if subscription.url.strip().casefold() == url.strip().casefold():
+                subscription.name = name or subscription.name
+                self.set_subscriptions(subs)
+                return subscription
+        subs.append(Subscription(name=name, url=url))
+        self.set_subscriptions(subs)
+        return subs[-1]
+
+    def remove_subscription(self, url_or_name):
+        key = str(url_or_name or "").strip().casefold()
+        kept = [subscription for subscription in self.subscriptions
+                if subscription.url.strip().casefold() != key
+                and subscription.name.strip().casefold() != key]
+        if len(kept) == len(self.subscriptions):
+            raise WorkshopError("No subscription matches %s." % url_or_name)
+        self.set_subscriptions(kept)
+
+    def set_subscriptions(self, subscriptions):
+        wrapper = self.root.find("Subscriptions")
+        nodes = {}
+        if wrapper is not None:
+            for node in wrapper.findall("Subscription"):
+                nodes[xmlutil.text(node, "Url").strip().casefold()] = node
+        else:
+            wrapper = ET.Element("Subscriptions")
+            self.root.append(wrapper)
+        wanted = set()
+        for item in subscriptions:
+            key = (item.url or "").strip().casefold()
+            if not key:
+                continue
+            wanted.add(key)
+            node = nodes.get(key)
+            if node is None:
+                node = ET.SubElement(wrapper, "Subscription")
+            xmlutil.set_text(node, "LastSuccessfulCheck", item.last_check)
+            xmlutil.set_text(node, "FailureCount", str(item.failures))
+            xmlutil.set_text(node, "Url", item.url)
+            xmlutil.set_text(node, "Name", item.name)
+        for key, node in nodes.items():
+            if key not in wanted:
+                wrapper.remove(node)
+        self.set_subscribed_urls([item.url for item in subscriptions if item.url])
+
     def save(self):
         xmlutil.write(self.tree, self.path)
 
 
-def parse_profile(path, name=""):
-    try:
-        tree = xmlutil.parse(path)
-    except (OSError, xmlutil.XmlError) as e:
-        raise WorkshopError(str(e)) from e
-    root = tree.getroot()
-    profile = Profile(name=name or os.path.splitext(os.path.basename(os.fspath(path)))[0])
+def _profile_from_root(root, name=""):
+    profile = Profile(name=name)
     items = root.find("Items")
     if items is not None:
         for node in items.findall("ProfileItem"):
@@ -200,6 +276,15 @@ def parse_profile(path, name=""):
     return profile
 
 
+def parse_profile(path, name=""):
+    try:
+        tree = xmlutil.parse(path)
+    except (OSError, xmlutil.XmlError) as e:
+        raise WorkshopError(str(e)) from e
+    root = tree.getroot()
+    return _profile_from_root(root, name or os.path.splitext(os.path.basename(os.fspath(path)))[0])
+
+
 def write_profile(profile, path):
     tree = ET.ElementTree(xmlutil.root("Profile"))
     items = ET.SubElement(tree.getroot(), "Items")
@@ -214,43 +299,205 @@ def write_profile(profile, path):
         ET.SubElement(node, "Name").text = item.name
         ET.SubElement(node, "Category").text = item.category
         ET.SubElement(node, "IsModActive").text = "true" if item.active else "false"
+    os.makedirs(os.path.dirname(os.fspath(path)), exist_ok=True)
     xmlutil.write(tree, path)
+
+
+class ProfileFile:
+    """A profile file's XML tree, edited in place so unknown elements survive."""
+
+    def __init__(self, path, name, tree=None):
+        self.path = os.fspath(path) if path else None
+        self.name = name
+        if tree is None:
+            tree = ET.ElementTree(xmlutil.root("Profile"))
+            ET.SubElement(tree.getroot(), "Items")
+        self.tree = tree
+        self.root = tree.getroot()
+        self.profile = _profile_from_root(self.root, name)
+
+    @classmethod
+    def load(cls, path, name=""):
+        try:
+            tree = xmlutil.parse(path)
+        except (OSError, xmlutil.XmlError) as e:
+            raise WorkshopError(str(e)) from e
+        return cls(path, name or os.path.splitext(os.path.basename(os.fspath(path)))[0], tree)
+
+    # -- tree helpers ---------------------------------------------------------------------
+
+    def _items(self, create=False):
+        node = self.root.find("Items")
+        if node is None and create:
+            node = ET.Element("Items")
+            self.root.insert(0, node)
+        return node
+
+    @staticmethod
+    def _settings(item_node, create=False):
+        node = item_node.find("Settings")
+        if node is None and create:
+            node = ET.Element("Settings")
+            children = list(item_node)
+            item_node.insert(1 if children else 0, node)
+        return node
+
+    def _node(self, mod_id):
+        items = self._items()
+        if items is None:
+            return None
+        key = str(mod_id).strip().casefold()
+        for node in items.findall("ProfileItem"):
+            if xmlutil.text(node, "ModID").casefold() == key:
+                return node
+        return None
+
+    def _refresh(self):
+        self.profile = _profile_from_root(self.root, self.name)
+        return self.profile
+
+    # -- reading --------------------------------------------------------------------------
+
+    def get(self, mod_id):
+        return self.profile.get(mod_id)
+
+    def index(self, mod_id):
+        key = str(mod_id).strip().casefold()
+        for position, item in enumerate(self.profile.items):
+            if item.mod_id.strip().casefold() == key:
+                return position
+        return None
+
+    def has(self, mod_id):
+        return self._node(mod_id) is not None
+
+    # -- writing --------------------------------------------------------------------------
+
+    def add(self, item):
+        """Append ITEM; a profile item for an already-listed mod is left alone."""
+        if self.has(item.mod_id):
+            return self._node(item.mod_id)
+        items = self._items(create=True)
+        node = ET.SubElement(items, "ProfileItem")
+        ET.SubElement(node, "ModID").text = item.mod_id
+        self._settings(node, create=True)
+        ET.SubElement(node, "Name").text = item.name
+        ET.SubElement(node, "Category").text = item.category
+        ET.SubElement(node, "IsModActive").text = "true" if item.active else "false"
+        self._refresh()
+        return node
+
+    def set_active(self, mod_id, active):
+        node = self._node(mod_id)
+        if node is None:
+            raise WorkshopError("The profile %s does not list %s." % (self.name, mod_id))
+        xmlutil.set_text(node, "IsModActive", "true" if active else "false")
+        self._refresh()
+
+    def set_name_category(self, mod_id, name=None, category=None):
+        node = self._node(mod_id)
+        if node is None:
+            return
+        if name is not None:
+            xmlutil.set_text(node, "Name", name)
+        if category is not None:
+            xmlutil.set_text(node, "Category", category)
+        self._refresh()
+
+    def set_settings(self, mod_id, settings):
+        node = self._node(mod_id)
+        if node is None:
+            raise WorkshopError("The profile %s does not list %s." % (self.name, mod_id))
+        wrapper = self._settings(node, create=True)
+        existing = {}
+        for entry in wrapper.findall("ProfileSetting"):
+            existing[xmlutil.text(entry, "ID").casefold()] = entry
+        keep = set()
+        for setting in settings:
+            key = str(setting.id).casefold()
+            entry = existing.get(key)
+            if entry is None:
+                entry = ET.SubElement(wrapper, "ProfileSetting")
+                ET.SubElement(entry, "ID").text = setting.id
+                ET.SubElement(entry, "Value").text = str(setting.value)
+            else:
+                xmlutil.set_text(entry, "ID", setting.id)
+                xmlutil.set_text(entry, "Value", str(setting.value))
+            keep.add(key)
+        for key, entry in existing.items():
+            if key not in keep:
+                wrapper.remove(entry)
+        self._refresh()
+
+    def move(self, mod_id, offset):
+        """Move the item OFFSET places; None when it would leave the list."""
+        items = self._items()
+        if items is None:
+            return None
+        nodes = list(items.findall("ProfileItem"))
+        node = self._node(mod_id)
+        if node is None:
+            raise WorkshopError("The profile %s does not list %s." % (self.name, mod_id))
+        index = nodes.index(node)
+        target = index + offset
+        if target < 0 or target >= len(nodes) or offset == 0:
+            return None
+        nodes.remove(node)
+        nodes.insert(target, node)
+        for other in list(items):
+            if other.tag == "ProfileItem":
+                items.remove(other)
+        for other in nodes:
+            items.append(other)
+        self._refresh()
+        return target
+
+    def set_order(self, mod_ids):
+        items = self._items()
+        if items is None:
+            return
+        nodes = {}
+        for node in items.findall("ProfileItem"):
+            nodes.setdefault(xmlutil.text(node, "ModID").casefold(), node)
+        ordered = []
+        for mod_id in mod_ids:
+            node = nodes.pop(str(mod_id).strip().casefold(), None)
+            if node is not None:
+                ordered.append(node)
+        ordered += list(nodes.values())
+        for node in list(items):
+            if node.tag == "ProfileItem":
+                items.remove(node)
+        for node in ordered:
+            items.append(node)
+        self._refresh()
+
+    def remove(self, mod_id):
+        """Remove every profile entry for MOD_ID; returns how many were removed."""
+        items = self._items()
+        if items is None:
+            return 0
+        key = str(mod_id).strip().casefold()
+        removed = [node for node in items.findall("ProfileItem")
+                   if xmlutil.text(node, "ModID").casefold() == key]
+        for node in removed:
+            items.remove(node)
+        if removed:
+            self._refresh()
+        return len(removed)
+
+    def save(self):
+        if not self.path:
+            raise WorkshopError("The profile has no file to save.")
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        xmlutil.write(self.tree, self.path)
 
 
 def parse_library(path):
     try:
-        tree = xmlutil.parse(path)
-    except (OSError, xmlutil.XmlError) as e:
+        return library.parse(path)
+    except library.LibraryError as e:
         raise WorkshopError(str(e)) from e
-    root = tree.getroot()
-    library = Library(default_update=xmlutil.text(root, "DefaultUpdate", "Notify"))
-    items = root.find("Items")
-    if items is not None:
-        for node in items.findall("InstalledItem"):
-            inst = InstalledItem(
-                mod_id=xmlutil.text(node, "ModID"),
-                cache_preview=xmlutil.text(node, "CachePreview"),
-                update_type=xmlutil.text(node, "UpdateType"),
-            )
-            details = node.find("CachedDetails")
-            if details is not None:
-                inst.mod = catalog.mod_from_element(details)
-            versions = node.find("Versions")
-            if versions is not None:
-                for version_node in versions.findall("InstalledVersion"):
-                    details_node = version_node.find("VersionDetails")
-                    version = InstalledVersion(
-                        details=catalog.version_from_element(details_node),
-                        location=xmlutil.text(version_node, "InstalledLocation"),
-                    )
-                    version.version = version.details.version
-                    inst.versions.append(version)
-            library.items.append(inst)
-    pending = root.find("PendingDelete")
-    if pending is not None:
-        library.pending_delete = [item.text.strip() for item in pending.findall("string")
-                                  if item.text and item.text.strip()]
-    return library
 
 
 @dataclass
@@ -267,6 +514,24 @@ class InstalledMod:
     found: bool = True
     missing_reason: str = ""
     preview: str = ""
+    in_profile: bool = False
+    settings: list = field(default_factory=list)
+    options: list = field(default_factory=list)
+
+
+@dataclass
+class ModOption:
+    option: ConfigOption = field(default_factory=ConfigOption)
+    value: int = 0
+
+
+@dataclass
+class ModRemoval:
+    mod_id: str = ""
+    profile_removed: int = 0
+    files_deleted: list = field(default_factory=list)
+    pending_delete: list = field(default_factory=list)
+    skipped: list = field(default_factory=list)
 
 
 @dataclass
@@ -303,6 +568,33 @@ def release_label(version):
     return _RELEASE_LABELS.get(version, "FINAL FANTASY VII")
 
 
+def _version_allowed(installed_version, require):
+    """CompatEntry.AppliesTo: Versions or a MinVersion/MaxVersion range."""
+    versions = (require.get("Versions") or "").strip()
+    minimum = (require.get("MinVersion") or "").strip()
+    maximum = (require.get("MaxVersion") or "").strip()
+    if not versions and not minimum and not maximum:
+        return True
+    listed = [number(entry) for entry in versions.replace(",", " ").split() if entry.strip()]
+    if listed and installed_version in listed:
+        return True
+    if minimum and installed_version >= number(minimum):
+        return True if not maximum else installed_version <= number(maximum)
+    if maximum and installed_version <= number(maximum):
+        return True
+    return False
+
+
+def _version_range(require):
+    parts = []
+    if (require.get("Versions") or "").strip():
+        parts.append(require.get("Versions").strip())
+    if (require.get("MinVersion") or "").strip() or (require.get("MaxVersion") or "").strip():
+        parts.append("%s-%s" % (require.get("MinVersion") or "any",
+                                require.get("MaxVersion") or "any"))
+    return " or ".join(parts) or "any"
+
+
 class Workshop:
     """The workshop of one 7th Heaven prefix."""
 
@@ -312,6 +604,8 @@ class Workshop:
         self.workshop = paths.workshop_dir(self.compatdata)
         self.settings = None
         self.library = None
+        self.library_file = None
+        self._modinfo_cache = {}
 
     def settings_path(self):
         return paths.settings_path(self.compatdata)
@@ -387,10 +681,33 @@ class Workshop:
                 self.library = parse_library(self.library_path())
         return self.library
 
+    def library_file_object(self):
+        """The editable library tree; the model stays the same object as load_library()."""
+        if self.library_file is None:
+            try:
+                self.library_file = library.LibraryFile.load_or_create(self.library_path())
+            except library.LibraryError as e:
+                raise WorkshopError(str(e)) from e
+            self.library = self.library_file.library
+        return self.library_file
+
     def library_folder(self):
         if self.settings is None:
             return None
         return paths.windows_to_linux(self.settings.library_location, self.drive_c)
+
+    def profile_file(self, name=None):
+        if self.settings is None:
+            self.load()
+        if name is None:
+            name = self.settings.current_profile
+        folder = paths.profiles_dir(self.compatdata)
+        found = _profile_stem(folder, name)
+        name = found or name
+        path = paths.profile_path(self.compatdata, name)
+        if os.path.isfile(path):
+            return ProfileFile.load(path, name)
+        return ProfileFile(path, name)
 
     def _location(self, installed):
         folder = self.library_folder()
@@ -398,16 +715,317 @@ class Workshop:
             return ""
         return os.path.join(folder, installed.location)
 
-    def _details(self, installed):
-        if installed.mod.name:
-            return installed.mod
-        location = self._location(installed)
+    def mod_info(self, mod_id):
+        """The installed mod's mod.xml, or None when its files are gone."""
+        record = self.load_library().get(mod_id)
+        if record is None:
+            return None
+        location = self._location(record)
         if not location or not os.path.exists(location):
-            return installed.mod
+            return None
+        key = location.casefold()
+        if key in self._modinfo_cache:
+            return self._modinfo_cache[key]
         try:
-            return read_mod_info(location, name=installed.mod.name or None).mod
+            info = read_mod_info(location)
         except (PackageError, OSError):
-            return installed.mod
+            info = None
+        self._modinfo_cache[key] = info
+        return info
+
+    def _details(self, installed):
+        info = self.mod_info(installed.mod_id)
+        if info is not None and info.mod.name:
+            return info.mod
+        return installed.mod
+
+    def installed_mod(self, mod_id):
+        """An installed mod's library record, or None."""
+        return self.load_library().get(mod_id)
+
+    # -- mod lookup ---------------------------------------------------------------------------
+
+    def resolve_mod(self, ref):
+        """(MOD_ID, InstalledItem or None) for an installed mod's ID or name."""
+        ref = str(ref or "").strip()
+        if not ref:
+            raise WorkshopError("A mod is needed.")
+        library = self.load_library()
+        profile = self.load_profile()
+        record = library.get(ref)
+        if record is not None:
+            return record.mod_id, record
+        item = profile.get(ref)
+        if item is not None:
+            return item.mod_id, library.get(item.mod_id)
+        matches = []
+        for entry in library.items:
+            details = self._details(entry)
+            if (details.name or entry.mod_id).strip().casefold() == ref.casefold():
+                matches.append((entry.mod_id, entry))
+        if not matches:
+            for entry in profile.items:
+                if (entry.name or entry.mod_id).strip().casefold() == ref.casefold():
+                    matches.append((entry.mod_id, library.get(entry.mod_id)))
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            raise WorkshopError("More than one installed mod is called %s." % ref)
+        raise WorkshopError("No installed mod is called %s." % ref)
+
+    def _name_of(self, profile, mod_id):
+        item = profile.get(mod_id)
+        if item is not None and item.name:
+            return item.name
+        record = self.load_library().get(mod_id)
+        if record is not None:
+            details = self._details(record)
+            return details.name or mod_id
+        return mod_id
+
+    # -- profile edits ------------------------------------------------------------------------
+
+    def set_mod_active(self, ref, active):
+        """Enable or disable a mod in the current profile. Returns requirement warnings."""
+        mod_id, record = self.resolve_mod(ref)
+        profile_file = self.profile_file()
+        item = profile_file.get(mod_id)
+        if active:
+            if record is None:
+                raise WorkshopError("The mod %s is not installed." % self._name_of(profile_file.profile, mod_id))
+            if item is None:
+                details = self._details(record)
+                profile_file.add(ProfileItem(mod_id=mod_id, name=details.name or mod_id,
+                                             category=details.category or "",
+                                             active=False))
+            profile_file.set_active(mod_id, True)
+            profile_file.save()
+            warnings = self.requirement_warnings(mod_id)
+            return warnings
+        if item is None or not item.active:
+            return []
+        profile_file.set_active(mod_id, False)
+        profile_file.save()
+        return []
+
+    def move_mod(self, ref, offset):
+        """Move a profile item OFFSET places; returns its new 1-based position."""
+        try:
+            offset = int(offset)
+        except (TypeError, ValueError):
+            raise WorkshopError("The move needs a whole number of places.")
+        if offset == 0:
+            raise WorkshopError("The mod did not move.")
+        mod_id, _record = self.resolve_mod(ref)
+        profile_file = self.profile_file()
+        index = profile_file.index(mod_id)
+        if index is None:
+            raise WorkshopError("The mod %s is not in the current profile." % self._name_of(
+                profile_file.profile, mod_id))
+        target = profile_file.move(mod_id, offset)
+        if target is None:
+            where = "top" if offset < 0 else "bottom"
+            raise WorkshopError("The mod is already at the %s of the load order." % where)
+        violations = self.order_violations(profile_file.profile)
+        if violations:
+            raise OrderConstraintError("\n".join(violations))
+        profile_file.save()
+        return target + 1
+
+    def order_violations(self, profile=None):
+        """Load-order constraints a profile breaks, as human-readable sentences."""
+        profile = profile or self.load_profile()
+        positions = {item.mod_id.strip().casefold(): index
+                     for index, item in enumerate(profile.items)}
+        messages = []
+        for item in profile.items:
+            position = positions.get(item.mod_id.strip().casefold())
+            info = self.mod_info(item.mod_id)
+            if info is None or position is None:
+                continue
+            name = self._name_of(profile, item.mod_id)
+            for target_id in info.order_before:
+                target = positions.get(target_id.strip().casefold())
+                if target is not None and position > target:
+                    messages.append("%s must load before %s (its mod.xml OrderConstraints)."
+                                    % (name, self._name_of(profile, target_id)))
+            for target_id in info.order_after:
+                target = positions.get(target_id.strip().casefold())
+                if target is not None and position < target:
+                    messages.append("%s must load after %s (its mod.xml OrderConstraints)."
+                                    % (name, self._name_of(profile, target_id)))
+        return messages
+
+    def auto_sort(self):
+        """Sort by 7th Heaven's category order, then honour mod.xml OrderConstraints."""
+        profile_file = self.profile_file()
+        profile = profile_file.profile
+        entries = []
+        for item in profile.items:
+            details = None
+            record = self.load_library().get(item.mod_id)
+            if record is not None:
+                details = self._details(record)
+            category = item.category or (details.category if details else "")
+            name = (details.name if details and details.name else item.name or item.mod_id)
+            entries.append((category_order(category), name.casefold(), item.mod_id))
+        ordered = [entry[2] for entry in sorted(entries)]
+        for mod_id in list(ordered):
+            info = self.mod_info(mod_id)
+            if info is None:
+                continue
+            for target_id in info.order_after:
+                key = target_id.strip().casefold()
+                if key not in [entry.casefold() for entry in ordered]:
+                    continue
+                target = next(i for i, entry in enumerate(ordered) if entry.casefold() == key)
+                position = next(i for i, entry in enumerate(ordered) if entry.casefold() == mod_id.casefold())
+                if target > position:
+                    ordered.pop(position)
+                    target = next(i for i, entry in enumerate(ordered) if entry.casefold() == key)
+                    ordered.insert(target + 1, mod_id)
+            for target_id in info.order_before:
+                key = target_id.strip().casefold()
+                if key not in [entry.casefold() for entry in ordered]:
+                    continue
+                target = next(i for i, entry in enumerate(ordered) if entry.casefold() == key)
+                position = next(i for i, entry in enumerate(ordered) if entry.casefold() == mod_id.casefold())
+                if target < position:
+                    ordered.pop(position)
+                    target = next(i for i, entry in enumerate(ordered) if entry.casefold() == key)
+                    ordered.insert(target, mod_id)
+        profile_file.set_order(ordered)
+        violations = self.order_violations(profile_file.profile)
+        if violations:
+            raise OrderConstraintError("\n".join(violations))
+        profile_file.save()
+        return ordered
+
+    def mod_options(self, ref):
+        """The mod's ConfigOptions with the value in effect (stored, or the mod.xml default)."""
+        mod_id, record = self.resolve_mod(ref)
+        info = self.mod_info(mod_id)
+        if info is None:
+            raise WorkshopError("Could not read %s's mod.xml." % self._name_of(
+                self.load_profile(), mod_id))
+        item = self.load_profile().get(mod_id)
+        stored = {}
+        if item is not None:
+            stored = {setting.id.strip().casefold(): setting.value for setting in item.settings}
+        options = []
+        for option in info.config_options:
+            value = stored.get(option.id.strip().casefold(), option.default)
+            options.append(ModOption(option=option, value=value))
+        return options
+
+    def set_mod_settings(self, ref, settings):
+        """Write per-mod ProfileSettings. SETTINGS is a mapping or ProfileSetting/tuple list."""
+        mod_id, _record = self.resolve_mod(ref)
+        info = self.mod_info(mod_id)
+        if info is None:
+            raise WorkshopError("Could not read %s's mod.xml." % self._name_of(
+                self.load_profile(), mod_id))
+        if isinstance(settings, dict):
+            pairs = list(settings.items())
+        else:
+            pairs = []
+            for setting in settings:
+                if isinstance(setting, ProfileSetting):
+                    pairs.append((setting.id, setting.value))
+                else:
+                    pairs.append((setting[0], setting[1]))
+        values = {}
+        for option_id, value in pairs:
+            option = info.option(option_id)
+            if option is None:
+                raise WorkshopError("%s has no option called %s." % (
+                    info.mod.name or mod_id, option_id))
+            try:
+                value = int(value)
+            except (TypeError, ValueError):
+                raise WorkshopError("%s needs a whole number." % option.name)
+            allowed = [entry.value for entry in option.values]
+            if allowed and value not in allowed:
+                raise WorkshopError("%s can only be %s." % (
+                    option.name, ", ".join(str(entry) for entry in allowed)))
+            if option.type.strip().lower() == "bool" and value not in (0, 1):
+                raise WorkshopError("%s is a yes/no option." % option.name)
+            values[option.id.strip().casefold()] = ProfileSetting(id=option.id, value=value)
+        ordered = [values[option.id.strip().casefold()] for option in info.config_options
+                   if option.id.strip().casefold() in values]
+        profile_file = self.profile_file()
+        if not profile_file.has(mod_id):
+            raise WorkshopError("The mod %s is not in the current profile." % (
+                info.mod.name or mod_id))
+        profile_file.set_settings(mod_id, ordered)
+        profile_file.save()
+        return ordered
+
+    def requirement_warnings(self, mod_id):
+        """Missing mods required by the mod's catalog entry or its mod.xml compatibility."""
+        record = self.load_library().get(mod_id)
+        if record is None:
+            return []
+        warnings = []
+        seen = set()
+        for requirement in record.mod.requirements:
+            key = requirement.mod_id.strip().casefold()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            if self.load_library().get(requirement.mod_id) is None:
+                warnings.append("Needs %s, which is not installed." % (
+                    requirement.description or requirement.mod_id))
+        info = self.mod_info(mod_id)
+        if info is not None and info.compatibility is not None:
+            for require in info.compatibility.findall("Require"):
+                required_id = (require.get("ModID") or "").strip()
+                key = required_id.casefold()
+                if not key or key in seen:
+                    continue
+                seen.add(key)
+                description = (require.text or "").strip() or required_id
+                installed = self.load_library().get(required_id)
+                if installed is None:
+                    warnings.append("Needs %s, which is not installed." % description)
+                elif not _version_allowed(installed.version, require):
+                    warnings.append("Needs %s version %s; %s is installed." % (
+                        description, _version_range(require), installed.version))
+        return warnings
+
+    # -- removal ------------------------------------------------------------------------------
+
+    def remove_mod(self, ref):
+        """Remove a mod from the current profile, the library and the library folder.
+
+        Files that can't be deleted yet (the game may hold them) stay in PendingDelete and are
+        retried on the next change. A profile entry whose library item is gone is only removed
+        from the profile.
+        """
+        mod_id, record = self.resolve_mod(ref)
+        profile_file = self.profile_file()
+        profile_removed = profile_file.remove(mod_id)
+        library_file = self.library_file_object()
+        locations = []
+        if record is not None:
+            locations = [version.location for version in record.versions if version.location]
+        for location in locations:
+            if library.safe_library_path(self.library_folder(), location) is None:
+                raise WorkshopError("Refusing to delete %s: it is outside the mod library."
+                                    % location)
+        removed = ModRemoval(mod_id=mod_id, profile_removed=profile_removed)
+        if record is not None:
+            library_file.remove(mod_id)
+            library_file.queue_pending_delete(locations)
+            deleted = library_file.attempt_deletions(self.library_folder())
+            removed.files_deleted = deleted.deleted
+            removed.pending_delete = deleted.pending
+            removed.skipped = deleted.skipped
+            library_file.save()
+            self.library = library_file.library
+        if profile_removed:
+            profile_file.save()
+        return removed
 
     def installed_view(self):
         view = InstalledView(
@@ -425,15 +1043,18 @@ class Workshop:
         seen = set()
         for index, item in enumerate(profile.items, start=1):
             seen.add(item.mod_id)
-            record = installed.get(item.mod_id)
+            record = library.get(item.mod_id)
             if record is None:
                 view.mods.append(InstalledMod(id=item.mod_id, name=item.name or item.mod_id,
-                                              active=item.active, order=index, found=False,
+                                              category=item.category, active=item.active,
+                                              order=index, found=False, in_profile=True,
+                                              settings=list(item.settings),
                                               missing_reason="not installed in the mod library"))
                 continue
             details = self._details(record)
             location = self._location(record)
             found = bool(location) and os.path.exists(location)
+            info = self.mod_info(record.mod_id) if found else None
             view.mods.append(InstalledMod(
                 id=item.mod_id,
                 name=details.name or item.name or item.mod_id,
@@ -445,14 +1066,19 @@ class Workshop:
                 order=index,
                 location=location,
                 found=found,
+                in_profile=True,
+                settings=list(item.settings),
+                options=list(info.config_options) if info else [],
                 missing_reason="" if found else "the mod's files are missing from the mod library",
                 preview=details.latest.preview_image,
             ))
-        extras = [record for mod_id, record in installed.items() if mod_id not in seen]
+        extras = [record for record in library.items
+                  if record.mod_id.strip().casefold() not in {mid.strip().casefold() for mid in seen}]
         for record in sorted(extras, key=lambda r: (r.mod.name or r.mod_id).casefold()):
             details = self._details(record)
             location = self._location(record)
             found = bool(location) and os.path.exists(location)
+            info = self.mod_info(record.mod_id) if found else None
             view.mods.append(InstalledMod(
                 id=record.mod_id,
                 name=details.name or record.mod_id,
@@ -464,6 +1090,8 @@ class Workshop:
                 order=0,
                 location=location,
                 found=found,
+                in_profile=False,
+                options=list(info.config_options) if info else [],
                 missing_reason="" if found else "the mod's files are missing from the mod library",
                 preview=details.latest.preview_image,
             ))
