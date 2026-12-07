@@ -853,14 +853,14 @@ class App(ui_gtk.Window):
                 (" · showing %d" % len(shown)) if len(shown) < len(mods) else ""), "muted"))
             for mod in shown:
                 record = installed.get(mod.id.strip().casefold())
-                detail = "v%s" % mod.latest.version
-                if record is not None:
-                    detail += " · installed v%s" % record.version
-                if mod.author:
-                    detail += " · %s" % mod.author
+                size = (ui_gtk.human_size(mod.latest.download_size)
+                        if mod.latest.download_size else "size unknown")
+                details = "%s · %s · %s%s" % (
+                    mod.author or "unknown author", mod.category or "Unknown category", size,
+                    " · installed v%s" % record.version if record is not None else "")
                 content.append(self.row(mod.name or mod.id,
                                         lambda m=mod: self.show_catalog_mod(m.id),
-                                        detail=detail))
+                                        detail=details))
             if len(shown) < len(mods):
                 content.append(self.button("Show more mods", self.show_more_catalogs))
         self.page_with_back("Catalogs", content)
@@ -892,6 +892,28 @@ class App(ui_gtk.Window):
         except (KeyError, workshop.WorkshopError):
             return None
 
+    @staticmethod
+    def _catalog_size(mod):
+        return ui_gtk.human_size(mod.latest.download_size) if mod.latest.download_size \
+            else "Unknown"
+
+    def _catalog_info(self, mod, installed):
+        rows = [
+            ("Name", mod.name or mod.id),
+            ("Author", mod.author or "Unknown"),
+            ("Release date", mod.latest.release_date or "Unknown"),
+            ("Category", mod.category or "Unknown"),
+            ("Version", str(mod.latest.version)),
+            ("Size", self._catalog_size(mod)),
+        ]
+        if mod.game_languages:
+            rows.append(("Game languages", ", ".join(mod.game_languages)))
+        if mod.tags:
+            rows.append(("Tags", ", ".join(mod.tags)))
+        rows.append(("Status", "Installed v%s" % installed.version
+                      if installed is not None else "Not installed"))
+        return "\n".join("%s: %s" % (name, value) for name, value in rows)
+
     def show_catalog_mod(self, mod_id):
         store = self.catalog_cache()
         mod = store.mod(mod_id)
@@ -900,42 +922,37 @@ class App(ui_gtk.Window):
             return
         installed = self._installed_record(mod.id)
         missing = self._missing_requirements(mod)
-        lines = ["Version %s" % mod.latest.version]
-        if mod.author:
-            lines.append("by %s" % mod.author)
-        if mod.category:
-            lines.append("Category: %s" % mod.category)
-        if mod.game_languages:
-            lines.append("Game languages: %s" % ", ".join(mod.game_languages))
-        if mod.tags:
-            lines.append("Tags: %s" % ", ".join(mod.tags))
-        if installed is not None:
-            lines.append("Installed: v%s" % installed.version)
-        if mod.latest.release_date:
-            lines.append("Released: %s" % mod.latest.release_date)
-        if mod.latest.download_size:
-            lines.append("Download: %s" % ui_gtk.human_size(mod.latest.download_size))
-        if mod.patches:
-            lines.append("Updatable with %d patch%s" % (
-                len(mod.patches), "" if len(mod.patches) == 1 else "es"))
+        content = [label(mod.name or mod.id, "page-title"),
+                   label("Mod Info", "step"),
+                   self.text_card(self._catalog_info(mod, installed))]
         if mod.description:
-            lines += ["", mod.description]
+            content += [label("Description", "step"), self.text_card(mod.description)]
         if mod.latest.release_notes:
-            lines += ["", "Release notes:", mod.latest.release_notes]
-        content = [label(mod.name or mod.id, "page-title"), label("\n".join(lines))]
+            content += [label("Release notes", "step"),
+                        self.text_card(mod.latest.release_notes)]
+        links = []
+        if mod.link:
+            links.append("Link: %s" % mod.link)
+        if mod.donation_link:
+            links.append("Donation link: %s" % mod.donation_link)
+        if links:
+            content += [label("Links", "step"), self.text_card("\n".join(links))]
+        content.append(label("Preview", "step"))
         image = Gtk.Image()
         image.set_halign(Gtk.Align.START)
         if mod.latest.preview_image.lower().startswith(("http://", "https://")):
             content.append(image)
             self._load_preview(mod.latest.preview_image, image)
+        else:
+            content.append(label("No preview image.", "muted"))
         if missing:
             content.append(self.text_card("\n".join(
                 "This mod needs %s, which is not installed." % entry for entry in missing)))
         newer = installed is None or installed.version < mod.latest.version
         if newer:
-            action = self.button("Update to v%s" % mod.latest.version if installed else "Install",
-                                 lambda: self.start_install(mod.id), primary=True)
-            content.append(action)
+            content.append(self.button(
+                "Update to v%s" % mod.latest.version if installed else "Install",
+                lambda: self.start_install(mod.id), primary=True))
         elif installed is not None:
             content.append(label("Installed v%s; there is no newer version in the catalog."
                                  % installed.version, "muted"))

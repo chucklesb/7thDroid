@@ -310,7 +310,10 @@ class Window:
         texts.set_valign(Gtk.Align.CENTER)
         texts.pack_start(label(text), False, False, 0)
         if detail:
-            texts.pack_start(label(detail, "muted"), False, False, 0)
+            details = detail if isinstance(detail, (list, tuple)) else [detail]
+            for line in details:
+                if line:
+                    texts.pack_start(label(line, "muted"), False, False, 0)
         inner.pack_start(texts, True, True, 0)
         if chevron:
             mark = label("›", "chevron", wrap=False)
