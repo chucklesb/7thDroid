@@ -90,6 +90,9 @@ class App(ui_gtk.Window):
     def start_task(self, args, on_success=None):
         if self.task is not None:
             return
+        if self.download is not None or self.catalog_refreshing:
+            self.show_message("Busy", "Wait for the download or catalog refresh to finish first.")
+            return
         self.drain_replies()
         env = dict(os.environ)
         env["SEVENTHDROID_UI"] = "%d %d %d" % (os.getpid(), self.channel.request_fd,
