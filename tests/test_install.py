@@ -303,11 +303,12 @@ class DownloadTest(unittest.TestCase):
         with open(self.path, "rb") as f:
             self.assertEqual(f.read(), RangeHandler.data)
 
-    def test_wrong_size_deletes_the_file(self):
+    def test_stale_catalog_size_keeps_the_file(self):
+        # Enhanced Stock UI's catalog says 43 KB for a 61 MB archive; 7th Heaven ignores this.
         task = download.Download([self.base + "/mod"], self.path, expected_size=12)
-        with self.assertRaises(download.DownloadError):
-            task.run()
-        self.assertFalse(os.path.exists(self.path))
+        task.run()
+        self.assertTrue(os.path.isfile(self.path))
+        self.assertEqual(task.size_mismatch, (12, len(RangeHandler.data)))
 
     def test_tries_the_next_link(self):
         task = download.Download([self.base + "/missing", self.base + "/mod"], self.path,

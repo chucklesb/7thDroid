@@ -427,9 +427,9 @@ class _Builder:
                 continue
             conditions = {}
             for child in conditional.conditions:
-                key = child.get("ApplyTo")
-                if key is None:
-                    raise ProfileError("a <Conditional> child has no ApplyTo")
+                # An old-style <Conditional> has no ApplyTo: 7th Heaven stores it as "" and
+                # AppWrapper falls back to it for every file in the folder.
+                key = child.get("ApplyTo") or ""
                 conditions[key] = self._conditional(child)
             conditionals.append(ConditionalFolder(folder=conditional.folder,
                                                   conditions=conditions))

@@ -12,8 +12,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = os.path.join(REPO, "lib")
 sys.path.insert(0, LIB)
 
-from manager import nrbf, paths, runtime, workshop  # noqa: E402
-from manager.model import ProfileSetting  # noqa: E402
+from manager import library, nrbf, package, paths, runtime, workshop  # noqa: E402
+from manager.model import InstalledItem, InstalledVersion, ProfileItem, ProfileSetting  # noqa: E402
 from runtime_fixtures import golden_profile, load_golden, make_prefix  # noqa: E402
 
 class NrbfTests(unittest.TestCase):
@@ -162,6 +162,38 @@ class BuilderTests(unittest.TestCase):
         built = runtime.build_runtime_profile(self.shop, profile)
         self.assertEqual(built.mods[0].extra_folders, ["always", "optional"])
         self.assertEqual(built.mods[0].conditionals, [])
+
+    def test_legacy_conditional_without_applyto_applies_to_every_file(self):
+        folder = os.path.join(self.shop.library_folder(), "Legacy Conditional")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "mod.xml"), "w", encoding="utf-8") as f:
+            f.write("""<?xml version="1.0" encoding="utf-8"?>
+<ModInfo>
+  <ID>aaaaaaaa-1111-2222-3333-444444444444</ID>
+  <Name>Legacy Conditional</Name>
+  <Version>1.0</Version>
+  <Conditional Folder="legacy">
+    <RuntimeVar Var="Byte:0x719C60" Values="233..233" />
+  </Conditional>
+</ModInfo>
+""")
+        info = package.read_mod_info(folder)
+        item = InstalledItem(mod_id=info.mod.id, mod=info.mod,
+                             versions=[InstalledVersion(details=info.mod.latest,
+                                                        location="Legacy Conditional")])
+        library_file = library.LibraryFile.load_or_create(self.shop.library_path())
+        library_file.put(item)
+        library_file.save()
+        profile_file = self.shop.profile_file()
+        profile_file.add(ProfileItem(mod_id=info.mod.id, name="Legacy Conditional",
+                                     category="Gameplay", active=True))
+        profile_file.save()
+        shop = workshop.Workshop(self.compatdata).load()
+        built = runtime.build_runtime_profile(shop, shop.load_profile())
+        legacy = next(mod for mod in built.mods if mod.base_folder.endswith("Legacy Conditional"))
+        self.assertEqual(len(legacy.conditionals), 1)
+        self.assertEqual(legacy.conditionals[0].folder, "legacy")
+        self.assertIsInstance(legacy.conditionals[0].conditions[""], runtime.RuntimeVar)
 
     def test_log_and_options_are_written(self):
         profile = runtime.RuntimeProfile(

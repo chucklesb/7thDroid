@@ -417,22 +417,26 @@ class ProfileFile:
         wrapper = self._settings(node, create=True)
         existing = {}
         for entry in wrapper.findall("ProfileSetting"):
-            existing[xmlutil.text(entry, "ID").casefold()] = entry
+            existing.setdefault(xmlutil.text(entry, "ID").casefold(), []).append(entry)
         keep = set()
         for setting in settings:
             key = str(setting.id).casefold()
-            entry = existing.get(key)
-            if entry is None:
+            entries = existing.get(key)
+            if entries:
+                entry = entries[0]
+                xmlutil.set_text(entry, "ID", setting.id)
+                xmlutil.set_text(entry, "Value", str(setting.value))
+                for duplicate in entries[1:]:
+                    wrapper.remove(duplicate)
+            else:
                 entry = ET.SubElement(wrapper, "ProfileSetting")
                 ET.SubElement(entry, "ID").text = setting.id
                 ET.SubElement(entry, "Value").text = str(setting.value)
-            else:
-                xmlutil.set_text(entry, "ID", setting.id)
-                xmlutil.set_text(entry, "Value", str(setting.value))
             keep.add(key)
-        for key, entry in existing.items():
+        for key, entries in existing.items():
             if key not in keep:
-                wrapper.remove(entry)
+                for entry in entries:
+                    wrapper.remove(entry)
         self._refresh()
 
     def move(self, mod_id, offset):
@@ -957,8 +961,12 @@ class Workshop:
             if option.type.strip().lower() == "bool" and value not in (0, 1):
                 raise WorkshopError("%s is a yes/no option." % option.name)
             values[option.id.strip().casefold()] = ProfileSetting(id=option.id, value=value)
-        ordered = [values[option.id.strip().casefold()] for option in info.config_options
-                   if option.id.strip().casefold() in values]
+        ordered, seen = [], set()
+        for option in info.config_options:
+            key = option.id.strip().casefold()
+            if key in values and key not in seen:
+                ordered.append(values[key])
+                seen.add(key)
         profile_file = self.profile_file()
         if not profile_file.has(mod_id):
             raise WorkshopError("The mod %s is not in the current profile." % (

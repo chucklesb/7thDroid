@@ -819,6 +819,21 @@ class InstalledEditsTest(unittest.TestCase):
         with self.assertRaises(workshop.WorkshopError):
             w.set_mod_settings("id-d", {"GoldenOption": 1})
 
+    def test_duplicate_option_ids_collapse_to_one_profile_setting(self):
+        path = os.path.join(self.profiles, "Default.xml")
+        # Simulate section headers that reuse an ID: two entries with the same ID.
+        text = self.profile_text().replace(
+            "<Settings /><Name>Mod B</Name>",
+            "<Settings><ProfileSetting><ID>Menu Options</ID><Value>0</Value></ProfileSetting>"
+            "<ProfileSetting><ID>Menu Options</ID><Value>0</Value></ProfileSetting></Settings>"
+            "<Name>Mod B</Name>")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        w = self.shop()
+        w.set_mod_settings("id-b", {"GoldenOption": 1, "BattleColor": 1})
+        settings = [(s.id, s.value) for s in w.load_profile().get("id-b").settings]
+        self.assertEqual(settings, [("GoldenOption", 1), ("BattleColor", 1)])
+
     def test_auto_sort_uses_category_order_and_constraints(self):
         w = self.shop()
         w.set_mod_active("id-d", True)

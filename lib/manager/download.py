@@ -32,6 +32,7 @@ class Download:
         self.retries = retries
         self.progress = progress or (lambda done, total: None)
         self.cancel = cancel or (lambda: False)
+        self.size_mismatch = None
         self._cancelled = False
 
     def run(self):
@@ -111,9 +112,10 @@ class Download:
                         self.progress(done, total)
         size = self._size()
         if self.expected_size and size != self.expected_size:
-            self._remove()
-            raise DownloadError("The download is %d bytes; the catalog says %d."
-                                % (size, self.expected_size))
+            # 7th Heaven's DownloadSize is display metadata, not a hash: catalogs often leave it
+            # stale (Enhanced Stock UI says 43 KB for a 61 MB archive). Keep the file; the
+            # installer validates that it really is a readable .iro/archive.
+            self.size_mismatch = (self.expected_size, size)
         if self.progress:
             self.progress(size, size)
 
