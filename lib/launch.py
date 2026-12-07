@@ -5,12 +5,14 @@ The shell task `7thdroid.sh --play` uses this to copy AppWrapper's DLLs, write
 `.7thWrapperProfile` and work out the mod FFNx flags; it cleans up after the game exits.
 
     python3 lib/launch.py prepare COMPATDATA
+    python3 lib/launch.py game-prepare COMPATDATA
     python3 lib/launch.py flags COMPATDATA
     python3 lib/launch.py exe COMPATDATA
     python3 lib/launch.py cleanup GAME_FOLDER
 
 `prepare` prints `mods N` when N active mods were written, or `vanilla` when the game should
-start without the wrapper.
+start without the wrapper. `game-prepare` is 7th Heaven's first-Play preparation: the 2026/GOG
+workingdir executables, `direct` folders, the 4 GB patch, the control file and Steam app ids.
 """
 
 import argparse
@@ -49,15 +51,19 @@ def _shop(compatdata):
 def launch_executable(shop):
     """The language executable 7th Heaven starts (`GetLaunchExecutablePath`)."""
     settings = shop.settings
+    folder = paths.game_folder(settings.ff7_exe, shop.drive_c)
+    if not folder:
+        raise LaunchError("FF7Exe in 7th Heaven's settings is not on a drive of this prefix")
     exe = settings.ff7_exe
     if settings.ff7_version in ("SteamReRelease", "WindowsStore", "GOG"):
+        # 7th Heaven runs the language executable inside ff7/workingdir, including before its own
+        # first Play has moved FF7Exe there.
         selected = runtime.normalize_language(
             settings.game_launch_settings.get("SelectedGameLanguage", "en"))
         name = "ff7_ja.exe" if selected == "ja" else "ff7_en.exe"
-        candidate = runtime.windows_join(runtime.windows_dirname(exe), name)
-        candidate_linux = paths.windows_to_linux(candidate, shop.drive_c)
-        if candidate_linux and os.path.isfile(candidate_linux):
-            exe = candidate
+        candidate = os.path.join(folder, name)
+        if os.path.isfile(candidate):
+            exe = paths.linux_to_windows(candidate, shop.drive_c)
     linux = paths.windows_to_linux(exe, shop.drive_c)
     if not linux:
         raise LaunchError("FF7Exe in 7th Heaven's settings is not on a drive of this prefix")
@@ -68,6 +74,201 @@ def launch_executable(shop):
 
 def game_folder(shop):
     return os.path.dirname(launch_executable(shop))
+
+
+DIRECT_FOLDERS = [
+    "battle", "char", "chocobo", "coaster", "condor", "cr", "disc", "flevel", "high",
+    "magic", "menu", "midi", "moviecam", "snowboard", "sub", "world",
+]
+DIRECT_PATHS = ["direct"] + ["direct/" + part for part in DIRECT_FOLDERS] + ["mods/Textures"]
+LARGE_ADDRESS_AWARE = 0x0020
+
+
+def create_missing_directories(folder, dry_run=False):
+    """7th Heaven's `CreateMissingDirectories`: `direct/*` and `mods/Textures`."""
+    created = []
+    for name in DIRECT_PATHS:
+        path = os.path.join(folder, *name.split("/"))
+        if not os.path.isdir(path):
+            created.append(name)
+            if not dry_run:
+                os.makedirs(path, exist_ok=True)
+    return created
+
+
+def english_installed(folder):
+    """7th Heaven's `IsEnglishGameInstalled`: mods only work with the English field archive."""
+    return os.path.isfile(os.path.join(folder, "data", "field", "flevel.lgp"))
+
+
+def patch_4gb(path, dry_run=False):
+    """Set IMAGE_FILE_LARGE_ADDRESS_AWARE, 7th Heaven's 4 GB patch.
+
+    Returns "patched", "already" or "dry-run". The original executable is kept once as
+    `<name>.7thdroid-bak` before it is first changed.
+    """
+    with open(path, "rb") as f:
+        data = bytearray(f.read())
+    if len(data) < 0x40 or data[:2] != b"MZ":
+        return "not-pe"
+    offset = int.from_bytes(data[0x3C:0x40], "little")
+    if data[offset:offset + 4] != b"PE\0\0" or len(data) < offset + 24:
+        return "not-pe"
+    characteristics = offset + 4 + 18
+    value = int.from_bytes(data[characteristics:characteristics + 2], "little")
+    if value & LARGE_ADDRESS_AWARE:
+        return "already"
+    if dry_run:
+        return "dry-run"
+    backup = path + ".7thdroid-bak"
+    if not os.path.exists(backup):
+        shutil.copy2(path, backup)
+    data[characteristics:characteristics + 2] = (value | LARGE_ADDRESS_AWARE).to_bytes(2, "little")
+    temporary = path + ".7thdroid"
+    with open(temporary, "wb") as f:
+        f.write(data)
+    shutil.copystat(path, temporary)
+    os.replace(temporary, path)
+    return "patched"
+
+
+def input_config_target(shop, folder):
+    """Where 7th Heaven puts `ff7input.cfg`: the 2013 Steam user folder, else the game folder."""
+    settings = shop.settings
+    if settings.ff7_version == "Steam":
+        return os.path.join(shop.drive_c, "users", "steamuser", "Documents", "Square Enix",
+                            "FINAL FANTASY VII Steam", "ff7input.cfg")
+    return os.path.join(folder, "ff7input.cfg")
+
+
+def copy_input_config(shop, folder, dry_run=False):
+    """Copy 7th Heaven's selected `ff7input.cfg` once, without replacing a user's own remap."""
+    name = shop.settings.game_launch_settings.get("InGameConfigOption", "").strip()
+    if not name:
+        return "none"
+    source = os.path.join(shop.drive_c, "7th Heaven", "Resources", "Controls", name)
+    if not os.path.isfile(source):
+        return "missing"
+    target = input_config_target(shop, folder)
+    if not target:
+        return "no-user-folder"
+    if os.path.exists(target):
+        return "kept"
+    if dry_run:
+        return "dry-run"
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    shutil.copy2(source, target)
+    return "copied"
+
+
+def write_steam_appid(folder, appid="39140", dry_run=False):
+    """The 2013 Steam release looks for `steam_appid.txt` beside the game."""
+    path = os.path.join(folder, "steam_appid.txt")
+    if os.path.isfile(path):
+        return "kept"
+    if dry_run:
+        return "dry-run"
+    with open(path, "w", encoding="ascii") as f:
+        f.write(appid)
+    return "written"
+
+
+def rerelease_game_folder(shop):
+    """`ff7/workingdir` for the 2026 Steam, GOG and Windows Store releases.
+
+    7th Heaven's settings can name the top `FFVII.exe` launcher before the first Play moves
+    FF7Exe inside; this is the folder those releases run the game and its data from.
+    """
+    folder = paths.game_folder(shop.settings.ff7_exe, shop.drive_c)
+    if not folder:
+        raise LaunchError("FF7Exe in 7th Heaven's settings is not on a drive of this prefix")
+    if os.path.basename(folder) == "workingdir":
+        return folder
+    nested = os.path.join(folder, "ff7", "workingdir")
+    if os.path.isdir(nested):
+        return nested
+    raise LaunchError(
+        "The 2026/GOG layout is missing ff7/workingdir under %s. Start the game's launcher once, "
+        "then play again." % folder)
+
+
+def ensure_rerelease_game(folder, version, dry_run=False):
+    """7th Heaven's `EnsureRereleaseGameDirectoryIsReady`.
+
+    The 2026 Steam, GOG and Windows Store releases ship the game's executables under
+    `resources/ff7_1.02` rather than in `ff7/workingdir`; the first Play copies them in and, for
+    the Steam re-release, writes its app id. The Japanese kernel window fills in a missing one.
+    """
+    resources = os.path.normpath(os.path.join(folder, "..", "resources", "ff7_1.02"))
+    report = []
+    for source_name, target_name in (("ff7_en", "ff7_en.exe"), ("ff7_ja", "ff7_ja.exe")):
+        target = os.path.join(folder, target_name)
+        if os.path.isfile(target):
+            continue
+        source = os.path.join(resources, source_name)
+        if not os.path.isfile(source):
+            raise LaunchError(
+                "The game is missing %s and %s has no %s to copy." % (target_name, resources,
+                                                                      source_name))
+        report.append("copied " + target_name)
+        if not dry_run:
+            shutil.copy2(source, target)
+    window = os.path.join(folder, "data", "kernel", "window.bin")
+    japanese = os.path.join(folder, "data", "lang-ja", "kernel", "window.bin")
+    if not os.path.isfile(window) and os.path.isfile(japanese):
+        report.append("copied data/kernel/window.bin")
+        if not dry_run:
+            os.makedirs(os.path.dirname(window), exist_ok=True)
+            shutil.copy2(japanese, window)
+    if version == "SteamReRelease":
+        written = write_steam_appid(folder, "3837340", dry_run)
+        if written != "kept":
+            report.append("steam_appid.txt %s" % written)
+    return report
+
+
+def game_prepare(shop, dry_run=False):
+    """Make the game folder ready for mods, as 7th Heaven does before its first Play.
+
+    Returns a report dict. A non-English install is fatal when the current profile has active
+    mods, because the mods only work with the English game files; a vanilla launch is left alone.
+    """
+    settings = shop.settings
+    version = settings.ff7_version
+    rerelease = []
+    if version in ("SteamReRelease", "WindowsStore", "GOG"):
+        folder = rerelease_game_folder(shop)
+        rerelease = ensure_rerelease_game(folder, version, dry_run)
+    else:
+        folder = game_folder(shop)
+    mods = [item for item in shop.load_profile().items if item.active]
+    try:
+        patch = patch_4gb(launch_executable(shop), dry_run)
+    except LaunchError:
+        if not dry_run or version not in ("SteamReRelease", "WindowsStore", "GOG"):
+            raise
+        # A dry run hasn't copied the 2026/GOG executable yet. Read the source it would copy,
+        # so the report still says whether the 4 GB flag is already there.
+        language = runtime.normalize_language(
+            settings.game_launch_settings.get("SelectedGameLanguage", "en"))
+        name = "ff7_ja" if language == "ja" else "ff7_en"
+        source = os.path.normpath(os.path.join(folder, "..", "resources", "ff7_1.02", name))
+        patch = patch_4gb(source, True) if os.path.isfile(source) else "dry-run"
+    report = {
+        "folder": folder,
+        "rerelease": rerelease,
+        "english": "ok" if english_installed(folder) else "missing",
+        "directories": create_missing_directories(folder, dry_run),
+        "4gb": patch,
+        "input": copy_input_config(shop, folder, dry_run),
+    }
+    if report["english"] == "missing" and mods:
+        raise LaunchError(
+            "FINAL FANTASY VII is not an English install: data/field/flevel.lgp is missing. "
+            "7th Heaven's mods only support the English game files.")
+    if version == "Steam":
+        report["steam_appid"] = write_steam_appid(folder, dry_run=dry_run)
+    return report
 
 
 def wrapper_source(shop):
@@ -169,6 +370,9 @@ def main(argv=None):
     prepare_parser.add_argument("compatdata")
     prepare_parser.add_argument("--dry-run", action="store_true")
     prepare_parser.add_argument("--log", help="write AppWrapper's detailed startup log here")
+    game_parser = sub.add_parser("game-prepare")
+    game_parser.add_argument("compatdata")
+    game_parser.add_argument("--dry-run", action="store_true")
     clean = sub.add_parser("cleanup")
     clean.add_argument("folder")
     args = parser.parse_args(argv)
@@ -178,6 +382,28 @@ def main(argv=None):
         return 0
     try:
         shop = _shop(args.compatdata)
+        if args.command == "game-prepare":
+            report = game_prepare(shop, dry_run=args.dry_run)
+            print("Game folder: %s" % report["folder"])
+            if report.get("rerelease"):
+                print("2026/GOG game files: %s" % ", ".join(report["rerelease"]))
+            if report["directories"]:
+                print("Game directories: %s %s" % (
+                    "would create" if args.dry_run else "created",
+                    ", ".join(report["directories"])))
+            else:
+                print("Game directories: all present")
+            print("4 GB patch: %s" % {"patched": "applied", "already": "already applied",
+                                      "dry-run": "would apply",
+                                      "not-pe": "not a Windows executable"}[report["4gb"]])
+            print("Input configuration: %s" % {
+                "copied": "copied", "kept": "kept the existing ff7input.cfg",
+                "dry-run": "would copy", "none": "no selection in 7th Heaven's settings",
+                "missing": "7th Heaven's selected control file is missing",
+                "no-user-folder": "no Steam user folder for the 2013 release"}[report["input"]])
+            if "steam_appid" in report:
+                print("steam_appid.txt: %s" % report["steam_appid"])
+            return 0
         if args.command == "prepare":
             profile, _ = prepare(shop, dry_run=args.dry_run, log_file=args.log)
             print("mods %d" % len(profile.mods) if profile.mods else "vanilla")

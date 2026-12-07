@@ -50,4 +50,19 @@
     <H>600</H>
     <State>Normal</State>
   </MainWindow>
+  <GameLaunchSettings>
+    <AutoUpdateDiscPath>true</AutoUpdateDiscPath>
+    <DisableReunionOnLaunch>true</DisableReunionOnLaunch>
+    <ReverseSpeakers>false</ReverseSpeakers>
+    <LogarithmicVolumeControl>true</LogarithmicVolumeControl>
+    <SelectedSoundDevice>00000000-0000-0000-0000-000000000000</SelectedSoundDevice>
+    <SelectedMidiData>GENERAL_MIDI</SelectedMidiData>
+    <ShowLauncherWindow>true</ShowLauncherWindow>
+    <HasDisplayedOggMusicWarning>false</HasDisplayedOggMusicWarning>
+    <HasDisplayedMovieWarning>false</HasDisplayedMovieWarning>
+    <EnablePs4ControllerService>false</EnablePs4ControllerService>
+    <SelectedGameLanguage>en</SelectedGameLanguage>
+    <EnableGamepadPolling>false</EnableGamepadPolling>
+    <InGameConfigOption>[Default] Steam KB+PlayStation (Stock).cfg</InGameConfigOption>
+  </GameLaunchSettings>
 </Settings>

@@ -701,6 +701,12 @@ cleanup
 echo "Windows instead of a terminal (AppImage): the menu installs, then offers the rest"
 fixture
 heroic_game
+GAME_SRC="$T/Games/Heroic/FINAL FANTASY VII"
+mkdir -p "$GAME_SRC/ff7/workingdir/data/field" "$GAME_SRC/ff7/workingdir/data/lang-ja/kernel" \
+  "$GAME_SRC/ff7/resources/ff7_1.02"
+touch "$GAME_SRC/ff7/workingdir/data/field/flevel.lgp"
+printf 'stub' > "$GAME_SRC/ff7/resources/ff7_1.02/ff7_en"
+printf 'stub' > "$GAME_SRC/ff7/resources/ff7_1.02/ff7_ja"
 ARGS=(--version stable)
 # menu: Install; warning: Continue; the Heroic copy; copy the game: yes; menu: closed
 check "installer succeeds" windowed 7thdroid.sh 0 yes 0 yes
@@ -729,10 +735,10 @@ ARGS=()
 check "menu: launch" windowed 7thdroid.sh 0
 check "menu launched 7th Heaven in its prefix" grep -q $'^waitforexitandrun\t'"${CD##*/}"$'\t7th Heaven.exe' "$STUB_LOG"
 check "no FFNx.toml yet: settings apply next time" grep -q 'apply from the next launch' "$T/out.log"
-printf 'renderer_backend = 0\nenable_steam_achievements = true\n' > "$CD/pfx/drive_c/FINAL FANTASY VII/FFNx.toml"
+printf 'renderer_backend = 0\nenable_steam_achievements = true\n' > "$CD/pfx/drive_c/FINAL FANTASY VII/ff7/workingdir/FFNx.toml"
 check "menu: launch again" windowed 7thdroid.sh 0
-check "Vulkan in place of Auto" grep -qx 'renderer_backend = 5' "$CD/pfx/drive_c/FINAL FANTASY VII/FFNx.toml"
-check "Steam Compatibility off" grep -qx 'enable_steam_achievements = false' "$CD/pfx/drive_c/FINAL FANTASY VII/FFNx.toml"
+check "Vulkan in place of Auto" grep -qx 'renderer_backend = 5' "$CD/pfx/drive_c/FINAL FANTASY VII/ff7/workingdir/FFNx.toml"
+check "Steam Compatibility off" grep -qx 'enable_steam_achievements = false' "$CD/pfx/drive_c/FINAL FANTASY VII/ff7/workingdir/FFNx.toml"
 check "menu: uninstall declined" windowed 7thdroid.sh 6 cancel cancel 7
 check "declining keeps everything" test -f "$CD/pfx/drive_c/7th Heaven/7th Heaven.exe"
 check "the uninstall warning" grep -qF 'WARNING: THIS WILL PERMANENTLY DELETE ANY FF7 SAVES IN THE 7TH HEAVEN PREFIX.' "$T/ui.log"

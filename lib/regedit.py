@@ -29,7 +29,12 @@ def render(value):
         return '"%s"' % escape(data)
     if kind == "dword":
         return "dword:%08x" % (int(data, 0) & 0xFFFFFFFF)
-    raise ValueError("unsupported value %r (use str:TEXT or dword:NUMBER)" % value)
+    if kind == "hex":
+        digits = re.sub(r"[\s,\-]", "", data)
+        if len(digits) % 2:
+            raise ValueError("hex values need an even number of digits: %r" % data)
+        return "hex:" + ",".join("%02x" % byte for byte in bytes.fromhex(digits))
+    raise ValueError("unsupported value %r (use str:TEXT, dword:NUMBER or hex:BYTES)" % value)
 
 
 def value_name(line):

@@ -69,6 +69,18 @@ class RegeditTest(unittest.TestCase):
         self.assertRegex(text, r'\n\[Software\\\\Microsoft\\\\Avalon\.Graphics\] \d+\n#time=[0-9a-f]+\n"DisableHWAcceleration"=dword:00000001\n$')
         self.assertTrue(text.startswith("WINE REGISTRY Version 2\n"))
 
+    def test_writes_binary_values(self):
+        text = self.edit(r"Software\Square Soft, Inc.\Final Fantasy VII", "DD_GUID",
+                         "hex:00000000-0000-0000-0000-000000000000")
+        self.assertIn('"DD_GUID"=hex:00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00', text)
+        text = self.edit(r"Software\Square Soft, Inc.\Final Fantasy VII", "Blob", "hex:01,02,a0,ff")
+        self.assertIn('"Blob"=hex:01,02,a0,ff', text)
+
+    def test_rejects_odd_hex(self):
+        result = subprocess.run([sys.executable, "-I", os.path.join(LIB, "regedit.py"), self.path,
+                                 r"Software\Wine\Other", "x", "hex:012"], capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+
     def test_rejects_other_files(self):
         with open(self.path, "w") as f:
             f.write("not a registry")

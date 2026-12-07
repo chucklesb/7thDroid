@@ -9,6 +9,24 @@ play_game() {
 
   step "Preparing FINAL FANTASY VII"
   ensure_ffnx "$COMPATDATA" || die "FFNx could not be installed or updated, so FINAL FANTASY VII cannot start. See the log."
+  local prepare_args=()
+  [ "$DRY_RUN" = 1 ] && prepare_args=(--dry-run)
+  result=$(python "$LIB_DIR/launch.py" game-prepare "$COMPATDATA" "${prepare_args[@]}") \
+    || die "Could not prepare FINAL FANTASY VII's game folder. See the log."
+  while IFS= read -r line; do
+    [ -n "$line" ] && info "$line"
+  done <<< "$result"
+  if python "$LIB_DIR/game_registry.py" check "$COMPATDATA" 2>/dev/null; then
+    if [ "$DRY_RUN" = 1 ]; then
+      info "Would write FINAL FANTASY VII's 1998 registry values."
+    else
+      wait_prefix_idle "$COMPATDATA" 120 \
+        || die "The prefix is still in use, so its registry cannot be updated. Close FF7 and try again."
+      result=$(python "$LIB_DIR/game_registry.py" apply "$COMPATDATA") \
+        || warn "Could not write FINAL FANTASY VII's 1998 registry values."
+      [ -n "$result" ] && info "Registry: $result"
+    fi
+  fi
   game_exe=$(python "$LIB_DIR/launch.py" exe "$COMPATDATA") \
     || die "Could not find FINAL FANTASY VII's executable. Check FF7Exe in 7th Heaven's settings."
   game_folder=$(python "$LIB_DIR/launch.py" folder "$COMPATDATA") \
