@@ -369,11 +369,21 @@ class App(ui_gtk.Window):
             lines.append("Missing: %s" % mod.missing_reason)
         if mod.location:
             lines.append("Files: %s" % ui_gtk.friendly_path(mod.location))
+        try:
+            code = self.shop().mod_code_files(mod.id) if mod.found else []
+        except (KeyError, workshop.WorkshopError):
+            code = []
+        if code:
+            lines.append("Runs code: %s" % ", ".join(code))
         if mod.description:
             lines += ["", mod.description]
         content = [label(mod.name, "page-title"), label("\n".join(lines))]
         if note:
             content.append(self.text_card(note))
+        if code:
+            content.append(self.text_card(
+                "This mod can run code. Only enable it if you trust its author.\n\n" +
+                "\n".join(code)))
         actions = []
         if mod.found:
             actions.append(self.button("Disable" if mod.active else "Enable",
@@ -385,6 +395,13 @@ class App(ui_gtk.Window):
                 self.button("Move down", lambda: self.move_mod(mod.id, 1))))
         if mod.found and mod.in_profile and mod.options:
             actions.append(self.button("Configure", lambda: self.show_configure(mod.id)))
+        if mod.found:
+            try:
+                readme = self.shop().read_readme(mod.id)
+            except (KeyError, workshop.WorkshopError):
+                readme = None
+            if readme is not None:
+                actions.append(self.button("Readme", lambda: self.show_readme(mod.id)))
         if mod.found and not mod.in_profile:
             actions.append(self.button("Remove from the library",
                                        lambda: self.confirm_remove_mod(mod.id)))
@@ -412,13 +429,70 @@ class App(ui_gtk.Window):
         if mod is None:
             self.show_installed()
             return
+        if mod.active:
+            self.enable_mod(mod_id, False)
+            return
         try:
-            warnings = self.shop().set_mod_active(mod_id, not mod.active)
+            code = self.shop().mod_code_files(mod_id)
+        except (KeyError, workshop.WorkshopError):
+            code = []
+        if code:
+            self.confirm_enable_code(mod_id, code)
+            return
+        self.enable_mod(mod_id, True)
+
+    def enable_mod(self, mod_id, active):
+        try:
+            warnings = self.shop().set_mod_active(mod_id, active)
         except (KeyError, workshop.WorkshopError) as e:
             self.mod_error(mod_id, "Could not change the mod", str(e))
             return
         note = "\n".join(warnings) if warnings else None
         self.show_mod(mod_id, note=note)
+
+    def confirm_enable_code(self, mod_id, code):
+        mod = self.mod_page(mod_id)
+        name = mod.name if mod else mod_id
+        enable = self.button("Enable anyway", lambda: self.enable_mod(mod_id, True),
+                             primary=True)
+        cancel = self.button("Cancel", lambda: self.show_mod(mod_id))
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.pack_start(self.column(
+            label("Enable %s?" % name, "page-title"),
+            self.text_card("This mod can run code:\n\n%s\n\nOnly enable it if you trust "
+                           "its author." % "\n".join(code))), True, True, 0)
+        page.pack_start(self.column(self.buttons(enable, cancel), scroll=False), False, False, 0)
+        self.show(page, title="Code mod", closable=False, focus=cancel)
+        self.on_cancel = lambda: self.show_mod(mod_id)
+
+    def show_readme(self, mod_id):
+        try:
+            readme = self.shop().read_readme(mod_id)
+        except (KeyError, workshop.WorkshopError) as e:
+            self.mod_error(mod_id, "Could not read the readme", str(e))
+            return
+        if readme is None:
+            self.mod_error(mod_id, "No readme", "This mod has no readme.md, readme.txt or "
+                                                "readme.html.")
+            return
+        name, text = readme
+        view = styled(Gtk.TextView(), "log")
+        view.set_editable(False)
+        view.set_cursor_visible(False)
+        view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        view.get_buffer().set_text(text)
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_kinetic_scrolling(True)
+        scroller.add(view)
+        scroller.set_vexpand(True)
+        back = self.button("← Back to the mod", lambda: self.show_mod(mod_id))
+        body = self.column(label(name, "page-title"), styled(scroller, "card"), scroll=False,
+                           expand_last=True)
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.pack_start(body, True, True, 0)
+        page.pack_start(self.column(self.buttons(back), scroll=False), False, False, 0)
+        self.show(page, title="Readme", closable=False)
+        self.on_cancel = lambda: self.show_mod(mod_id)
 
     def move_mod(self, mod_id, offset):
         try:

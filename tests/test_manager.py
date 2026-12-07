@@ -881,6 +881,21 @@ class InstalledEditsTest(unittest.TestCase):
         self.assertEqual(self.order(), ["id-d", "id-c", "id-a", "id-b"])
         self.assertIn("<ExtraProfileItem>keep</ExtraProfileItem>", self.profile_text())
 
+    def test_readme_and_code_files(self):
+        readme = os.path.join(self.mods, "ModA", "readme.txt")
+        with open(readme, "w", encoding="utf-8") as f:
+            f.write("Mod A readme\nsecond line")
+        manifest = os.path.join(self.mods, "ModA", "mod.xml")
+        with open(manifest, encoding="utf-8") as f:
+            text = f.read()
+        with open(manifest, "w", encoding="utf-8") as f:
+            f.write(text.replace("</ModInfo>",
+                                 "<LoadLibrary>lib/example.dll</LoadLibrary></ModInfo>"))
+        w = self.shop()
+        self.assertEqual(w.read_readme("id-a"), ("readme.txt", "Mod A readme\nsecond line"))
+        self.assertIsNone(w.read_readme("id-b"))
+        self.assertEqual(w.mod_code_files("id-a"), ["lib/example.dll"])
+
     def test_update_type_is_written_and_read_back(self):
         w = self.shop()
         self.assertEqual(w.set_update_type("id-a", "Install"), "Install")

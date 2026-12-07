@@ -5,11 +5,14 @@ owns the same files, so every change is made in the existing tree: unknown eleme
 order survive a save.
 """
 
+import html
 import os
+import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
 from . import catalog, library, paths, xmlutil
+from .iro import IroArchive, IroError
 from .model import (ConfigOption, Library, Profile, ProfileItem, ProfileSetting, Subscription,
                     number)
 from .package import PackageError, read_mod_info
@@ -792,6 +795,56 @@ class Workshop:
             details = self._details(record)
             return details.name or mod_id
         return mod_id
+
+    def read_readme(self, ref):
+        """(file name, text) for an installed mod's readme.md/txt/html, or None."""
+        mod_id, record = self.resolve_mod(ref)
+        if record is None:
+            return None
+        location = self._location(record)
+        if not location or not os.path.exists(location):
+            return None
+        names = ("readme.md", "readme.txt", "readme.html")
+        data = None
+        name = ""
+        try:
+            if os.path.isdir(location):
+                found = {entry.casefold(): entry for entry in os.listdir(location)}
+                for candidate in names:
+                    if candidate in found:
+                        name = found[candidate]
+                        with open(os.path.join(location, name), "rb") as f:
+                            data = f.read()
+                        break
+            elif location.lower().endswith(".iro"):
+                with IroArchive(location) as archive:
+                    found = {entry.casefold(): entry for entry in archive.names()}
+                    for candidate in names:
+                        if candidate in found:
+                            name = found[candidate]
+                            data = archive.read(name)
+                            break
+        except (OSError, IroError):
+            return None
+        if data is None:
+            return None
+        text = data.decode("utf-8", "replace")
+        if name.lower().endswith(".html"):
+            text = re.sub(r"(?is)<(script|style).*?</\1>", "", text)
+            text = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>|</h[1-6]>", "\n", text)
+            text = html.unescape(re.sub(r"<[^>]+>", "", text))
+        return name, text.strip()
+
+    def mod_code_files(self, ref):
+        """The DLLs, assemblies, plugins and programs a mod can run."""
+        mod_id, record = self.resolve_mod(ref)
+        info = self.mod_info(mod_id) if record is not None else None
+        if info is None:
+            return []
+        found = list(info.load_libraries) + list(info.load_assemblies) + list(info.load_plugins)
+        found += [program.get("path", "") for program in info.load_programs
+                  if program.get("path")]
+        return [entry for entry in found if entry]
 
     # -- profile edits ------------------------------------------------------------------------
 
