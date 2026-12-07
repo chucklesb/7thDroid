@@ -137,9 +137,12 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
 
    **Catalogs** browses the subscribed catalogs. **Subscriptions** adds, removes and refreshes
    them; a refresh fetches each catalog once and keeps the last good copy when one fails. Search
-   matches names, authors, tags, categories and languages. A mod's page shows its version, release
-   notes, requirements and preview, and **Install**/**Update** downloads it with a progress bar and
-   a cancel button while the rest of the app stays usable. HTTP mirrors and Google Drive links are
+   matches names, authors, tags, categories and languages. Each row shows the mod's name, author,
+   category and size, plus an installed marker. Opening a mod shows a **Mod Info** card (name,
+   author, release date, category, version, size, languages, tags and status), the description,
+   release notes, links, a preview image and any requirement warnings; **Install**/**Update**
+   downloads from its HTTP or Google Drive link with a progress bar and a cancel button while the
+   rest of the app stays usable. HTTP mirrors and Google Drive links are
    downloaded; Mega links are not supported yet. Installed mods land in 7th Heaven's
    library as `<ModID>_<Name>_<Version>.iro` or a folder, get a profile entry, and **Play** uses
    them immediately. Local `.iro`, `.zip`, `.7z` and folder mods can be installed too; updates
