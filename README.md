@@ -73,8 +73,9 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
   without opening its window: it creates `direct/*` and `mods/Textures`, applies the 4 GB patch
   (keeping the original as `<exe>.7thdroid-bak`), and copies 7th Heaven's selected `ff7input.cfg`.
   For the 2026 Steam and GOG releases it copies the game's executables from `ff7/resources/ff7_1.02`
-  into `ff7/workingdir` and writes `steam_appid.txt`; the 2013 Steam release gets `steam_appid.txt`
-  too. A 1998 install also gets the game's paths, graphics driver, sound and volume registry values.
+  into `ff7/workingdir`. Steam copies also get `steam_appid.txt` (3837340 for the 2026 release,
+  39140 for the 2013 one). A 1998 install also gets the game's paths, graphics driver, sound and
+  volume registry values.
 - **FFNx updates:** 7th Heaven 4.6 and newer need FFNx 1.25 or newer, but updating 7th Heaven doesn't update the FFNx already in the game folder. When that FFNx is too old, 7thDroid installs the newest one from 7th Heaven's FFNx update channel, during **Update or repair 7th Heaven** or just before a launch. Your FFNx settings are kept, and the old `FFNx.toml` is saved beside the new one as `FFNx.toml.7thdroid-bak`.
 - **Backups:** **Back up 7th Heaven** saves your FF7 saves, 7th Heaven's settings and profiles, your FFNx settings and controls, and, if you want, your mods, as one `.tar` file in Android's Documents folder (`Documents/7thDroid Backups`). That folder outlives uninstalling 7th Heaven and reinstalling DroidDeck, and you can copy it to a PC.
   - 7thDroid also offers a backup before **Update or repair** and before uninstalling, and offers to restore one after a fresh install.
