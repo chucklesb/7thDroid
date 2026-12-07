@@ -130,25 +130,29 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
    **Installed mods** shows 7th Heaven's current profile and everything in it: each mod's version,
    load order, category, whether it is active, and mods whose files are missing. Open a mod to
    **Enable** or **Disable** it, **Move up/Move down** (load order), **Configure** its options, or
-   **Remove** it (from the profile and the library, with the files). **Sort by category** reorders
-   the profile the way 7th Heaven does, and a move that would break a mod's `OrderConstraints` is
-   refused with the reason. Removing a mod whose files are locked queues the files and retries
-   later.
+   **Remove** it (from the profile and the library, with the files). A mod with a readme gets a
+   **Readme** viewer. Code mods list the DLLs, assemblies, plugins or programs they can run and ask
+   before being enabled. **Sort by category** reorders the profile the way 7th Heaven does, and a
+   move that would break a mod's `OrderConstraints` is refused with the reason. Removing a mod whose
+   files are locked queues the files and retries later.
 
    **Catalogs** browses the subscribed catalogs. **Subscriptions** adds, removes and refreshes
    them; a refresh fetches each catalog once and keeps the last good copy when one fails. Search
    matches names, authors, tags, categories and languages. Each row shows the mod's name, author,
-   category and size, plus an installed marker. Opening a mod shows a **Mod Info** card (name,
-   author, release date, category, version, size, languages, tags and status), the description,
-   release notes, links, a preview image and any requirement warnings; **Install**/**Update**
+   category and size, plus an installed or update marker. **Filter** narrows by category, game
+   language, installed state or update available; **Sort** orders by name, author, release date,
+   category or size. Opening a mod shows a **Mod Info** card (name, author, release date, category,
+   version, size, languages, tags, status and update policy), the description, release notes, links,
+   a preview image, a full-size screenshot and any requirement warnings; **Install**/**Update**
    downloads from its HTTP or Google Drive link with a progress bar and a cancel button while the
-   rest of the app stays usable. HTTP mirrors and Google Drive links are
-   downloaded; Mega links are not supported yet. Installed mods land in 7th Heaven's
-   library as `<ModID>_<Name>_<Version>.iro` or a folder, get a profile entry, and **Play** uses
-   them immediately. Local `.iro`, `.zip`, `.7z` and folder mods can be installed too; updates
-   replace the old version, and an interrupted or unreadable download leaves the library unchanged.
-   A catalog's `DownloadSize` is only a hint (7th Heaven catalogs often leave it stale), so the
-   downloaded archive is what gets verified.
+   rest of the app stays usable. HTTP mirrors and Google Drive links are downloaded; Mega links are
+   not supported yet. Installed mods land in 7th Heaven's library as
+   `<ModID>_<Name>_<Version>.iro` or a folder, get a profile entry, and **Play** uses them
+   immediately. Local `.iro`, `.zip`, `.7z` and folder mods can be installed too. Updates use a
+   catalog `.irop` patch when one is available and fall back to the full version; the update policy
+   can be Notify, Install automatically, or Ignore. An interrupted or unreadable download leaves the
+   library unchanged. A catalog's `DownloadSize` is only a hint (7th Heaven catalogs often leave it
+   stale), so the downloaded archive is what gets verified.
 
    **Profiles** lists 7th Heaven's profiles, marks the current one, and lets you switch, create an
    empty profile and delete a profile. **Play** loads the current profile; creating a profile starts
