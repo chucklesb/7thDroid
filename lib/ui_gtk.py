@@ -25,6 +25,7 @@ Set SEVENTHDROID_UI_AUTOANSWER=1 to have every page answer itself with its defau
 import argparse
 import base64
 import json
+import math
 import os
 import sys
 import time
@@ -78,12 +79,10 @@ button.flat-button {{ background-color: transparent; border-color: transparent; 
 button.tab {{ border-radius: 999px; background-color: transparent; border-color: transparent; color: {muted};
               min-height: {tab}px; padding: 0 {pad}px; font-size: {font}px; }}
 button.tab.active {{ background-color: {surface_variant}; border-color: {line2}; color: {text}; font-weight: 700; }}
-progressbar.activity {{ min-height: 6px; }}
-progressbar.activity trough {{ background-color: {line}; min-height: 6px; border-radius: 3px; }}
-progressbar.activity progress {{ background-color: {primary}; min-height: 6px; border-radius: 3px; }}
+.progress-track {{ background-color: {line}; border-radius: 999px; }}
+.progress-segment {{ background-color: {primary}; border-radius: 999px; }}
 .tab-hint {{ color: {muted}; background-color: {surface_variant}; border: 1px solid {line}; border-radius: 999px;
              font-size: {font_s}px; font-weight: 700; padding: 2px {pad_s}px; }}
-button.close {{ background-color: transparent; border-color: transparent; color: {muted}; font-size: {font_l}px; }}
 .keynav button:focus, .keynav entry:focus {{ border-color: {primary}; box-shadow: 0 0 0 {focus}px {primary}; }}
 .keynav button.primary:focus {{ border-color: {text}; box-shadow: 0 0 0 {focus}px {text}; }}
 entry {{ background-image: none; background-color: {surface_variant}; color: {text}; border: 1px solid {line2};
@@ -121,28 +120,74 @@ def styled(widget, *classes):
     return widget
 
 
-class ProgressLine(Gtk.ProgressBar):
-    """The blue activity line under the tabs: a pulsing segment crossing left to right."""
+class ProgressLine(Gtk.Fixed):
+    """The blue activity line under the tabs: a segment that grows, crosses and shrinks.
+
+    It is built from ordinary widgets rather than a custom drawing area: a fixed-height track
+    with a rounded segment child that is repositioned and resized on a timer. DroidDeck's GTK
+    stack reliably paints these, and the line is hidden entirely when no task is running.
+    """
+
+    PERIOD = 2.2
 
     def __init__(self):
         super().__init__()
         self.timer = None
-        self.set_show_text(False)
-        self.set_pulse_step(0.06)
+        self.started = 0.0
+        self.set_size_request(-1, 6)
+        self.set_no_show_all(True)
+        self.track = styled(Gtk.Box(), "progress-track")
+        self.segment = styled(Gtk.Box(), "progress-segment")
+        self.put(self.track, 0, 0)
+        self.put(self.segment, 0, 0)
+        self.track.show()
+        self.segment.show()
+        self.hide()
+        self.connect("size-allocate", lambda *_: self._layout())
+
+    def set_thickness(self, height):
+        self.set_size_request(-1, max(3, height))
+        self._layout()
 
     def start(self):
         if self.timer is None:
-            self.timer = GLib.timeout_add(30, self._tick)
+            self.started = time.monotonic()
+            self.timer = GLib.timeout_add(16, self._tick)
+        self.show()
+        self._layout()
 
     def stop(self):
         if self.timer is not None:
             GLib.source_remove(self.timer)
             self.timer = None
-        self.set_fraction(0.0)
+        self.hide()
 
     def _tick(self):
-        self.pulse()
+        self._layout()
         return True
+
+    def _layout(self):
+        width, height = self.get_allocated_width(), self.get_allocated_height()
+        if width <= 1 or height <= 1:
+            return
+        self.track.set_size_request(width, height)
+        self.move(self.track, 0, 0)
+        if self.timer is None:
+            self.segment.hide()
+            return
+        phase = ((time.monotonic() - self.started) / self.PERIOD) % 1.0
+        minimum = max(height * 2.0, width * 0.08)
+        maximum = max(minimum, width * 0.34)
+        length = minimum + (maximum - minimum) * math.sin(math.pi * phase)
+        left = phase * (width + length) - length
+        x0 = max(0, int(round(left)))
+        x1 = min(width, int(round(left + length)))
+        if x1 <= x0:
+            self.segment.hide()
+        else:
+            self.segment.show()
+            self.segment.set_size_request(x1 - x0, height)
+            self.move(self.segment, x0, 0)
 
 
 class Channel:
@@ -221,7 +266,7 @@ class Window:
         header = styled(Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12), "header")
         self.title = label(APP_NAME, "app-title", wrap=False)
         self.title.set_valign(Gtk.Align.CENTER)
-        header.pack_start(self.title, False, False, 0)
+        self.title.set_halign(Gtk.Align.START)
         self.tab_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.tab_box.set_valign(Gtk.Align.CENTER)
         self.tab_left_hint = styled(Gtk.Label(label="LB"), "tab-hint")
@@ -230,19 +275,19 @@ class Window:
         self.tab_right_hint.set_valign(Gtk.Align.CENTER)
         self.tab_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         self.tab_row.set_halign(Gtk.Align.CENTER)
+        self.tab_row.set_valign(Gtk.Align.CENTER)
+        self.tab_row.set_size_request(-1, max(1, int(round(50 * self.scale))))
         self.tab_row.pack_start(self.tab_left_hint, False, False, 0)
         self.tab_row.pack_start(self.tab_box, False, False, 0)
         self.tab_row.pack_end(self.tab_right_hint, False, False, 0)
-        tab_center = Gtk.Alignment.new(0.5, 0.5, 0, 0)
-        tab_center.add(self.tab_row)
-        header.pack_start(tab_center, True, True, 12)
-        self.close_button = styled(Gtk.Button(label="×"), "close")
-        self.close_button.set_can_focus(False)
-        self.close_button.connect("clicked", lambda *_: self.cancel())
-        header.pack_end(self.close_button, False, False, 0)
+        # The tabs are the centre child, so the static app title cannot push them sideways.
+        header_overlay = Gtk.Overlay()
+        header_overlay.add(self.tab_row)
+        header_overlay.add_overlay(self.title)
+        header.pack_start(header_overlay, True, True, 0)
         header_area.pack_start(header, False, False, 0)
-        self.progress_line = styled(ProgressLine(), "activity")
-        self.progress_line.set_size_request(-1, max(3, int(round(6 * self.scale))))
+        self.progress_line = ProgressLine()
+        self.progress_line.set_thickness(max(3, int(round(6 * self.scale))))
         header_area.pack_start(self.progress_line, False, False, 0)
         root.pack_start(header_area, False, False, 0)
         self.stack = Gtk.Stack()
@@ -283,8 +328,11 @@ class Window:
                       pad_s=px(12), radius=px(16), touch=px(54), row=px(54), tab=px(50),
                       focus=px(3), scroll=px(8))
         self.css.load_from_data(CSS.format(**values).encode("utf-8"))
+        if getattr(self, "tab_row", None) is not None:
+            # Keep the header tall enough for the static title even when a page has no tabs.
+            self.tab_row.set_size_request(-1, px(50))
         if self.progress_line is not None:
-            self.progress_line.set_size_request(-1, max(3, int(round(6 * scale))))
+            self.progress_line.set_thickness(max(3, int(round(6 * scale))))
 
     def on_size(self, _widget, allocation):
         width, height = allocation.width, allocation.height
@@ -300,6 +348,9 @@ class Window:
         width = width or self.win.get_allocated_width()
         margin = int(24 * self.scale)
         column = min(int(width * 0.74), int(1150 * self.scale)) if self.landscape else width - 2 * margin
+        # The static title shares the header with the tabs; drop it in narrow portrait so the
+        # centred tabs keep their full row. A page with no tabs keeps the title instead.
+        self.title.set_visible(not self.tabs or width >= 900 * self.scale)
         # Side margins, not a width request: long wrapped text would otherwise widen the column.
         side = max(margin, (width - column) // 2)
         for widget in self.columns:
@@ -345,6 +396,8 @@ class Window:
 
     def button(self, text, callback, primary=False):
         widget = Gtk.Button(label=text)
+        # Touch taps activate the control without moving the controller/keyboard focus ring.
+        widget.set_focus_on_click(False)
         if primary:
             styled(widget, "primary")
         widget.connect("clicked", lambda *_: callback())
@@ -358,6 +411,7 @@ class Window:
 
     def _drag_row(self, widget, callback):
         """Touch drags on a row scroll its page; a small tap still activates the row."""
+        widget.set_focus_on_click(False)
         widget.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK |
                           Gdk.EventMask.BUTTON1_MOTION_MASK | Gdk.EventMask.TOUCH_MASK)
         state = {"pressed": False, "moved": False, "start": 0.0, "value": 0.0,
@@ -420,10 +474,11 @@ class Window:
         self._drag_row(widget, callback)
         return widget
 
-    def show(self, page, tabs=None, tab_index=0, on_tab=None, closable=True, title=None, focus=None,
+    def show(self, page, tabs=None, tab_index=0, on_tab=None, title=None, focus=None,
              activity=False):
         """Replace the page; TABS are names in the header, ON_TAB(index) switches them.
 
+        TITLE only names the window in the task switcher; the header keeps the app name.
         ACTIVITY shows the blue line under the tabs while a task or loading page is working.
         """
         old = self.stack.get_visible_child()
@@ -437,8 +492,7 @@ class Window:
         self.button_boxes = [w for w in self.button_boxes if w is page or w.is_ancestor(page)]
         if self.page_scroller is not None and not (self.page_scroller is page or self.page_scroller.is_ancestor(page)):
             self.page_scroller = None
-        self.title.set_text(title or APP_NAME)
-        self.close_button.set_visible(closable)
+        self.win.set_title("%s — %s" % (APP_NAME, title) if title and title != APP_NAME else APP_NAME)
         self.set_tabs(tabs or [], tab_index, on_tab)
         self.set_activity(activity)
         self.relayout()
@@ -592,7 +646,7 @@ class Window:
         if self.progress is not None:
             self.render_progress(self.progress["tab"])  # a question asked during a task: back to it
         else:
-            self.show(self.waiting_page(), closable=False)
+            self.show(self.waiting_page())
 
     def cancel(self):
         if self.on_cancel is not None:
@@ -890,10 +944,11 @@ class Window:
         if progress.get("timer"):
             GLib.source_remove(progress["timer"])
             progress["timer"] = None
+        heading = label(progress["title"], "page-title")
         if position == 0:
             self.step_label = label(progress["step"], "step")
             self.recent_label = label("\n".join(reversed(progress["recent"])), "recent")
-            page = self.column(self.step_label, self.recent_label)
+            page = self.column(heading, self.step_label, self.recent_label)
         else:
             view = styled(Gtk.TextView(), "log")
             view.set_editable(False)
@@ -904,12 +959,12 @@ class Window:
             scroller.set_vexpand(True)
             progress["view"] = (view, scroller)
             progress["offset"] = 0
-            page = self.column(styled(scroller, "card"), scroll=False, expand_last=True)
+            page = self.column(heading, styled(scroller, "card"), scroll=False, expand_last=True)
             self.page_scroller = scroller
             self.tail_log()
             progress["timer"] = GLib.timeout_add(1000, self.tail_log)
         self.show(page, tabs=["Progress", "Log"], tab_index=position, on_tab=self.render_progress,
-                  closable=False, title=progress["title"], activity=True)
+                  title=progress["title"], activity=True)
 
     def tail_log(self):
         progress = self.progress

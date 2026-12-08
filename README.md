@@ -187,10 +187,12 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
    Update with that folder as the source to switch to it. The installer's `--source` accepts the
    same `.cue`/`.bin`/`.iso` files or folders and assembles a complete set the same way.
 
-Touch works throughout: drag a list to scroll it and tap a row to open it. With a controller, the
-D-pad or left stick moves between items, **A** selects, **B** cancels or goes back, **LB/RB** or
-**L2/R2** switch tabs, and the right stick scrolls long text. At the main menu, **B** asks before
-exiting 7thDroid. The window follows the session's shape, landscape or portrait, at any resolution.
+Touch works throughout: drag a list to scroll it and tap a row to open it; a drag doesn't move the
+selection. The header keeps **7thDroid** on the left with the tabs centred, and there is no
+title-bar close button. With a controller, the D-pad or left stick moves between items, **A**
+selects, **B** cancels or goes back, **LB/RB** or **L2/R2** switch tabs, and the right stick scrolls
+long text. At the main menu, **B** asks before exiting 7thDroid, or use **Quit**. The window follows
+the session's shape, landscape or portrait, at any resolution.
 
 To update 7thDroid itself, update the tile from the Desktop page when a new release is out; your 7th
 Heaven install is kept.

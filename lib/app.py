@@ -128,7 +128,7 @@ class App(ui_gtk.Window):
         self.task = process.pid
         self.task_done = on_success
         self.on_cancel = None
-        self.show(self.waiting_page(), closable=False, title=APP_NAME, activity=True)
+        self.show(self.waiting_page(), title=APP_NAME, activity=True)
         GLib.child_watch_add(process.pid, self.on_task_done)
 
     def drain_replies(self):
@@ -182,7 +182,7 @@ class App(ui_gtk.Window):
                                     label("Saves and mods are kept; only the window closes.", "muted")),
                         True, True, 0)
         page.pack_start(self.column(self.buttons(leave, stay), scroll=False), False, False, 0)
-        self.show(page, title=APP_NAME, closable=False, focus=stay)
+        self.show(page, title=APP_NAME, focus=stay)
         self.on_cancel = lambda: self.show_menu(self.menu_tab or 0)
 
     # ---- menu -------------------------------------------------------------------------------
@@ -725,7 +725,7 @@ class App(ui_gtk.Window):
         self.install1998_bar.set_show_text(True)
         page = self.column(label("Installing FINAL FANTASY VII (1998)", "page-title"),
                            self.install1998_status, self.install1998_bar)
-        self.show(page, title=APP_NAME, closable=False)
+        self.show(page, title=APP_NAME)
         self.on_cancel = None
         threading.Thread(target=self._install_1998_worker,
                          args=(target, found["install"], found["play"], patched, resources),
@@ -985,7 +985,7 @@ class App(ui_gtk.Window):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.column(*content), True, True, 0)
         page.pack_start(self.column(self.buttons(widget), scroll=False), False, False, 0)
-        self.show(page, title=title, closable=False)
+        self.show(page, title=title)
         self.on_cancel = on_back
         return page
 
@@ -1121,7 +1121,7 @@ class App(ui_gtk.Window):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.column(body, self.text_card(message)), True, True, 0)
         page.pack_start(self.column(self.buttons(back), scroll=False), False, False, 0)
-        self.show(page, title=name, closable=False)
+        self.show(page, title=name)
         self.on_cancel = self.show_installed
 
     def toggle_mod(self, mod_id):
@@ -1162,7 +1162,7 @@ class App(ui_gtk.Window):
             self.text_card("This mod can run code:\n\n%s\n\nOnly enable it if you trust "
                            "its author." % "\n".join(code))), True, True, 0)
         page.pack_start(self.column(self.buttons(enable, cancel), scroll=False), False, False, 0)
-        self.show(page, title="Code mod", closable=False, focus=cancel)
+        self.show(page, title="Code mod", focus=cancel)
         self.on_cancel = lambda: self.show_mod(mod_id)
 
     def show_readme(self, mod_id):
@@ -1191,7 +1191,7 @@ class App(ui_gtk.Window):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(body, True, True, 0)
         page.pack_start(self.column(self.buttons(back), scroll=False), False, False, 0)
-        self.show(page, title="Readme", closable=False)
+        self.show(page, title="Readme")
         self.on_cancel = lambda: self.show_mod(mod_id)
 
     def move_mod(self, mod_id, offset):
@@ -1303,7 +1303,7 @@ class App(ui_gtk.Window):
         page.pack_start(self.column(label("Remove %s?" % name, "page-title"),
                                     self.text_card(text)), True, True, 0)
         page.pack_start(self.column(self.buttons(remove, cancel), scroll=False), False, False, 0)
-        self.show(page, title="Remove mod", closable=False, focus=cancel)
+        self.show(page, title="Remove mod", focus=cancel)
         self.on_cancel = lambda: self.show_mod(mod_id)
 
     def remove_mod(self, mod_id):
@@ -1410,7 +1410,7 @@ class App(ui_gtk.Window):
                                           "the mods stay installed in the library.", "muted"),
                                     entry), True, True, 0)
         page.pack_start(self.column(self.buttons(create, cancel), scroll=False), False, False, 0)
-        self.show(page, title="New profile", closable=False, focus=entry)
+        self.show(page, title="New profile", focus=entry)
         self.on_cancel = self.show_profiles
 
     def create_profile(self, name):
@@ -1433,7 +1433,7 @@ class App(ui_gtk.Window):
                            "installed in the library, and the current profile is not touched."),
         ), True, True, 0)
         page.pack_start(self.column(self.buttons(delete, cancel), scroll=False), False, False, 0)
-        self.show(page, title="Delete profile", closable=False, focus=cancel)
+        self.show(page, title="Delete profile", focus=cancel)
         self.on_cancel = lambda: self.show_profile(name)
 
     def delete_profile(self, name):
@@ -1463,12 +1463,13 @@ class App(ui_gtk.Window):
         scroller.add(view)
         scroller.set_vexpand(True)
         back = self.button("← Back to the menu", self.show_menu)
-        body = self.column(styled(scroller, "card"), scroll=False, expand_last=True)
+        body = self.column(label("The last log", "page-title"), styled(scroller, "card"),
+                           scroll=False, expand_last=True)
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(body, True, True, 0)
         page.pack_start(self.column(self.buttons(back), scroll=False), False, False, 0)
         self.page_scroller = scroller
-        self.show(page, title="The last log", closable=False)
+        self.show(page, title="The last log")
         self.on_cancel = self.show_menu
         GLib.idle_add(lambda: (scroller.get_vadjustment().set_value(
             scroller.get_vadjustment().get_upper()), False)[1])
@@ -1554,7 +1555,7 @@ class App(ui_gtk.Window):
             if result.warnings:
                 content.append(self.text_card("\n".join(result.warnings)))
             content.append(self.button("Open Installed mods", self.show_installed, primary=True))
-        self.show(self.column(*content), title="Import a mod", closable=False)
+        self.show(self.column(*content), title="Import a mod")
         self.on_cancel = self.show_installed
         return False
 
@@ -1569,7 +1570,7 @@ class App(ui_gtk.Window):
         content = [label(title, "page-title")]
         if note:
             content.append(label(note, "muted"))
-        self.show(self.column(*content), title=APP_NAME, closable=False, activity=True)
+        self.show(self.column(*content), title=APP_NAME, activity=True)
         self.on_cancel = None
 
     def show_catalogs(self, note=None, search=None):
@@ -2140,7 +2141,7 @@ class App(ui_gtk.Window):
             content.append(self.buttons(
                 self.button("Installed mods", self.show_installed, primary=True),
                 self.button("Back to catalogs", self.show_catalogs)))
-        self.show(self.column(*content), title="Download", closable=False)
+        self.show(self.column(*content), title="Download")
         self.on_cancel = self.show_catalogs
         return False
 
@@ -2218,7 +2219,7 @@ class App(ui_gtk.Window):
                            "subscription list changes." % (subscription.name or subscription.url))),
             True, True, 0)
         page.pack_start(self.column(self.buttons(remove, cancel), scroll=False), False, False, 0)
-        self.show(page, title="Remove subscription", closable=False, focus=cancel)
+        self.show(page, title="Remove subscription", focus=cancel)
         self.on_cancel = lambda: self.show_subscription(index)
 
     def remove_subscription(self, index):
@@ -2250,7 +2251,7 @@ class App(ui_gtk.Window):
                   "use. A plain https link is accepted too.", "muted"),
             label("Name"), name, label("Catalog URL"), url), True, True, 0)
         page.pack_start(self.column(self.buttons(create, cancel), scroll=False), False, False, 0)
-        self.show(page, title="Add subscription", closable=False, focus=name)
+        self.show(page, title="Add subscription", focus=name)
         self.on_cancel = self.show_subscriptions
 
     def add_subscription(self, name, url):
