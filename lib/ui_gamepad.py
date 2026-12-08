@@ -7,9 +7,11 @@ preloaded input library. They are read here with plain os.read and ioctl, withou
 Mapper turns raw events into the window's actions; it does no I/O, so it is tested on its own:
   D-pad / left stick -> "up", "down", "left", "right" (repeating while held)
   A                  -> "activate"
+  B                  -> "cancel"
   LB / RB            -> "prev_tab" / "next_tab"
+  L2 / R2            -> "prev_tab" / "next_tab"
   right stick (Y)    -> ("scroll", amount) while held
-B and the other buttons do nothing.
+The other buttons do nothing.
 """
 
 import fcntl
@@ -19,9 +21,10 @@ import struct
 import time
 
 EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
-BTN_SOUTH, BTN_TL, BTN_TR = 304, 310, 311
+BTN_SOUTH, BTN_EAST = 304, 305
+BTN_TL, BTN_TR, BTN_TL2, BTN_TR2 = 310, 311, 312, 313
 BTN_DPAD_UP, BTN_DPAD_DOWN, BTN_DPAD_LEFT, BTN_DPAD_RIGHT = 544, 545, 546, 547
-ABS_X, ABS_Y, ABS_RX, ABS_RY = 0, 1, 3, 4
+ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ = 0, 1, 2, 3, 4, 5
 ABS_HAT0X, ABS_HAT0Y = 16, 17
 
 # struct input_event on 64-bit Linux: timeval (two longs), type, code, value
@@ -68,6 +71,7 @@ class Mapper:
         self.ranges = dict(ranges or {})
         self.axes = {}
         self.dpad_buttons = set()
+        self.trigger_axes = set()
         self.held = None
         self.next_repeat = 0.0
 
@@ -100,9 +104,19 @@ class Mapper:
                 else:
                     self.dpad_buttons.discard(code)
             elif value == 1:
-                action = {BTN_SOUTH: "activate", BTN_TL: "prev_tab", BTN_TR: "next_tab"}.get(code)
+                action = {BTN_SOUTH: "activate", BTN_EAST: "cancel",
+                          BTN_TL: "prev_tab", BTN_TR: "next_tab",
+                          BTN_TL2: "prev_tab", BTN_TR2: "next_tab"}.get(code)
                 if action:
                     actions.append(action)
+        elif event_type == EV_ABS and code in (ABS_Z, ABS_RZ):
+            pressed = self._normalized(code, value) >= 0.6
+            if pressed and code not in self.trigger_axes:
+                self.trigger_axes.add(code)
+                actions.append("prev_tab" if code == ABS_Z else "next_tab")
+            elif not pressed:
+                self.trigger_axes.discard(code)
+            return actions
         elif event_type == EV_ABS and code in (ABS_X, ABS_Y, ABS_RX, ABS_RY, ABS_HAT0X, ABS_HAT0Y):
             self.axes[code] = self._normalized(code, value)
         else:
@@ -180,7 +194,7 @@ def open_pad(path):
         except OSError:
             name = path
         ranges = {}
-        for axis in (ABS_X, ABS_Y, ABS_RX, ABS_RY):
+        for axis in (ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ):
             try:
                 info = ABSINFO.unpack(fcntl.ioctl(fd, eviocgabs(axis), bytes(ABSINFO.size)))
                 if info[2] > info[1]:

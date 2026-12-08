@@ -128,7 +128,7 @@ class App(ui_gtk.Window):
         self.task = process.pid
         self.task_done = on_success
         self.on_cancel = None
-        self.show(self.waiting_page(), closable=False, title=APP_NAME)
+        self.show(self.waiting_page(), closable=False, title=APP_NAME, activity=True)
         GLib.child_watch_add(process.pid, self.on_task_done)
 
     def drain_replies(self):
@@ -173,6 +173,17 @@ class App(ui_gtk.Window):
         self.win.destroy()
         shutil.rmtree(self.fifo_dir, ignore_errors=True)
         Gtk.main_quit()
+
+    def confirm_quit(self):
+        leave = self.button("Exit 7thDroid", self.quit, primary=True)
+        stay = self.button("Stay", lambda: self.show_menu(self.menu_tab or 0))
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.pack_start(self.column(label("Exit 7thDroid?", "page-title"),
+                                    label("Saves and mods are kept; only the window closes.", "muted")),
+                        True, True, 0)
+        page.pack_start(self.column(self.buttons(leave, stay), scroll=False), False, False, 0)
+        self.show(page, title=APP_NAME, closable=False, focus=stay)
+        self.on_cancel = lambda: self.show_menu(self.menu_tab or 0)
 
     # ---- menu -------------------------------------------------------------------------------
 
@@ -290,7 +301,7 @@ class App(ui_gtk.Window):
         page = self.column(note, *rows)
         self.show(page, tabs=names, tab_index=index, on_tab=self.show_menu,
                   title=APP_NAME, focus=rows[0] if rows else None)
-        self.on_cancel = self.quit
+        self.on_cancel = self.confirm_quit
 
     # ---- game settings ----------------------------------------------------------------------
 
@@ -1555,14 +1566,10 @@ class App(ui_gtk.Window):
         return self.catalog_cache_store
 
     def show_loading_page(self, title, note=None):
-        spinner = Gtk.Spinner()
-        spinner.start()
-        spinner.set_halign(Gtk.Align.START)
         content = [label(title, "page-title")]
         if note:
             content.append(label(note, "muted"))
-        content.append(spinner)
-        self.show(self.column(*content), title=APP_NAME, closable=False)
+        self.show(self.column(*content), title=APP_NAME, closable=False, activity=True)
         self.on_cancel = None
 
     def show_catalogs(self, note=None, search=None):

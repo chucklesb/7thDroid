@@ -46,9 +46,10 @@ def next_answer():
         lines = open(answers_path, encoding="utf-8").read().splitlines()
     except OSError:
         lines = []
-    answer = lines[n - 1] if n <= len(lines) else "cancel"
+    exhausted = n > len(lines)
+    answer = lines[n - 1] if not exhausted else "cancel"
     record("answer %s" % answer)
-    return answer
+    return answer, exhausted
 
 
 def describe(request):
@@ -96,7 +97,13 @@ while True:
             continue
         record(describe(request))
         if op in ("question", "entry", "choose", "menu", "paths"):
-            answer = next_answer()
+            answer, exhausted = next_answer()
+            if op == "menu" and exhausted:
+                # Past the last test answer, close the menu at Quit. The real window asks first;
+                # tests that exercise that prompt pass explicit "cancel", "no" and "7" answers.
+                answer = str(next((i for i, item in enumerate(request.get("items", []))
+                                   if item.get("label") == "Quit"), len(request.get("items", [])) - 1))
+                record("answer %s" % answer)
             if answer == "cancel":
                 send("cancel")
             elif op == "question":

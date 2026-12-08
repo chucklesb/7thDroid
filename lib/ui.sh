@@ -177,7 +177,7 @@ ui_choose() {
 }
 
 # ui_menu VAR "Status" "Note" LABEL TAB LABEL TAB... -> VAR gets the chosen item's index; the window
-# groups the items under their tabs. Closing the window cancels.
+# groups the items under their tabs. A close or B is a cancel reply; the menu asks before exiting.
 ui_menu() {
   local __var=$1 title=$2 note=$3 items='' sep=''
   shift 3
@@ -187,8 +187,9 @@ ui_menu() {
     shift 2
   done
   ui_request "{\"op\":\"menu\",\"title\":$(ui_str "$title"),\"note\":$(ui_str "$note"),\"items\":[$items]}"
-  [ "$UI_REPLY" = ok ] || ui_cancelled
-  printf -v "$__var" '%s' "${UI_VALUE:-0}"
+  [ "$UI_REPLY" = error ] && ui_cancelled
+  [ "$UI_REPLY" = ok ] && printf -v "$__var" '%s' "${UI_VALUE:-0}"
+  return 0
 }
 
 ui_pause() {

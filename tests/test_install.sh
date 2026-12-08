@@ -794,6 +794,9 @@ check "no Steam entry for a GOG copy" test ! -e "$STEAM_ROOT/userdata/12345/conf
 check "says it is done" grep -qF 'done | text: 7th Heaven 4.6.0 is installed for FINAL FANTASY VII, GOG' "$T/ui.log"
 check "back to the full menu" bash -c "grep '^menu\|^done' '$T/ui.log' | tail -n 1 | grep -qF 'Uninstall 7th Heaven'"
 check "no shortcuts item" bash -c "! grep -q 'recreate shortcuts' '$T/ui.log'"
+check "B at the menu asks before exiting" windowed 7thdroid.sh cancel cancel 7
+check "the prompt names 7thDroid" grep -q 'Exit 7thDroid?' "$T/ui.log"
+check "staying returns to the menu" test "$(grep -c '^menu' "$T/ui.log")" -eq 2
 ARGS=()
 : > "$STUB_LOG"
 check "menu: launch" windowed 7thdroid.sh 0

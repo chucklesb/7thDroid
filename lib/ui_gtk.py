@@ -16,8 +16,8 @@ progress_end, close. See handle_* below for each one's fields.
 
 Touch comes first: big rows and buttons, a layout that follows the window's shape (landscape or
 portrait) and size (720p or native). Controllers: the D-pad or left stick moves the focus, A
-selects, LB/RB switch tabs, the right stick scrolls (lib/ui_gamepad.py). Keyboard: arrows, Enter,
-PageUp/PageDown for tabs, Escape to cancel.
+selects, B cancels or goes back, LB/RB and L2/R2 switch tabs, the right stick scrolls
+(lib/ui_gamepad.py). Keyboard: arrows, Enter, PageUp/PageDown for tabs, Escape to cancel.
 
 Set SEVENTHDROID_UI_AUTOANSWER=1 to have every page answer itself with its default (tests).
 """
@@ -76,8 +76,13 @@ button.flat-button {{ background-color: transparent; border-color: transparent; 
 .check {{ color: {primary}; font-weight: 700; }}
 .chevron {{ color: {muted}; font-size: {font_l}px; }}
 button.tab {{ border-radius: 999px; background-color: transparent; border-color: transparent; color: {muted};
-              min-height: {tab}px; padding: 0 {pad}px; }}
+              min-height: {tab}px; padding: 0 {pad}px; font-size: {font}px; }}
 button.tab.active {{ background-color: {surface_variant}; border-color: {line2}; color: {text}; font-weight: 700; }}
+progressbar.activity {{ min-height: 6px; }}
+progressbar.activity trough {{ background-color: {line}; min-height: 6px; border-radius: 3px; }}
+progressbar.activity progress {{ background-color: {primary}; min-height: 6px; border-radius: 3px; }}
+.tab-hint {{ color: {muted}; background-color: {surface_variant}; border: 1px solid {line}; border-radius: 999px;
+             font-size: {font_s}px; font-weight: 700; padding: 2px {pad_s}px; }}
 button.close {{ background-color: transparent; border-color: transparent; color: {muted}; font-size: {font_l}px; }}
 .keynav button:focus, .keynav entry:focus {{ border-color: {primary}; box-shadow: 0 0 0 {focus}px {primary}; }}
 .keynav button.primary:focus {{ border-color: {text}; box-shadow: 0 0 0 {focus}px {text}; }}
@@ -88,7 +93,6 @@ entry:focus {{ border-color: {primary}; }}
 textview, textview text {{ background-color: {background}; color: {text}; }}
 .log text {{ font-family: monospace; font-size: {font_s}px; }}
 .pathbar {{ color: {muted}; font-size: {font_s}px; }}
-spinner {{ color: {primary}; min-width: {touch}px; min-height: {touch}px; }}
 .step {{ font-size: {font_l}px; font-weight: 700; }}
 .recent {{ color: {muted}; font-size: {font_s}px; }}
 scrollbar slider {{ background-color: {line2}; min-width: {scroll}px; border-radius: 999px; }}
@@ -115,6 +119,30 @@ def styled(widget, *classes):
     for name in classes:
         widget.get_style_context().add_class(name)
     return widget
+
+
+class ProgressLine(Gtk.ProgressBar):
+    """The blue activity line under the tabs: a pulsing segment crossing left to right."""
+
+    def __init__(self):
+        super().__init__()
+        self.timer = None
+        self.set_show_text(False)
+        self.set_pulse_step(0.06)
+
+    def start(self):
+        if self.timer is None:
+            self.timer = GLib.timeout_add(30, self._tick)
+
+    def stop(self):
+        if self.timer is not None:
+            GLib.source_remove(self.timer)
+            self.timer = None
+        self.set_fraction(0.0)
+
+    def _tick(self):
+        self.pulse()
+        return True
 
 
 class Channel:
@@ -174,7 +202,7 @@ class Window:
         self.on_tab = None
         self.menu_tab = None
         self.progress = None
-        self.spinner = None
+        self.progress_line = None
         self.step_label = None
         self.recent_label = None
 
@@ -189,18 +217,34 @@ class Window:
         self.win.set_default_size(1280, 720)
         styled(self.win, "root")
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        header_area = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         header = styled(Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12), "header")
         self.title = label(APP_NAME, "app-title", wrap=False)
         self.title.set_valign(Gtk.Align.CENTER)
         header.pack_start(self.title, False, False, 0)
         self.tab_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.tab_box.set_valign(Gtk.Align.CENTER)
-        header.pack_start(self.tab_box, True, True, 12)
+        self.tab_left_hint = styled(Gtk.Label(label="LB"), "tab-hint")
+        self.tab_left_hint.set_valign(Gtk.Align.CENTER)
+        self.tab_right_hint = styled(Gtk.Label(label="RB"), "tab-hint")
+        self.tab_right_hint.set_valign(Gtk.Align.CENTER)
+        self.tab_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.tab_row.set_halign(Gtk.Align.CENTER)
+        self.tab_row.pack_start(self.tab_left_hint, False, False, 0)
+        self.tab_row.pack_start(self.tab_box, False, False, 0)
+        self.tab_row.pack_end(self.tab_right_hint, False, False, 0)
+        tab_center = Gtk.Alignment.new(0.5, 0.5, 0, 0)
+        tab_center.add(self.tab_row)
+        header.pack_start(tab_center, True, True, 12)
         self.close_button = styled(Gtk.Button(label="×"), "close")
         self.close_button.set_can_focus(False)
         self.close_button.connect("clicked", lambda *_: self.cancel())
         header.pack_end(self.close_button, False, False, 0)
-        root.pack_start(header, False, False, 0)
+        header_area.pack_start(header, False, False, 0)
+        self.progress_line = styled(ProgressLine(), "activity")
+        self.progress_line.set_size_request(-1, max(3, int(round(6 * self.scale))))
+        header_area.pack_start(self.progress_line, False, False, 0)
+        root.pack_start(header_area, False, False, 0)
         self.stack = Gtk.Stack()
         self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
         self.stack.set_transition_duration(120)
@@ -235,9 +279,12 @@ class Window:
             return max(1, int(round(value * scale)))
 
         values = dict(PALETTE)
-        values.update(font=px(19), font_s=px(15), font_l=px(23), font_xl=px(28), pad=px(18), pad_s=px(10),
-                      radius=px(14), touch=px(48), row=px(46), tab=px(44), focus=px(3), scroll=px(8))
+        values.update(font=px(20), font_s=px(16), font_l=px(24), font_xl=px(30), pad=px(20),
+                      pad_s=px(12), radius=px(16), touch=px(54), row=px(54), tab=px(50),
+                      focus=px(3), scroll=px(8))
         self.css.load_from_data(CSS.format(**values).encode("utf-8"))
+        if self.progress_line is not None:
+            self.progress_line.set_size_request(-1, max(3, int(round(6 * scale))))
 
     def on_size(self, _widget, allocation):
         width, height = allocation.width, allocation.height
@@ -303,6 +350,56 @@ class Window:
         widget.connect("clicked", lambda *_: callback())
         return widget
 
+    def _scroller_for(self, widget):
+        widget = widget.get_parent()
+        while widget is not None and not isinstance(widget, Gtk.ScrolledWindow):
+            widget = widget.get_parent()
+        return widget
+
+    def _drag_row(self, widget, callback):
+        """Touch drags on a row scroll its page; a small tap still activates the row."""
+        widget.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK |
+                          Gdk.EventMask.BUTTON1_MOTION_MASK | Gdk.EventMask.TOUCH_MASK)
+        state = {"pressed": False, "moved": False, "start": 0.0, "value": 0.0,
+                 "scroller": None}
+
+        def press(_widget, event):
+            state["pressed"] = True
+            state["moved"] = False
+            state["start"] = event.y_root
+            state["scroller"] = self._scroller_for(widget)
+            if state["scroller"] is not None:
+                state["value"] = state["scroller"].get_vadjustment().get_value()
+            return False
+
+        def motion(_widget, event):
+            if not state["pressed"] or state["scroller"] is None:
+                return False
+            dy = event.y_root - state["start"]
+            if abs(dy) > 8:
+                state["moved"] = True
+            if state["moved"]:
+                adjustment = state["scroller"].get_vadjustment()
+                lower = adjustment.get_lower()
+                upper = max(lower, adjustment.get_upper() - adjustment.get_page_size())
+                adjustment.set_value(min(upper, max(lower, state["value"] - dy)))
+            return False
+
+        def release(_widget, _event):
+            state["pressed"] = False
+            return False
+
+        def activate(*_):
+            if state["moved"]:
+                state["moved"] = False
+                return
+            callback()
+
+        widget.connect("button-press-event", press)
+        widget.connect("motion-notify-event", motion)
+        widget.connect("button-release-event", release)
+        widget.connect("clicked", activate)
+
     def row(self, text, callback, detail=None, chevron=True):
         widget = styled(Gtk.Button(), "row")
         inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -320,11 +417,15 @@ class Window:
             mark.set_valign(Gtk.Align.CENTER)
             inner.pack_end(mark, False, False, 0)
         widget.add(inner)
-        widget.connect("clicked", lambda *_: callback())
+        self._drag_row(widget, callback)
         return widget
 
-    def show(self, page, tabs=None, tab_index=0, on_tab=None, closable=True, title=None, focus=None):
-        """Replace the page; TABS are names in the header, ON_TAB(index) switches them."""
+    def show(self, page, tabs=None, tab_index=0, on_tab=None, closable=True, title=None, focus=None,
+             activity=False):
+        """Replace the page; TABS are names in the header, ON_TAB(index) switches them.
+
+        ACTIVITY shows the blue line under the tabs while a task or loading page is working.
+        """
         old = self.stack.get_visible_child()
         self.stack.add(page)
         page.show_all()
@@ -339,17 +440,30 @@ class Window:
         self.title.set_text(title or APP_NAME)
         self.close_button.set_visible(closable)
         self.set_tabs(tabs or [], tab_index, on_tab)
+        self.set_activity(activity)
         self.relayout()
+        self.keynav(focus is not None)
         if focus is not None:
             focus.grab_focus()
         else:
             self.win.set_focus(None)
             page.child_focus(Gtk.DirectionType.TAB_FORWARD)
 
+    def set_activity(self, active):
+        if self.progress_line is None:
+            return
+        if active:
+            self.progress_line.start()
+        else:
+            self.progress_line.stop()
+
     def set_tabs(self, names, index, on_tab):
         for child in self.tab_box.get_children():
             child.destroy()
         self.tabs, self.tab_index, self.on_tab = list(names), index, on_tab
+        hints = len(self.tabs) > 1
+        self.tab_left_hint.set_visible(hints)
+        self.tab_right_hint.set_visible(hints)
         for position, name in enumerate(self.tabs):
             tab = styled(Gtk.Button(label=name), "tab")
             if position == index:
@@ -427,6 +541,8 @@ class Window:
                     page.child_focus(Gtk.DirectionType.TAB_FORWARD)
             else:
                 self.win.emit("move-focus", direction)
+        elif action == "cancel":
+            self.cancel()
         elif action == "activate":
             focus = self.win.get_focus()
             if isinstance(focus, Gtk.Button):
@@ -505,11 +621,10 @@ class Window:
 
     def waiting_page(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        spinner = Gtk.Spinner()
-        spinner.start()
-        spinner.set_halign(Gtk.Align.CENTER)
-        spinner.set_valign(Gtk.Align.CENTER)
-        box.pack_start(spinner, True, True, 0)
+        box.set_valign(Gtk.Align.CENTER)
+        working = label("Working…", "step", xalign=0.5)
+        working.set_halign(Gtk.Align.CENTER)
+        box.pack_start(working, True, True, 0)
         return box
 
     def text_card(self, text, cls=None):
@@ -730,7 +845,7 @@ class Window:
         self.stop_progress()
         self.progress = {"title": request.get("title") or "Working", "log": request.get("log"),
                          "step": "Starting…", "recent": [], "offset": 0, "timer": None, "view": None,
-                         "tab": 0, "spinning": True, "shown": False}
+                         "tab": 0, "shown": False}
         self.render_progress(0)
         self.channel.send("ok")
 
@@ -749,8 +864,7 @@ class Window:
 
     def handle_progress_end(self, _request):
         """The task's work is over; its page stays until the next one replaces it."""
-        if self.progress is not None and self.progress["shown"] and self.spinner is not None:
-            self.spinner.stop()
+        self.set_activity(False)
         self.stop_progress()
         self.channel.send("ok")
 
@@ -760,13 +874,13 @@ class Window:
         if progress.get("timer"):
             GLib.source_remove(progress["timer"])
             progress["timer"] = None
-        self.spinner = self.step_label = self.recent_label = None
+        self.step_label = self.recent_label = None
 
     def stop_progress(self):
         if self.progress and self.progress.get("timer"):
             GLib.source_remove(self.progress["timer"])
         self.progress = None
-        self.spinner = self.step_label = self.recent_label = None
+        self.step_label = self.recent_label = None
 
     def render_progress(self, position):
         progress = self.progress
@@ -777,15 +891,10 @@ class Window:
             GLib.source_remove(progress["timer"])
             progress["timer"] = None
         if position == 0:
-            self.spinner = Gtk.Spinner()
-            if progress["spinning"]:
-                self.spinner.start()
-            self.spinner.set_halign(Gtk.Align.START)
             self.step_label = label(progress["step"], "step")
             self.recent_label = label("\n".join(reversed(progress["recent"])), "recent")
-            page = self.column(self.spinner, self.step_label, self.recent_label)
+            page = self.column(self.step_label, self.recent_label)
         else:
-            self.spinner = None
             view = styled(Gtk.TextView(), "log")
             view.set_editable(False)
             view.set_cursor_visible(False)
@@ -800,7 +909,7 @@ class Window:
             self.tail_log()
             progress["timer"] = GLib.timeout_add(1000, self.tail_log)
         self.show(page, tabs=["Progress", "Log"], tab_index=position, on_tab=self.render_progress,
-                  closable=False, title=progress["title"])
+                  closable=False, title=progress["title"], activity=True)
 
     def tail_log(self):
         progress = self.progress

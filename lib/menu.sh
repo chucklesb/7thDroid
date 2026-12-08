@@ -70,7 +70,7 @@ ready_to_launch() {
 # menu_choose VAR "Status" "Note" LABEL ACTION... - the menu: tabs in the window (each action has its
 # tab), a numbered list in a terminal. VAR gets the chosen item's index.
 menu_choose() {
-  local __var=$1 status=$2 note=$3 labels=() items=() tab
+  local __var=$1 status=$2 note=$3 labels=() items=() tab i
   shift 3
   while [ $# -ge 2 ]; do
     case $2 in
@@ -83,7 +83,21 @@ menu_choose() {
     shift 2
   done
   if [ "$UI_MODE" = gui ]; then
-    ui_menu "$__var" "$status" "$note" "${items[@]}"
+    while true; do
+      ui_menu "$__var" "$status" "$note" "${items[@]}"
+      [ "$UI_REPLY" = ok ] && return 0
+      ui_request '{"op":"question","text":"Exit 7thDroid?","ok":"Exit","cancel":"Stay","default":"n"}'
+      [ "$UI_REPLY" = error ] && ui_cancelled
+      if [ "$UI_REPLY" = ok ]; then
+        for ((i = 1; i < ${#items[@]}; i += 2)); do
+          if [ "${items[$i]}" = quit ]; then
+            __var=$((i / 2))
+            return 0
+          fi
+        done
+        ui_cancelled
+      fi
+    done
   else
     choose "$__var" "$status${note:+
 
