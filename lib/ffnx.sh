@@ -1,7 +1,6 @@
 # shellcheck shell=bash
-# FFNx, the game driver 7th Heaven installs into the FF7 folder on the first Play. 7th Heaven 4.6 needs
-# FFNx 1.25 or newer (it checks FFNx_steam_api.dll before every launch), but updating 7th Heaven leaves
-# an older FFNx in place, so 7thDroid updates one that is too old.
+# FFNx, the game driver in the FF7 folder. 7thDroid installs it when it is missing and updates one older
+# than 1.25 (without FFNx_steam_api.dll), which the mod runtime cannot work with.
 
 FFNX_API=${FFNX_API:-https://api.github.com/repos/julianxhokaxhiu/FFNx}
 
@@ -42,7 +41,7 @@ update_old_ffnx() {
   [ "$state" = old ] || return 0
 
   step "Updating FFNx"
-  info "FFNx in $folder is older than 7th Heaven needs (FFNx 1.25 or newer)."
+  info "FFNx in $folder is too old (FFNx 1.25 or newer is needed)."
   line=$(ffnx_release "$channel" "$prefix") || true
   if [ -z "$line" ]; then
     warn "Could not look up the newest FFNx ($channel) on GitHub."
@@ -56,18 +55,18 @@ update_old_ffnx() {
     info "Would install FFNx $tag into $folder."
     return 0
   fi
-  wait_prefix_idle "$compatdata" 60 || { warn "Something is still running in 7th Heaven's prefix. Close 7th Heaven and FF7 first."; return 1; }
+  wait_prefix_idle "$compatdata" 60 || { warn "Something is still running in the prefix. Close FF7 first."; return 1; }
   run python "$LIB_DIR/ffnx.py" install "$archive" "$folder" || { warn "Could not install FFNx $tag into $folder."; return 1; }
   ok "Updated FFNx in $folder to $tag, keeping its settings."
 }
 
 # ensure_ffnx COMPATDATA - FFNx must be present before a headless launch. Installs it when it is
-# missing, updates one that is too old for 7th Heaven, and leaves a current one alone. Unlike
+# missing, updates one that is too old, and leaves a current one alone. Unlike
 # `update_old_ffnx`, a failed install is fatal for the caller.
 ensure_ffnx() {
   local compatdata=$1 settings line folder state channel prefix tag name url stamp archive
   settings=$(ffnx_settings_xml "$compatdata")
-  [ -f "$settings" ] || { warn "7th Heaven's settings.xml is missing."; return 1; }
+  [ -f "$settings" ] || { warn "settings.xml is missing from the install."; return 1; }
   line=$(python "$LIB_DIR/ffnx.py" driver "$settings" "$compatdata/pfx/drive_c") || return 1
   IFS=$'\t' read -r folder state channel prefix <<< "$line"
   [ "$state" = current ] && return 0
@@ -76,7 +75,7 @@ ensure_ffnx() {
     info "FFNx is not installed in $folder yet; installing the newest $channel release."
   else
     step "Updating FFNx"
-    info "FFNx in $folder is older than 7th Heaven needs (FFNx 1.25 or newer)."
+    info "FFNx in $folder is too old (FFNx 1.25 or newer is needed)."
   fi
   line=$(ffnx_release "$channel" "$prefix") || true
   if [ -z "$line" ]; then
@@ -90,12 +89,12 @@ ensure_ffnx() {
     info "Would install FFNx $tag into $folder."
     return 0
   fi
-  wait_prefix_idle "$compatdata" 60 || { warn "Something is still running in 7th Heaven's prefix. Close 7th Heaven and FF7 first."; return 1; }
+  wait_prefix_idle "$compatdata" 60 || { warn "Something is still running in the prefix. Close FF7 first."; return 1; }
   run python "$LIB_DIR/ffnx.py" install "$archive" "$folder" || { warn "Could not install FFNx $tag into $folder."; return 1; }
   line=$(python "$LIB_DIR/ffnx.py" driver "$settings" "$compatdata/pfx/drive_c") || return 1
   IFS=$'\t' read -r folder state channel prefix <<< "$line"
   if [ "$state" != current ]; then
-    warn "FFNx $tag was installed, but 7th Heaven still reports it as missing or old in $folder."
+    warn "FFNx $tag was installed, but it still looks missing or old in $folder."
     return 1
   fi
   ok "Installed FFNx $tag in $folder."

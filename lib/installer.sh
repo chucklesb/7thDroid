@@ -2,7 +2,7 @@
 # The install task: finding FF7, preparing 7th Heaven's prefix, installing and configuring 7th Heaven,
 # its launcher and its Steam entry. Running it again updates or repairs the install.
 
-# The README's warning, before anything is done: a window to confirm, or text in a terminal.
+# The README's warning, before anything is done: a window to confirm, or only text with --yes.
 show_warning() {
   local text
   text=$(cat "$ASSETS_DIR/WARNING.txt")
@@ -30,7 +30,7 @@ run_install() {
       labels=()
       for line in "${FOUND[@]}"; do labels+=("$(cut -f5 <<< "$line")"); done
       labels+=("Somewhere else (enter a path)")
-      choose pick "Which copy of FINAL FANTASY VII should 7th Heaven use?" "${labels[@]}"
+      choose pick "Which copy of FINAL FANTASY VII should $APP_NAME use?" "${labels[@]}"
       if [ "$pick" -eq ${#FOUND[@]} ]; then
         manual_source
       else
@@ -99,7 +99,6 @@ run_install() {
   [ "$DRY_RUN" = 1 ] || [ -f "$COMPATDATA/pfx/user.reg" ] || die "The prefix was not created. See $LOG_FILE."
   [ "$SOURCE_KIND" = cd ] && map_cd_drives "$COMPATDATA"
   apply_registry "$COMPATDATA"
-  [ "$WINETRICKS_DINPUT" = 1 ] && winetricks_dinput "$COMPATDATA"
 
   case $SOURCE_KIND in
     gog-setup|cd)
@@ -116,11 +115,10 @@ run_install() {
     apply_1998_patch "$GAME_DIR" "$COMPATDATA"
   fi
   # before configure_seventh_heaven, while settings.xml still names the exe 7th Heaven itself chose
-  update_old_ffnx "$COMPATDATA" || warn "FFNx is too old for this 7th Heaven, which won't start FF7 until it's updated: Update or repair again, or use 7th Heaven's FFNx Check for Updates (Settings > General Settings)."
+  update_old_ffnx "$COMPATDATA" || warn "FFNx is out of date and could not be updated now. Play tries again."
   configure_seventh_heaven "$COMPATDATA" "$GAME_EXE" "$FF7_VERSION"
 
-  write_launcher "$(seventh_exe "$COMPATDATA")" "$(ff7_steam_appid)"
-  write_play_launcher "$(ff7_steam_appid)"
+  write_app_launcher
   [ "$DRY_RUN" = 1 ] || save_state SOURCE_KIND APPID GAME_DIR GAME_EXE GAME_COPY COMPATDATA FF7_VERSION SEVENTH_CHANNEL SEVENTH_TAG
   remove_old_entries
   if [ -n "$restore_file" ]; then
@@ -128,24 +126,23 @@ run_install() {
     restore_backup "$restore_file" || status=$?
     case $status in
       0) ;;
-      2) warn "Nothing was restored: the backup is damaged or incomplete. \"Restore a backup\" in $APP_NAME's menu can restore another one." ;;
-      *) warn "The backup could not be fully restored; see the log. \"Restore a backup\" in $APP_NAME's menu tries again." ;;
+      2) warn "Nothing was restored: the backup is damaged or incomplete. Manage > Restore a backup can restore another one." ;;
+      *) warn "The backup could not be fully restored; see the log. Manage > Restore a backup tries again." ;;
     esac
   fi
   if [ -n "$(ff7_steam_appid)" ]; then
-    step "Adding 7th Heaven to Steam"
+    step "Adding $APP_NAME to Steam"
     add_steam_shortcut || true
   fi
 
   step "Done"
-  installed_for="7th Heaven $SEVENTH_TAG is installed for FINAL FANTASY VII, $(ff7_release_label "$FF7_VERSION")."
+  installed_for="$APP_NAME is set up for FINAL FANTASY VII, $(ff7_release_label "$FF7_VERSION")."
   ok "$installed_for"
-  info "Start it from $APP_NAME's menu."
   steam_note=''
   if [ -n "$(ff7_steam_appid)" ]; then
     steam_note="
 
-For Steam achievements, choose \"Play FINAL FANTASY VII with Steam\" in $APP_NAME's menu."
+For Steam achievements, start $APP_NAME from Steam's library and play from there."
     info "${steam_note#$'\n\n'}"
   fi
   info "Prefix: $COMPATDATA"

@@ -12,11 +12,11 @@
 SETTINGS_XML is 7th Heaven's settings.xml; its FF7Exe names the game folder, which holds FFNx and
 FFNx.toml. DRIVE_C is the prefix's drive_c; other drive letters go through the prefix's dosdevices.
 
-settings - 7thDroid's FFNx options, just before a launch (STEAM is 1 when Steam starts 7th Heaven):
-  renderer_backend Auto (0) becomes Vulkan (5), a backend chosen in 7th Heaven is kept, and
-  enable_steam_achievements (7th Heaven's Steam Compatibility) is on only for a Steam launch. Like
-  7th Heaven, only lines already in the file are changed. Exits 3 when there is no FFNx.toml yet:
-  7th Heaven installs FFNx, and writes a fresh FFNx.toml, on the first Play.
+settings - 7thDroid's settings, just before a launch (STEAM is 1 when 7thDroid runs under Steam):
+  every FFNx setting 7thDroid shows is written with its value (lib/manager/prefs.py), the Auto
+  renderer becomes Vulkan, and enable_steam_achievements (7th Heaven's Steam Compatibility) is on
+  only for a Steam launch. Like 7th Heaven, only lines already in the file are changed. Exits 3
+  when there is no FFNx.toml yet.
 exists - only checks for that FFNx.toml (exit 0, or 3).
 driver - prints FOLDER, STATE, CHANNEL and ASSET_PREFIX, tab-separated. STATE is none (no FFNx yet),
   old (no FFNx_steam_api.dll: FFNx 1.24 or older, which 7th Heaven 4.6 refuses to launch) or current.
@@ -71,17 +71,18 @@ def game_folder(settings, drive_c):
     return working if os.path.isdir(working) else folder
 
 
-def update(text, steam):
+def update(text, steam, wanted=None):
+    """TEXT (an FFNx.toml) with WANTED applied and the launch's Steam setting."""
+    values = dict(wanted or {})
+    values["enable_steam_achievements"] = "true" if steam else "false"
+    text, _applied = set_values(text, values)
     out = []
     for line in text.splitlines(keepends=True):
         match = LINE.match(line)
-        if match:
-            indent, key, eq, value, comment, end = match.groups()
-            if key == "renderer_backend" and value == "0":
-                value = "5"
-            elif key == "enable_steam_achievements":
-                value = "true" if steam else "false"
-            line = indent + key + eq + value + comment + end
+        # Auto picks Direct3D 12, which crashes on this stack; Vulkan works.
+        if match and match.group(2) == "renderer_backend" and match.group(4) == "0":
+            indent, key, eq, _value, comment, end = match.groups()
+            line = indent + key + eq + "5" + comment + end
         out.append(line)
     return "".join(out)
 
@@ -272,7 +273,9 @@ def main(argv):
         return 0
     with open(path, encoding="utf-8", newline="") as f:
         text = f.read()
-    new = update(text, args[2] == "1")
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from manager import prefs
+    new = update(text, args[2] == "1", prefs.Prefs().ffnx_values())
     if new != text:
         write(path, new)
     return 0

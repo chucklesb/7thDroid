@@ -42,10 +42,10 @@ if exes:
 seventh_exe() { printf '%s\n' "$1/pfx/drive_c/7th Heaven/7th Heaven.exe"; }
 
 # ask_seventh_install COMPATDATA -> SEVENTH_RUN: 1 to run 7th Heaven's installer, 0 to keep what is there.
-# --update (the menu's Update or repair) and --reinstall run it without asking.
+# --update (Manage > Update or repair) runs it without asking.
 ask_seventh_install() {
   SEVENTH_RUN=1
-  if [ -f "$(seventh_exe "$1")" ] && [ "$REINSTALL" != 1 ] && [ "$UPDATE_SEVENTH" != 1 ] \
+  if [ -f "$(seventh_exe "$1")" ] && [ "$UPDATE_SEVENTH" != 1 ] \
      && ! ask_yn "7th Heaven is already installed in this prefix. Run its installer again (update or repair)?" y; then
     SEVENTH_RUN=0
   fi
@@ -60,7 +60,7 @@ install_seventh_heaven() {
     return 0
   fi
   SEVENTH_INSTALLER=$(download "$SEVENTH_URL" "$SEVENTH_FILE")
-  info "Installing 7th Heaven to $SEVENTH_DIR_WIN."
+  info "Copying its files to $SEVENTH_DIR_WIN."
   fex_run "$compatdata" "$SEVENTH_INSTALLER" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- \
     /DIR="$SEVENTH_DIR_WIN" /LOG="C:\\$APP_ID-7thHeaven-install.log" || warn "The 7th Heaven installer reported an error."
   [ "$DRY_RUN" = 1 ] || [ -f "$exe" ] \

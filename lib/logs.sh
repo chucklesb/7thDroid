@@ -53,7 +53,7 @@ write_log_info() {
       printf 'FFNx: %s\n' "$(ffnx_summary)"
       printf 'Free space by the prefix: %s\n' "$(df -Ph "$COMPATDATA" 2>/dev/null | awk 'NR == 2 { print $4 }')"
     else
-      printf '\n7th Heaven is not installed.\n'
+      printf '\n%s is not set up.\n' "$APP_NAME"
     fi
     printf 'Steam running: %s\n' "$(steam_running && echo yes || echo no)"
   } > "$1"

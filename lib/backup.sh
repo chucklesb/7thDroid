@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Backups of 7th Heaven: FF7's saves, 7th Heaven's settings and profiles, FFNx's settings and, if
+# Backups: FF7's saves, the settings, profiles and controls presets, FFNx's settings and, if
 # wanted, the mods. Each is one .tar in Android's Documents folder, so it outlives 7th Heaven's prefix,
 # 7thDroid's own data and DroidDeck itself. Restoring keeps this install's game and library paths.
 
@@ -15,6 +15,7 @@ android_documents() {
 backup_dir() { printf '%s\n' "${SEVENTHDROID_BACKUP_DIR:-$(android_documents)/$APP_NAME Backups}"; }
 
 seventh_workshop() { printf '%s\n' "$COMPATDATA/pfx/drive_c/7th Heaven/7thWorkshop"; }
+seventh_controls() { printf '%s\n' "$COMPATDATA/pfx/drive_c/7th Heaven/Resources/Controls"; }
 
 # The mod library 7th Heaven's settings name, or its default.
 seventh_library() {
@@ -100,7 +101,7 @@ backup_ok() {
 ask_backup() {
   BACKUP_WANT=0 BACKUP_MODS=0
   [ "$NO_BACKUP" = 1 ] && return 0
-  ask_yn "Back up 7th Heaven first? Your FF7 saves, 7th Heaven settings and profiles, and FFNx settings go to $(backup_dir)." y \
+  ask_yn "Back up first? Your FF7 saves, settings, profiles and controls go to $(backup_dir)." y \
     || return 0
   BACKUP_WANT=1
   ask_backup_mods
@@ -111,23 +112,26 @@ ask_backup() {
 make_backup() {
   local COMPATDATA SOURCE_KIND APPID GAME_DIR GAME_EXE GAME_COPY FF7_VERSION SEVENTH_CHANNEL SEVENTH_TAG
   local dir stamp file manifest workshop save game lib specs=() need free parts=(workshop saves game) mods_kb=''
+  local what="your saves, settings, profiles and controls"
   BACKUP_FILE=''
-  load_state || { warn "No 7th Heaven install to back up ($STATE_FILE)."; return 1; }
-  step "Backing up 7th Heaven"
+  load_state || { warn "There is no install to back up ($STATE_FILE)."; return 1; }
+  step "Backing up"
   dir=$(backup_dir)
   workshop=$(seventh_workshop) save=$(ff7_save_dir) game=$(ff7_game_dir)
   specs=("workshop/settings.xml=$workshop/settings.xml" "workshop/library.xml=$workshop/library.xml"
          "workshop/profiles=$workshop/profiles" "saves=$save" "game/FFNx.toml=$game/FFNx.toml")
+  [ ! -f "$DATA_DIR/prefs.json" ] || specs+=("prefs.json=$DATA_DIR/prefs.json")
+  [ ! -d "$(seventh_controls)" ] || specs+=("controls=$(seventh_controls)")
   [ "$FF7_VERSION" = Steam ] || specs+=("game/ff7input.cfg=$game/ff7input.cfg")
   if [ "$BACKUP_MODS" = 1 ]; then
     lib=$(seventh_library)
     mods_kb=$(mods_kb)
-    [ -n "$mods_kb" ] && { specs+=("mods=$lib!temp"); parts+=(mods); }
+    [ -n "$mods_kb" ] && { specs+=("mods=$lib!temp"); parts+=(mods); what="your saves, settings, profiles, controls and mods"; }
   fi
   stamp=$(date +%Y-%m-%d_%H%M%S)
   file="$dir/$APP_NAME-$stamp.tar"
   if [ "$DRY_RUN" = 1 ]; then
-    info "Would back up ${parts[*]} to $file"
+    info "Would save $what to $file"
     return 0
   fi
   mkdir -p "$dir" 2>/dev/null && [ -w "$dir" ] || { warn "Can't write backups to $dir."; return 1; }
@@ -138,7 +142,7 @@ make_backup() {
     warn "There isn't room for a $((need / 1024)) MB backup in $dir."
     return 1
   fi
-  wait_prefix_idle "$COMPATDATA" 60 || { warn "Something is still running in 7th Heaven's prefix. Close 7th Heaven and FF7 first."; return 1; }
+  wait_prefix_idle "$COMPATDATA" 60 || { warn "Something is still running in the prefix. Close FF7 first."; return 1; }
   manifest=$(mktemp) || return 1
   {
     printf 'BACKUP_DATE=%s\n' "$(date '+%Y-%m-%d %H:%M')"
@@ -146,7 +150,7 @@ make_backup() {
     printf 'FF7_VERSION=%s\nSOURCE_KIND=%s\nAPPID=%s\nSEVENTH_TAG=%s\n' "$FF7_VERSION" "$SOURCE_KIND" "$APPID" "$SEVENTH_TAG"
     printf 'PARTS=%s\nMODS_KB=%s\n' "${parts[*]}" "$mods_kb"
   } > "$manifest"
-  info "Backing up ${parts[*]} to $file"
+  info "Saving $what to $file"
   if ! run python "$LIB_DIR/backup.py" create "$file" "$manifest" "${specs[@]}"; then
     rm -f -- "$manifest" "$file.part"
     warn "The backup could not be written to $file."
@@ -184,19 +188,25 @@ restore_backup() {
   parts=$(manifest_value "$file" PARTS)
   [ -n "$parts" ] || { warn "$file is not a $APP_NAME backup."; return 1; }
   workshop=$(seventh_workshop) game=$(ff7_game_dir) save=$(ff7_save_dir)
-  info "Restoring $file"
+  info "From $file"
   [ "$DRY_RUN" = 1 ] && return 0
   if ! backup_ok "$file"; then
     warn "This backup is damaged or incomplete, so nothing was restored. Choose another backup."
     return 2
   fi
-  wait_prefix_idle "$COMPATDATA" 60 || { warn "Something is still running in 7th Heaven's prefix. Close 7th Heaven and FF7 first."; return 1; }
+  wait_prefix_idle "$COMPATDATA" 60 || { warn "Something is still running in the prefix. Close FF7 first."; return 1; }
 
-  python "$LIB_DIR/backup.py" settings "$file" "$(ffnx_settings_xml "$COMPATDATA")" || { warn "Could not restore 7th Heaven's settings."; return 1; }
+  python "$LIB_DIR/backup.py" settings "$file" "$(ffnx_settings_xml "$COMPATDATA")" || { warn "Could not restore the settings."; return 1; }
   status=0
   python "$LIB_DIR/backup.py" extract "$file" workshop/profiles "$workshop/profiles" || status=$?
-  [ "$status" = 0 ] || [ "$status" = 3 ] || { warn "Could not restore 7th Heaven's profiles."; return 1; }
-  info "7th Heaven settings and profiles restored."
+  [ "$status" = 0 ] || [ "$status" = 3 ] || { warn "Could not restore the profiles."; return 1; }
+  status=0
+  python "$LIB_DIR/backup.py" extract "$file" controls "$(seventh_controls)" || status=$?
+  [ "$status" = 0 ] || [ "$status" = 3 ] || warn "Could not restore the controls presets."
+  status=0
+  python "$LIB_DIR/backup.py" extract "$file" prefs.json "$DATA_DIR/prefs.json" || status=$?
+  [ "$status" = 0 ] || [ "$status" = 3 ] || warn "Could not restore $APP_NAME's settings."
+  info "Settings, profiles and controls restored."
 
   if [[ " $parts " == *" mods "* ]]; then
     lib=$(seventh_library)
@@ -251,6 +261,7 @@ restore_backup() {
 # FFNx settings restored before FFNx was installed: merged in once 7th Heaven has installed it.
 finish_ffnx_restore() {
   local dir
+  [ "$DRY_RUN" = 1 ] && return 0
   for dir in "$(ff7_game_dir)" "$GAME_DIR"; do
     [ -f "$dir/FFNx.toml.7thdroid-restore" ] && [ -f "$dir/FFNx.toml" ] || continue
     python "$LIB_DIR/ffnx.py" merge "$dir/FFNx.toml" "$dir/FFNx.toml.7thdroid-restore" \

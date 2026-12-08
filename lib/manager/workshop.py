@@ -8,6 +8,7 @@ order survive a save.
 import html
 import os
 import re
+import shutil
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
@@ -197,6 +198,19 @@ class Settings:
 
     def set_subscribed_urls(self, urls):
         self._replace_strings("SubscribedUrls", urls)
+
+    def set_option(self, name, enabled):
+        """Turn one of 7th Heaven's general options on or off."""
+        wrapper = self.root.find("Options")
+        if wrapper is None:
+            wrapper = ET.SubElement(self.root, "Options")
+        found = [entry for entry in wrapper.findall("GeneralOptions")
+                 if (entry.text or "").strip() == name]
+        if enabled and not found:
+            ET.SubElement(wrapper, "GeneralOptions").text = name
+        elif not enabled:
+            for entry in found:
+                wrapper.remove(entry)
 
     def _replace_strings(self, tag, values):
         old = self.root.find(tag)
@@ -520,6 +534,23 @@ def parse_library(path):
         raise WorkshopError(str(e)) from e
 
 
+_HEADING = re.compile(r"^\s*[=\-~*#_]{2,}\s*(.*?)\s*[=\-~*#_]{2,}\s*$")
+
+
+def option_heading(option):
+    """The title when OPTION only heads the options below it, as in "=====Main Options=====".
+
+    Mods mark sections with an option that has nothing to choose. None for a real option.
+    """
+    if len(option.values) > 1:
+        return None
+    name = (option.name or option.id).strip()
+    match = _HEADING.match(name)
+    if match:
+        return match.group(1)
+    return name if option.type.strip().lower() == "list" else None
+
+
 @dataclass
 class InstalledMod:
     id: str = ""
@@ -758,6 +789,18 @@ class Workshop:
         self.settings.save()
         return code
 
+    def set_option(self, name, enabled):
+        """Save a general option; AutoUpdateMods also moves every installed mod's policy."""
+        if self.settings is None:
+            self.load()
+        self.settings.set_option(name, enabled)
+        self.settings.save()
+        if name == "AutoUpdateMods":
+            library_file = self.library_file_object()
+            library_file.set_default_update("Install" if enabled else "Notify")
+            library_file.save()
+            self.library = library_file.library
+
     def control_presets(self):
         """(display name, file name) for 7th Heaven's ff7input.cfg presets."""
         folder = os.path.join(self.drive_c, "7th Heaven", "Resources", "Controls")
@@ -810,6 +853,61 @@ class Workshop:
         except controls.ControlError as e:
             raise WorkshopError(str(e)) from e
         return os.path.basename(path)
+
+    def change_control(self, action, values):
+        """Bind {"keyboard": value, "gamepad": value} (either or both) to ACTION and save at once.
+
+        A built-in preset is copied to a "Custom" one first, which becomes the selected preset.
+        Returns (preset file name, actions that lost one of the inputs).
+        """
+        if self.settings is None:
+            self.load()
+        name = self.settings.game_launch_settings.get("InGameConfigOption", "").strip()
+        bindings = self.read_control_config(name)
+        before = {key: dict(entry) for key, entry in bindings.items()}
+        cleared = []
+        try:
+            for kind, value in values.items():
+                cleared += [other for other in controls.assign(bindings, action, kind, value)
+                            if other not in cleared]
+        except controls.ControlError as e:
+            raise WorkshopError(str(e)) from e
+        if bindings == before:
+            return name, []
+        if name in controls.BUILT_IN_PRESETS:
+            name = self._copy_control_preset(name)
+        self.save_control_config(bindings, name)
+        return name, cleared
+
+    def _copy_control_preset(self, source):
+        """A copy of preset SOURCE under the first free "Custom" name, selected."""
+        path = self.control_preset_path(source)
+        folder = os.path.dirname(path)
+        taken = {entry.casefold() for entry in os.listdir(folder)}
+        name, number = "Custom.cfg", 1
+        while name.casefold() in taken:
+            number += 1
+            name = "Custom %d.cfg" % number
+        try:
+            shutil.copyfile(path, os.path.join(folder, name))
+        except OSError as e:
+            raise WorkshopError("Could not copy the controls preset: %s" % e) from e
+        return self.set_input_config(name)
+
+    def delete_control_preset(self, name):
+        """Delete a custom preset; the default preset is selected if it was the current one."""
+        if name in controls.BUILT_IN_PRESETS:
+            raise WorkshopError("The built-in presets can't be deleted.")
+        path = self.control_preset_path(name)
+        try:
+            os.remove(path)
+        except OSError as e:
+            raise WorkshopError("Could not delete the controls preset: %s" % e) from e
+        if self.settings.game_launch_settings.get("InGameConfigOption", "").strip() == name:
+            names = [file for _display, file in self.control_presets()]
+            default = "[Default] Steam KB+PlayStation (Stock).cfg"
+            if names:
+                self.set_input_config(default if default in names else names[0])
 
     def deactivate_unsupported_language_mods(self):
         """Turn off active mods that don't run in the selected game language."""
@@ -1015,6 +1113,8 @@ class Workshop:
         if item is not None and item.active:
             return []
 
+        # "Ignore mod compatibility restrictions": nothing is refused or switched off.
+        bypass = "BypassCompatibility" in self.settings.options
         examined = set()
         pulled = []
         removed = set()
@@ -1042,7 +1142,7 @@ class Workshop:
                 found = self.load_library().get(required_id)
                 if found is None:
                     missing.append("Needs %s, which is not installed." % description)
-                elif not _version_allowed(found.version, required):
+                elif not _version_allowed(found.version, required) and not bypass:
                     bad_version.append("Needs %s version %s; %s is installed." % (
                         description, _version_range(required), found.version))
                 else:
@@ -1051,7 +1151,7 @@ class Workshop:
                         if all(entry.mod_id != required_id for entry in pulled):
                             pulled.append(found)
                     to_examine.append(found)
-            for forbidden in self._compat_entries(info, "Forbid"):
+            for forbidden in ([] if bypass else self._compat_entries(info, "Forbid")):
                 forbidden_id = (forbidden.get("ModID") or "").strip()
                 if not forbidden_id:
                     continue
@@ -1063,7 +1163,7 @@ class Workshop:
                     removed.add(forbidden_id)
 
         candidates = [(record.mod_id, record)] + [(entry.mod_id, entry) for entry in pulled]
-        for active_item in profile_file.profile.active_items:
+        for active_item in ([] if bypass else profile_file.profile.active_items):
             if active_item.mod_id in removed:
                 continue
             info = self.mod_info(active_item.mod_id)

@@ -1,0 +1,81 @@
+# Using 7thDroid
+
+The header holds the four tabs. Touch works throughout: drag anywhere on a page to scroll it and tap a
+row to open it. With a controller, the D-pad or left stick moves between items, **A** selects, **B**
+cancels or goes back, **LB/RB** or **L2/R2** switch tabs, and the right stick scrolls long text. Going
+back returns to the tab and item you left, and **B** on a tab asks before exiting. The window follows
+the session's shape, landscape or portrait, at any resolution.
+
+## Play
+
+**Play with mods** starts FINAL FANTASY VII with the current profile; **Play without mods** starts it
+with none of them. The game covers the app with its own window, and the app comes back when the game
+exits.
+
+**Installed mods** shows the current profile and everything in it: each mod's version, load order,
+category, whether it is active, and mods whose files are missing. Open a mod to **Enable** or
+**Disable** it, **Move up/Move down** (load order), **Configure** its options, or **Remove** it (from
+the profile and the library, with the files). Options that a mod groups under headings appear in
+sections. Enabling a mod activates its required mods, disables mods it forbids, refuses when an active
+mod forbids it, and checks version ranges and the selected game language. A mod with a readme gets a
+**Readme** viewer. Code mods list the DLLs, assemblies, plugins or programs they can run and ask before
+being enabled. **Sort by category** reorders the profile the way 7th Heaven does, and a move that would
+break a mod's `OrderConstraints` is refused with the reason. Removing a mod whose files are locked
+queues the files and retries later.
+
+**Profiles** lists the profiles, marks the current one, and lets you switch, create an empty profile
+and delete a profile. Play loads the current one. The current profile can't be deleted.
+
+**Catalogs** browses the subscribed catalogs. **Subscriptions** adds, removes and refreshes them; a
+refresh fetches each catalog once and keeps the last good copy when one fails. Search matches names,
+authors, tags, categories and languages. **Filter** narrows by category, game language, installed state
+or update available; **Sort** orders by name, author, release date, category or size. Opening a mod
+shows its details, description, release notes, links, a preview and any requirement warnings.
+**Install**/**Update** downloads from its HTTP or Google Drive link with a progress bar and a cancel
+button while the rest of the app stays usable. Mega links are not supported yet.
+
+Installed mods land in the library as `<ModID>_<Name>_<Version>.iro` or a folder and get a profile
+entry. Local `.iro`, `.zip`, `.7z` and folder mods can be installed too. Updates use a catalog `.irop`
+patch when one is available and fall back to the full version; each mod's update policy can be Notify,
+Install automatically, or Ignore. An interrupted or unreadable download leaves the library unchanged. A
+catalog's `DownloadSize` is only a hint (catalogs often leave it stale), so the downloaded archive is
+what gets verified.
+
+## Manage
+
+- **Update or repair** runs the installer again over the install.
+- **Add to Steam** adds 7thDroid to Steam's library (Steam copies of FF7).
+- **Prepare game files** runs the same preparation Play does, on demand, and shows what is missing.
+- **Movies** lists the pre-rendered `.avi` files the game needs, copies language copies from
+  `data/lang-*/movies`, and imports missing ones from a 1998 PC `.cue`/`.bin`/`.iso` disc image or a
+  folder. Existing movies are never overwritten. For a 1998 install, Play exposes a labelled
+  `FF7DISC1` CD drive, so the game's disc check passes without a disc.
+- **Install a 1998 game** assembles a 1998 install from a folder of the Install Disc and three play
+  discs, keeping the stock executables in `7H2.0-BACKUP`, applying 7th Heaven's patched 1.02 files and
+  copying all movies. French, German and Spanish discs are converted to English file names, including
+  the Condor, snowboard and sub-game archives, so the English 1.02 executable and mods work with them.
+  It doesn't change which game 7thDroid uses; run Update or repair and choose that folder to switch.
+- **Back up**, **Restore a backup** and **Uninstall**.
+
+## Settings
+
+| Section | |
+|---|---|
+| General | Activate newly installed mods, import mods copied into the library, warn when a mod contains code, auto sort, auto update, ignore compatibility restrictions, and the game language (2026 Steam, GOG and Windows Store releases). |
+| Appearance | Dark or light theme. |
+| Controls | Analogue controls, auto run, inverted camera controls, and **Key bindings**. |
+| Graphics | Graphics API, display, resolution, internal resolution, FPS counter, window mode, aspect ratio, antialiasing, vertical uncrop, anisotropic filtering, vertical sync, advanced lighting, NTSC-J gamut and field text box sizing. |
+| Cheats | Speed hack step and limit. Random battles, auto-attack, skip movies and soft reset are only switched in the game; the page shows their keys. |
+| Debug | Debug info, driver version and graphics API overlays. |
+
+Turning auto-activation off, or leaving the code warning on, means a mod copied into the library is
+listed but not enabled.
+
+**Key bindings** picks one of the controls presets and shows each action's keyboard key and controller
+button. Tap an action, then press the new key or button, or pick one from a list. An input that another
+action already used is cleared there. The built-in presets are never changed: your first edit saves a
+**Custom** copy. FINAL FANTASY VII's controls file has no mouse buttons.
+
+## Logs
+
+**Show the last log** and **Save logs**.

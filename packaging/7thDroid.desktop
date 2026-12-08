@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=7thDroid
-Comment=Installs and launches the 7th Heaven mod manager for FINAL FANTASY VII on DroidDeck
+Comment=A FINAL FANTASY VII mod manager for DroidDeck
 Exec=7thDroid
 Icon=7th-heaven
 Categories=Game;

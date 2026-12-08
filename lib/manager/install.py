@@ -15,9 +15,9 @@ import tempfile
 import zipfile
 from dataclasses import dataclass, field
 
-from . import iro, library, package, workshop
+from . import iro, library, package, prefs, workshop
 from .iro import IroArchive, IroError
-from .model import InstalledItem, InstalledVersion, ProfileItem, number
+from .model import InstalledItem, InstalledVersion, Mod, ProfileItem, number
 
 IRO_SIG = b"IRO\x00"
 _SIG = 0x534F5249
@@ -214,6 +214,38 @@ class Installer:
         final = self._prepare(path, folder, dest_name, keep_source=True, replace=replace)
         details = self._details_from_package(final, mod, mod.latest.version)
         return self._register(details, os.path.basename(final), existing)
+
+    def auto_import(self):
+        """Register mods put straight into the library folder, as 7th Heaven does at start.
+
+        Returns (names imported, "name: reason" for the ones that failed).
+        """
+        folder = self.shop.library_folder()
+        if not folder or not os.path.isdir(folder):
+            return [], []
+        current = self.shop.load_library()
+        known = {version.location.casefold() for item in current.items for version in item.versions}
+        known |= {name.casefold() for name in current.pending_delete}
+        imported, failed = [], []
+        for name in sorted(os.listdir(folder), key=str.casefold):
+            path = os.path.join(folder, name)
+            lowered = name.casefold()
+            if not (os.path.isdir(path) or lowered.endswith(".iro")):
+                continue
+            if lowered.endswith(("temp", ".part", ".7thdroid-old")) or lowered in known:
+                continue
+            try:
+                title = name_from_path(path) or name
+                fallback = Mod(id=id_from_path(path), name=title)
+                details = self._details_from_package(path, fallback, number("1.00"))
+                _check_name(details.id, "mod ID")
+                if self.shop.load_library().get(details.id) is not None:
+                    continue  # another copy of an installed mod; leave both where they are
+                self._register(details, name, None)
+                imported.append(details.name)
+            except (InstallError, workshop.WorkshopError, OSError, ValueError) as e:
+                failed.append("%s: %s" % (name, e))
+        return imported, failed
 
     def apply_patch_update(self, mod, patch_path, version=None):
         """Apply a downloaded `.irop` to the installed `.iro`, then update its library entry."""
@@ -413,9 +445,13 @@ class Installer:
         self.shop.library = library_file.library
         self.shop._modinfo_cache.clear()
 
+        held_back = False
         profile_file = self.shop.profile_file()
         if not profile_file.has(mod.id):
             active = "AutoActiveNewMods" in self.shop.settings.options
+            held_back = (active and prefs.Prefs().get("warn_mod_code")
+                         and bool(self.shop.mod_code_files(mod.id)))
+            active = active and not held_back
             profile_file.add(ProfileItem(mod_id=mod.id, name=mod.name,
                                          category=mod.category, active=active))
             profile_file.save()
@@ -430,6 +466,9 @@ class Installer:
             except workshop.WorkshopError as e:
                 sort_warning = "Could not sort the profile: %s" % e
         warnings = self.shop.requirement_warnings(mod.id)
+        if held_back:
+            warnings.append("%s contains code, so it was not enabled. Enable it from "
+                            "Installed mods if you trust it." % mod.name)
         if sort_warning:
             warnings.append(sort_warning)
         result = InstallResult(

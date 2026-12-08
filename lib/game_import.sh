@@ -118,19 +118,9 @@ pick_source() {
 manual_source() {
   local paths=("$@") path exe isos=() dirs=()
   while [ ${#paths[@]} -eq 0 ]; do
-    if [ "$UI_MODE" = gui ] && [ "$ASSUME_YES" != 1 ]; then
-      pick_source paths
-      continue
-    fi
-    info "No installed copy of FINAL FANTASY VII was found automatically."
-    info "Enter the path to one of the following (Android's Downloads folder is /root/Storage/Download):"
-    info "  - an installed FF7 folder (from a PC, a store, etc.)"
-    info "  - a GOG installer (setup_final_fantasy_vii_*.exe)"
-    info "  - 1998 CD-ROM images (.iso), a folder of them, or folders copied from the discs"
-    local reply
-    ask reply "Path(s), separated by spaces if more than one (quote paths with spaces)"
-    [ -n "$reply" ] || { [ "$ASSUME_YES" = 1 ] && die "No game source given (use --source)."; continue; }
-    eval "paths=($reply)" 2>/dev/null || { warn "Could not read that; check the quoting."; paths=(); }
+    [ "$ASSUME_YES" != 1 ] || die "No installed copy of FINAL FANTASY VII was found. Give one with --source."
+    can_ask
+    pick_source paths
   done
 
   for path in "${paths[@]}"; do
@@ -363,7 +353,7 @@ copy_game() {
     reuse) info "Using the copy of the game already in 7th Heaven's prefix." ;;
     copy)
       step "Copying FINAL FANTASY VII"
-      info "Copying the game ($GAME_COPY_SIZE) to $dest. This takes a few minutes."
+      info "$GAME_COPY_SIZE to $dest. This takes a few minutes."
       if [ "$DRY_RUN" != 1 ]; then
         rm -rf -- "$dest.part"
         mkdir -p "$dest.part"

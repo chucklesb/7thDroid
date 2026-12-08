@@ -39,8 +39,8 @@ finish_log() {
 }
 
 step()  { printf '\n%s==> %s%s\n' "$C_BOLD" "$*" "$C_RESET"; UI_STEP=$*; ui_progress "$*"; }
-info()  { printf '    %s\n' "$*"; ui_progress "$UI_STEP: $*"; }
-ok()    { printf '    %s%s%s\n' "$C_GREEN" "$*" "$C_RESET"; ui_progress "$UI_STEP: $*"; }
+info()  { printf '    %s\n' "$*"; ui_progress "$UI_STEP" "$*"; }
+ok()    { printf '    %s%s%s\n' "$C_GREEN" "$*" "$C_RESET"; ui_progress "$UI_STEP" "$*"; }
 warn()  { printf '    %sWarning:%s %s\n' "$C_YELLOW" "$C_RESET" "$*" >&2; }
 debug() { printf '    %s%s%s\n' "$C_DIM" "$*" "$C_RESET" >> "${LOG_FILE:-/dev/null}"; }
 die()   { printf '\n%sError:%s %s\n' "$C_RED" "$C_RESET" "$*" >&2; ui_error "$*"; exit 1; }
@@ -59,31 +59,26 @@ run() {
   "$@"
 }
 
-# Asking needs a terminal or the window; without either only --yes runs can go on.
+# Asking needs the window; without it only --yes runs can go on.
 can_ask() {
-  [ "$UI_MODE" != none ] || die "There is no terminal or window to ask in. Run this from a terminal, or use the 7thDroid AppImage."
+  [ "$UI_MODE" = gui ] || die "There is no window to ask in. Start $APP_NAME from DroidDeck."
 }
 
 # ask VAR "Question" [default]
 ask() {
-  local __var=$1 question=$2 default=${3:-} __reply
+  local __var=$1 question=$2 default=${3:-}
   if [ "$ASSUME_YES" = 1 ]; then
     printf -v "$__var" '%s' "$default"
     info "$question ${default:+[$default]} (--yes)"
     return
   fi
   can_ask
-  if [ "$UI_MODE" = gui ]; then
-    ui_ask "$__var" "$question" "$default"
-    return
-  fi
-  read -r -e -p "    $question${default:+ [$default]}: " __reply || __reply=
-  printf -v "$__var" '%s' "${__reply:-$default}"
+  ui_ask "$__var" "$question" "$default"
 }
 
 # ask_yn "Question" y|n -> status 0 for yes
 ask_yn() {
-  local question=$1 default=${2:-y} __reply hint
+  local question=$1 default=${2:-y} hint
   [ "$default" = y ] && hint='Y/n' || hint='y/N'
   if [ "$ASSUME_YES" = 1 ]; then
     info "$question [$hint] (--yes: $default)"
@@ -91,55 +86,28 @@ ask_yn() {
     return
   fi
   can_ask
-  if [ "$UI_MODE" = gui ]; then
-    ui_ask_yn "$question" "$default"
-    return
-  fi
-  while true; do
-    read -r -p "    $question [$hint]: " __reply || __reply=
-    case ${__reply:-$default} in
-      [Yy]*) return 0 ;;
-      [Nn]*) return 1 ;;
-    esac
-  done
+  ui_ask_yn "$question" "$default"
 }
 
 # choose VAR "Question" option... -> VAR gets the 0-based index; the first option is the default.
 choose() {
-  local __var=$1 question=$2 i __reply
+  local __var=$1 question=$2 option
   shift 2
   info "$question"
-  i=1
-  local option
-  for option in "$@"; do
-    info "  $i) $option"
-    i=$((i + 1))
-  done
+  for option in "$@"; do info "  $option"; done
   if [ "$ASSUME_YES" = 1 ] || [ $# -eq 1 ]; then
     printf -v "$__var" '%s' 0
-    info "Using 1) $1"
+    info "Using: $1"
     return
   fi
   can_ask
-  if [ "$UI_MODE" = gui ]; then
-    ui_choose "$__var" "$question" "$@"
-    return
-  fi
-  while true; do
-    read -r -p "    Choose 1-$#: [1] " __reply || __reply=
-    __reply=${__reply:-1}
-    if [[ $__reply =~ ^[0-9]+$ ]] && [ "$__reply" -ge 1 ] && [ "$__reply" -le $# ]; then
-      printf -v "$__var" '%s' $((__reply - 1))
-      return
-    fi
-  done
+  ui_choose "$__var" "$question" "$@"
 }
 
 pause() {
   [ "$ASSUME_YES" = 1 ] && return
   can_ask
-  [ "$UI_MODE" = gui ] && { ui_pause "$*"; return; }
-  read -r -p "    $* Press Enter to continue... " _ || true
+  ui_pause "$*"
 }
 
 # human_size KB -> the size in the largest unit it fills (1024 steps): 207 KB, 4.5 MB, 120 MB, 3.6 GB.

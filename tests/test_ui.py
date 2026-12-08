@@ -52,16 +52,6 @@ class ModelTest(unittest.TestCase):
         self.assertEqual(ui_model.human_size(1536), "1.5 KB")
         self.assertEqual(ui_model.human_size(3 * 1024 ** 3), "3.0 GB")
 
-    def test_menu_tabs_keep_item_indexes(self):
-        items = [{"label": "Launch", "tab": "Play"}, {"label": "Update", "tab": "Manage"},
-                 {"label": "Show log", "tab": "Logs"}, {"label": "Uninstall", "tab": "Manage"},
-                 {"label": "Quit", "tab": "Play"}]
-        self.assertEqual(ui_model.group_tabs(items), [
-            ("Play", [(0, "Launch"), (4, "Quit")]),
-            ("Manage", [(1, "Update"), (3, "Uninstall")]),
-            ("Logs", [(2, "Show log")]),
-        ])
-
 
 class MapperTest(unittest.TestCase):
     def test_buttons(self):
@@ -139,7 +129,7 @@ class MapperTest(unittest.TestCase):
 
 
 class BashEncodingTest(unittest.TestCase):
-    """lib/ui.sh's JSON strings and menu requests, as the window reads them."""
+    """lib/ui.sh's JSON strings, as the window reads them."""
 
     def test_strings_round_trip(self):
         text = 'C:\\7th Heaven\t"quoted"\nline two & <markup> \u00e9 $HOME `x`'
@@ -190,13 +180,17 @@ class WindowTest(unittest.TestCase):
     def read_line(self, timeout=20):
         deadline = time.monotonic() + timeout
         while b"\n" not in self.buffer:
-            if time.monotonic() > deadline or self.proc.poll() is not None:
-                self.fail("no reply; window stderr: %s" % self.proc.stderr.read1(65536).decode(errors="replace")
-                          if self.proc.poll() is not None else "no reply in time")
+            # asked before the read: a window that replies and quits at once is not a failure
+            gone = self.proc.poll() is not None
             os.set_blocking(self.resp_fd, False)
             try:
                 self.buffer += os.read(self.resp_fd, 65536)
             except BlockingIOError:
+                if gone:
+                    self.fail("no reply; window stderr: %s"
+                              % self.proc.stderr.read1(65536).decode(errors="replace"))
+                if time.monotonic() > deadline:
+                    self.fail("no reply in time")
                 time.sleep(0.02)
         line, self.buffer = self.buffer.split(b"\n", 1)
         return line.decode()
@@ -215,19 +209,16 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(self.ask(op="question", text="Back up?", default="n"), "cancel")
         self.assertEqual(self.value(self.ask(op="entry", text="Where?", default="/root/Games")), ("ok", "/root/Games"))
         self.assertEqual(self.value(self.ask(op="choose", text="Which?", options=["One", "Two"])), ("ok", "0"))
-        items = [{"label": "Install 7th Heaven", "tab": "Install"}, {"label": "Save logs", "tab": "Logs"}]
-        self.assertEqual(self.value(self.ask(op="menu", title="Not installed", note="", items=items)), ("ok", "0"))
         self.assertEqual(self.ask(op="paths", title="Pick", kind="files", patterns=["*.iso"], filter="Discs",
                                   start=self.dir), "cancel")
         self.assertEqual(self.ask(op="progress_begin", title="Installing", log=os.path.join(self.dir, "none.log")), "ok")
-        self.assertEqual(self.ask(op="progress", text="Step one"), "ok")
+        self.assertEqual(self.ask(op="progress", step="Step one", text="Doing it"), "ok")
         self.assertEqual(self.ask(op="question", text="Asked during the task", default="y"), "ok")
-        self.assertEqual(self.ask(op="progress", text="Step two"), "ok")
+        self.assertEqual(self.ask(op="progress", step="Step two"), "ok")
         self.assertEqual(self.ask(op="progress_end"), "ok")
         self.assertEqual(self.ask(op="info", text="Note"), "ok")
         self.assertEqual(self.ask(op="error", text="It broke"), "ok")
         self.assertEqual(self.ask(op="done", text="Finished"), "ok")
-        self.assertEqual(self.ask(op="text", title="Log", text="line\n" * 50), "ok")
         self.assertTrue(self.ask(op="nonsense").startswith("error"))
         self.assertEqual(self.ask(op="close"), "ok")
         self.assertEqual(self.proc.wait(10), 0)

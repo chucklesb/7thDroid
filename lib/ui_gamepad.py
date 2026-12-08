@@ -155,8 +155,11 @@ class Pad:
         self.opened = time.monotonic()
         self.buffer = b""
 
-    def read(self):
-        """The window actions from whatever the device has sent since the last read."""
+    def read(self, capture=None):
+        """The window actions from whatever the device has sent since the last read.
+
+        With CAPTURE, events go to CAPTURE(type, code, value, ranges) instead and cause no actions.
+        """
         try:
             data = os.read(self.fd, EVENT.size * 64)
         except BlockingIOError:
@@ -173,7 +176,11 @@ class Pad:
             if event_type == EV_SYN:
                 continue
             caused = self.mapper.feed(event_type, code, value, now)
-            if now - self.opened >= SETTLE:
+            if now - self.opened < SETTLE:
+                continue
+            if capture is not None:
+                capture(event_type, code, value, self.mapper.ranges)
+            else:
                 actions.extend(caused)
         return actions
 

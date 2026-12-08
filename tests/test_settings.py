@@ -1,0 +1,264 @@
+"""Tests for the app's settings and what they change: prefs.json, 7th Heaven's general options,
+control bindings, mods dropped into the library, mod option sections and playing without mods."""
+
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LIB = os.path.join(REPO, "lib")
+sys.path.insert(0, LIB)
+
+import ffnx  # noqa: E402
+import launch  # noqa: E402
+from manager import controls, install, prefs, workshop  # noqa: E402
+from manager.model import ConfigOption  # noqa: E402
+from runtime_fixtures import golden_profile, make_prefix  # noqa: E402
+from test_controls import make_preset  # noqa: E402
+from test_install import EMPTY_LIBRARY, SETTINGS, mod_xml  # noqa: E402
+
+DEFAULT_PRESET = "[Default] Steam KB+PlayStation (Stock).cfg"
+
+
+class PrefsTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.dir.name, "data", "prefs.json")
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_defaults_without_a_file(self):
+        stored = prefs.Prefs(self.path)
+        self.assertTrue(stored.get("dark_theme"))
+        self.assertTrue(stored.get("warn_mod_code"))
+        self.assertEqual(stored.label("window_mode"), "Windowed")
+        self.assertEqual(stored.label("resolution"), "1280 × 720")
+        self.assertEqual(stored.label("display_index"), "Primary display")
+
+    def test_set_is_saved_and_bad_values_fall_back(self):
+        prefs.Prefs(self.path).set("enable_vsync", True)
+        prefs.Prefs(self.path).set("aspect_ratio", 2)
+        again = prefs.Prefs(self.path)
+        self.assertTrue(again.get("enable_vsync"))
+        self.assertEqual(again.label("aspect_ratio"), "Widescreen (16:9)")
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write('{"aspect_ratio": 99, "enable_vsync": "yes"}')
+        broken = prefs.Prefs(self.path)
+        self.assertEqual(broken.get("aspect_ratio"), 0)
+        self.assertFalse(broken.get("enable_vsync"))
+
+    def test_speed_hack_step_and_limit_switch_together(self):
+        stored = prefs.Prefs(self.path)
+        stored.set("speedhack_step", 1.0)
+        self.assertEqual(stored.get("speedhack_max"), prefs.SPEEDHACK_MAX)
+        stored.set("speedhack_max", 1.0)
+        self.assertEqual(stored.get("speedhack_step"), 0.0)
+        stored.set("speedhack_max", 4.0)
+        self.assertEqual(stored.get("speedhack_step"), prefs.SPEEDHACK_STEP)
+
+    def test_ffnx_values_leave_out_the_apps_own_settings(self):
+        stored = prefs.Prefs(self.path)
+        stored.set("window_mode", "borderless")
+        stored.set("resolution", "1920x1080")
+        values = stored.ffnx_values()
+        self.assertNotIn("dark_theme", values)
+        self.assertNotIn("warn_mod_code", values)
+        self.assertEqual((values["window_size_x"], values["window_size_y"]), (1920, 1080))
+        self.assertEqual((values["fullscreen"], values["borderless"]), ("false", "true"))
+        self.assertEqual(values["speedhack_max"], 1.0)
+
+    def test_ffnx_toml_takes_the_values_and_keeps_its_layout(self):
+        text = ('# driver\r\nrenderer_backend = 0 # api\r\nshow_fps = false\r\n'
+                'enable_steam_achievements = false\r\nuntouched = "x"\r\n')
+        wanted = prefs.Prefs(self.path).ffnx_values()
+        wanted["show_fps"] = "true"
+        out = ffnx.update(text, True, wanted)
+        # Auto renderer becomes Vulkan; comments and line endings stay.
+        self.assertIn("renderer_backend = 5 # api\r\n", out)
+        self.assertIn("show_fps = true\r\n", out)
+        self.assertIn("enable_steam_achievements = true\r\n", out)
+        self.assertIn('untouched = "x"\r\n', out)
+        self.assertNotIn("window_size_x", out)
+
+
+class ShopFixture(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.cd = os.path.join(self.dir.name, "compatdata", "123")
+        drive_c = os.path.join(self.cd, "pfx", "drive_c")
+        self.workshop_dir = os.path.join(drive_c, "7th Heaven", "7thWorkshop")
+        self.controls_dir = os.path.join(drive_c, "7th Heaven", "Resources", "Controls")
+        self.mods = os.path.join(drive_c, "mods")
+        for folder in (os.path.join(self.workshop_dir, "profiles"), self.controls_dir, self.mods):
+            os.makedirs(folder)
+        self.write(os.path.join(self.workshop_dir, "settings.xml"), SETTINGS)
+        self.write(os.path.join(self.workshop_dir, "library.xml"), EMPTY_LIBRARY)
+        self.write(os.path.join(self.workshop_dir, "profiles", "Default.xml"),
+                   '<?xml version="1.0" encoding="utf-8"?>\n<Profile><Items /></Profile>\n')
+        environment = mock.patch.dict(os.environ, {
+            "XDG_DATA_HOME": os.path.join(self.dir.name, "data")})
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def write(self, path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def shop(self):
+        return workshop.Workshop(self.cd).load()
+
+    def drop_mod(self, name, mod_id, extra=""):
+        """A mod copied straight into the library folder."""
+        self.write(os.path.join(self.mods, name, "mod.xml"),
+                   mod_xml(mod_id, name, constraints=extra))
+
+    def active(self):
+        return {item.mod_id for item in self.shop().load_profile().active_items}
+
+
+class GeneralOptionTest(ShopFixture):
+    def test_options_are_added_and_removed_once(self):
+        self.shop().set_option("AutoSortMods", True)
+        self.shop().set_option("AutoSortMods", True)
+        self.assertEqual(self.shop().settings.options.count("AutoSortMods"), 1)
+        self.shop().set_option("AutoSortMods", False)
+        self.assertNotIn("AutoSortMods", self.shop().settings.options)
+
+    def test_auto_update_moves_installed_mods_policy(self):
+        self.drop_mod("Mod A", "id-a")
+        install.Installer(self.shop()).auto_import()
+        self.shop().set_option("AutoUpdateMods", True)
+        library = self.shop().load_library()
+        self.assertEqual(library.default_update, "Install")
+        self.assertEqual([item.update_type for item in library.items], ["Install"])
+        self.shop().set_option("AutoUpdateMods", False)
+        self.assertEqual(self.shop().load_library().items[0].update_type, "Notify")
+
+    def test_ignoring_restrictions_allows_a_conflicting_mod(self):
+        self.drop_mod("Blocker", "blocker",
+                      '<Compatibility><Forbid ModID="other">Other</Forbid></Compatibility>')
+        self.drop_mod("Other", "other")
+        install.Installer(self.shop()).auto_import()
+        self.shop().set_mod_active("blocker", True)
+        with self.assertRaises(workshop.WorkshopError):
+            self.shop().set_mod_active("other", True)
+        self.shop().set_option("BypassCompatibility", True)
+        self.shop().set_mod_active("other", True)
+        self.assertEqual(self.active(), {"blocker", "other"})
+
+
+class AutoImportTest(ShopFixture):
+    def test_registers_dropped_mods_once(self):
+        self.drop_mod("Mod A", "id-a")
+        self.write(os.path.join(self.mods, "temp", "mod.xml"), mod_xml("id-temp", "Temp"))
+        self.write(os.path.join(self.mods, "notes.txt"), "not a mod")
+        self.assertEqual(install.Installer(self.shop()).auto_import(), (["Mod A"], []))
+        self.assertEqual(install.Installer(self.shop()).auto_import(), ([], []))
+        self.assertEqual([item.mod_id for item in self.shop().load_library().items], ["id-a"])
+        self.assertEqual(self.active(), set())
+
+    def test_new_mods_are_activated_unless_they_contain_code(self):
+        self.shop().set_option("AutoActiveNewMods", True)
+        self.drop_mod("Plain", "plain")
+        self.drop_mod("Coded", "coded", "<LoadLibrary>lib/x.dll</LoadLibrary>")
+        install.Installer(self.shop()).auto_import()
+        self.assertEqual(self.active(), {"plain"})
+
+    def test_code_mods_are_activated_when_the_warning_is_off(self):
+        prefs.Prefs().set("warn_mod_code", False)
+        self.shop().set_option("AutoActiveNewMods", True)
+        self.drop_mod("Coded", "coded", "<LoadLibrary>lib/x.dll</LoadLibrary>")
+        install.Installer(self.shop()).auto_import()
+        self.assertEqual(self.active(), {"coded"})
+
+
+class BindingTest(ShopFixture):
+    def setUp(self):
+        super().setUp()
+        self.default = os.path.join(self.controls_dir, DEFAULT_PRESET)
+        self.before = make_preset(self.default, keyboard={"Ok": 45, "Cancel": 46})
+        self.shop().set_input_config(DEFAULT_PRESET)
+
+    def selected(self):
+        return self.shop().settings.game_launch_settings.get("InGameConfigOption")
+
+    def test_changing_a_built_in_preset_makes_a_custom_copy(self):
+        name, cleared = self.shop().change_control("Cancel", {"keyboard": 45})
+        self.assertEqual((name, cleared), ("Custom.cfg", ["Ok"]))
+        self.assertEqual(self.selected(), "Custom.cfg")
+        self.assertEqual(self.shop().read_control_config()["Cancel"]["keyboard"], 45)
+        with open(self.default, "rb") as f:
+            self.assertEqual(f.read(), bytes(self.before))
+        # a custom preset is changed in place
+        name, _cleared = self.shop().change_control("Menu", {"gamepad": 238})
+        self.assertEqual(name, "Custom.cfg")
+
+    def test_no_change_makes_no_copy(self):
+        self.assertEqual(self.shop().change_control("Ok", {"keyboard": 45}), (DEFAULT_PRESET, []))
+        self.assertEqual(os.listdir(self.controls_dir), [DEFAULT_PRESET])
+
+    def test_deleting_a_custom_preset_selects_the_default(self):
+        self.shop().change_control("Menu", {"keyboard": 30})
+        self.shop().delete_control_preset("Custom.cfg")
+        self.assertEqual(self.selected(), DEFAULT_PRESET)
+        self.assertEqual(os.listdir(self.controls_dir), [DEFAULT_PRESET])
+        with self.assertRaises(workshop.WorkshopError):
+            self.shop().delete_control_preset(DEFAULT_PRESET)
+
+    def test_captured_inputs_map_to_the_games_values(self):
+        self.assertEqual(controls.key_value(45), 45)  # X
+        self.assertEqual(controls.key_value(103), 200)  # arrow up
+        self.assertIsNone(controls.key_value(113))  # mute is not bindable
+        self.assertEqual(controls.pad_value(1, 304, 1), 236)  # A
+        self.assertIsNone(controls.pad_value(1, 304, 0))  # release
+        self.assertEqual(controls.pad_value(3, 16, -1), 160)  # D-pad left
+        self.assertEqual(controls.pad_value(3, 0, 32767), 230)  # stick right
+        self.assertIsNone(controls.pad_value(3, 0, 2000))  # stick drift
+        self.assertEqual(controls.pad_value(3, 2, 255, {2: (0, 255)}), 241)  # left trigger
+        self.assertEqual(controls.describe(236, "gamepad"), "A")
+        self.assertEqual(controls.describe(45, "keyboard"), "X")
+
+
+class OptionHeadingTest(unittest.TestCase):
+    def option(self, name, kind="Bool", values=()):
+        return ConfigOption(id="x", name=name, type=kind, values=list(values))
+
+    def test_decorated_names_head_a_section(self):
+        self.assertEqual(workshop.option_heading(self.option("=====Main Options=====")),
+                         "Main Options")
+        self.assertEqual(workshop.option_heading(self.option("--- Battle ---", "List", ["a"])),
+                         "Battle")
+        self.assertEqual(workshop.option_heading(self.option("Menus", "List")), "Menus")
+
+    def test_options_with_a_choice_are_not_headings(self):
+        self.assertIsNone(workshop.option_heading(self.option("== Colour ==", "List", [0, 1])))
+        self.assertIsNone(workshop.option_heading(self.option("High resolution")))
+
+
+class VanillaTest(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="7thdroid-vanilla-")
+        self.compatdata = make_prefix(self.temporary.name, golden_profile())
+        self.shop = workshop.Workshop(self.compatdata).load()
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def test_without_mods_nothing_of_the_wrapper_is_copied(self):
+        profile, folder = launch.prepare(self.shop, vanilla=True)
+        self.assertIsNone(profile)
+        for name in ("dinput.dll", "AppWrapper.dll", ".7thWrapperProfile"):
+            self.assertFalse(os.path.exists(os.path.join(folder, name)), name)
+        # the selected profile is left as it was
+        self.assertEqual(len([item for item in self.shop.load_profile().items if item.active]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

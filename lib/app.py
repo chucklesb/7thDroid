@@ -5,7 +5,7 @@ The app owns the window. A task runs as `bash 7thdroid.sh <task>` and attaches t
 through the same FIFO protocol lib/ui.sh uses, so install/backup questions and progress appear
 here. A task that fails or is cancelled ends; the menu comes back.
 
-Run it from 7thdroid.sh with SEVENTHDROID_GUI_APP=1, or directly: python3 lib/app.py
+Run it from 7thdroid.sh, or directly: python3 lib/app.py
 """
 
 import json
@@ -30,19 +30,46 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
 import launch  # noqa: E402
 import ui_gtk  # noqa: E402
 from manager import (catalog, catalog_store, controls, download, game_install, install, movies,
-                     paths, workshop)  # noqa: E402
+                     paths, prefs, workshop)  # noqa: E402
 from manager.model import OptionValue  # noqa: E402
 from ui_gtk import label, styled  # noqa: E402
 
 APP_NAME = "7thDroid"
+NOT_SET_UP = "%s isn't set up yet." % APP_NAME
 
 
-class Action:
-    def __init__(self, tab, text, callback, detail=None):
-        self.tab = tab
-        self.text = text
-        self.callback = callback
-        self.detail = detail
+# The general options kept in 7th Heaven's settings.xml: (name, title, detail)
+GENERAL_OPTIONS = (
+    ("AutoActiveNewMods", "Activate newly installed mods automatically", None),
+    ("AutoImportMods", "Import mods from library automatically",
+     "Mods copied into the library folder are added to the list"),
+    ("warn_mod_code", "Warn when mod contains code", "Ask before enabling a mod that can run code"),
+    ("AutoSortMods", "Auto sort mods by default", "Load order follows each mod's category"),
+    ("AutoUpdateMods", "Auto update mods by default", None),
+    ("BypassCompatibility", "Ignore mod compatibility restrictions",
+     "Enable mods their authors say don't work together"),
+)
+
+CONTROL_SWITCHES = (
+    ("enable_analogue_controls", "Analogue controls", None),
+    ("enable_auto_run", "Auto run", None),
+    ("enable_inverted_horizontal_camera_controls", "Invert horizontal controls", None),
+    ("enable_inverted_vertical_camera_controls", "Invert vertical controls", None),
+)
+
+DEBUG_SWITCHES = (
+    ("show_stats", "Show debug info", None),
+    ("show_version", "Show driver version", None),
+    ("show_renderer_backend", "Show graphics API", None),
+)
+
+# FFNx has no setting for these; they are switched in the game and start off at every launch.
+CHEAT_HOTKEYS = (
+    ("Random battles", "CTRL+B, or L3 then ○"),
+    ("Auto-attack", "CTRL+A, or L3 then △"),
+    ("Skip movies", "CTRL+S, or L3 then □"),
+    ("Soft reset", "CTRL+R, or L3 then Select+Start"),
+)
 
 
 class App(ui_gtk.Window):
@@ -54,6 +81,7 @@ class App(ui_gtk.Window):
         self.task_done = None
         self.menu_tab = 0
         self.menu_item = {}
+        self.startup_note = None
         self.catalog_cache_store = None
         self.catalog_loading = False
         self.catalog_search = ""
@@ -81,6 +109,7 @@ class App(ui_gtk.Window):
         super().__init__((request, reply), owner=0, read_write=True, ready=False)
         self.win.set_title(APP_NAME)
         self.refresh()
+        self.startup_note = self.auto_import()
         self.show_menu()
 
     # ---- status and tasks -------------------------------------------------------------------
@@ -189,47 +218,111 @@ class App(ui_gtk.Window):
 
     # ---- menu -------------------------------------------------------------------------------
 
-    def note_text(self):
-        if self.status.get("status_error"):
-            return "Could not read 7th Heaven's install state: %s" % self.status["status_error"]
-        if not self.status.get("installed"):
-            return "7th Heaven is not installed yet."
-        tag = self.status.get("seventh_tag") or ""
-        release = self.status.get("ff7_release") or "FINAL FANTASY VII"
-        return "7th Heaven %sis installed for FINAL FANTASY VII, %s." % (
-            (tag + " ") if tag else "", release)
+    def tab_names(self):
+        if self.status.get("installed"):
+            return ["Play", "Manage", "Settings", "Logs"]
+        return ["Install", "Logs"]
 
-    def actions(self):
-        s = self.status
-        if not s.get("installed"):
-            return [
-                Action("Install", "Install 7th Heaven", lambda: self.start_task(["--install"])),
-                Action("Logs", "Save logs", self.save_logs),
-                Action("Play", "Quit", self.quit),
-            ]
-        found = [
-            Action("Play", "Play FINAL FANTASY VII", self.play),
-            Action("Play", "Installed mods", self.show_installed,
-                   detail=self.profile_detail()),
-            Action("Play", "Profiles", self.show_profiles, detail=self.profiles_detail()),
-            Action("Play", "Game settings", self.show_game_settings,
-                   detail=self.game_settings_detail()),
-            Action("Play", "Catalogs", self.show_catalogs, detail=self.catalog_detail()),
-            Action("Play", "Open 7th Heaven", lambda: self.launch(False)),
-            Action("Play", "Quit", self.quit),
-            Action("Manage", "Update or repair 7th Heaven",
-                   lambda: self.start_task(["--install", "--update"])),
-            Action("Manage", "Back up 7th Heaven", lambda: self.start_task(["--backup"])),
-            Action("Manage", "Restore a backup", lambda: self.start_task(["--restore"])),
-            Action("Manage", "Uninstall 7th Heaven", lambda: self.start_task(["--uninstall"])),
-            Action("Logs", "Show the last log", self.show_log),
-            Action("Logs", "Save logs", self.save_logs),
+    def show_menu(self, index=None):
+        if index is None:
+            index = self.menu_tab or 0
+        names = self.tab_names()
+        index = max(0, min(index, len(names) - 1))
+        self.menu_tab = index
+        name = names[index]
+        kept = {}
+
+        def keep(key, widget):
+            """Remember WIDGET under KEY, so coming back to this tab returns to it."""
+            def remember(*_):
+                self.menu_item[name] = key
+
+            widget.connect("focus-in-event", lambda *_: remember() or False)
+            widget.connect("clicked", remember)
+            kept[key] = widget
+            return widget
+
+        content = getattr(self, "tab_" + name.lower())(keep)
+        focus = kept.get(self.menu_item.get(name)) or next(iter(kept.values()), None)
+        self.show(self.column(*content), tabs=names, tab_index=index, on_tab=self.show_menu,
+                  title=APP_NAME, focus=focus)
+        self.on_cancel = self.confirm_quit
+
+    def menu_row(self, keep, text, callback, detail=None):
+        return keep(text, self.row(text, callback, detail=detail))
+
+    def status_card(self, keep):
+        if self.status.get("status_error"):
+            return self.hero("!", "Could not read the install", self.status["status_error"], ready=False)
+        if not self.status.get("installed"):
+            return self.hero("1", "Not set up yet",
+                             "Choose your copy of FINAL FANTASY VII and %s does the rest." % APP_NAME,
+                             ready=False)
+        detail = [self.status.get("ff7_release") or "FINAL FANTASY VII"]
+        profile = self.profiles_detail()
+        if profile:
+            detail.append(profile)
+        if self.status.get("steam"):
+            detail.append("Steam overlay and achievements on")
+        return self.hero("✓", "Ready to play", " · ".join(detail))
+
+    def quit_button(self, keep):
+        return keep("Quit", styled(self.button("Quit", self.quit), "flat-button"))
+
+    def tab_install(self, keep):
+        install_button = keep("Install", self.button(
+            "Install", lambda: self.start_task(["--install"]), primary=True))
+        return [self.status_card(keep), install_button, self.quit_button(keep)]
+
+    def tab_play(self, keep):
+        modded = keep("Play with mods", self.button("Play with mods", self.play, primary=True))
+        vanilla = keep("Play without mods", self.button("Play without mods",
+                                                        lambda: self.play(vanilla=True)))
+        content = [self.status_card(keep)]
+        if self.startup_note:
+            content.append(self.text_card(self.startup_note))
+        content += [
+            self.buttons(modded, vanilla),
+            self.section("Mods"),
+            self.menu_row(keep, "Installed mods", self.show_installed, self.profile_detail()),
+            self.menu_row(keep, "Profiles", self.show_profiles, self.profiles_detail()),
+            self.menu_row(keep, "Catalogs", self.show_catalogs, self.catalog_detail()),
+            self.quit_button(keep),
         ]
-        if s.get("source_kind") == "steam" and s.get("ffnx_installed"):
-            found.insert(1, Action("Play", "Play FINAL FANTASY VII with Steam", self.play_steam))
-            found.insert(5, Action("Play", "Open 7th Heaven with Steam",
-                                   lambda: self.launch(True)))
-        return found
+        return content
+
+    def tab_manage(self, keep):
+        return [
+            self.section("Install"),
+            self.menu_row(keep, "Update or repair",
+                          lambda: self.start_task(["--install", "--update"]),
+                          "Run the installer again over this install"),
+            self.menu_row(keep, "Add to Steam", lambda: self.start_task(["--steam-shortcut"]),
+                          "Play from Steam for the overlay and achievements"),
+            self.section("Game files"),
+            self.menu_row(keep, "Prepare game files", self.show_game_files,
+                          "Executables, patch, folders, controls"),
+            self.menu_row(keep, "Movies", self.show_movies, self.movies_detail()),
+            self.menu_row(keep, "Install a 1998 game", self.show_install_1998,
+                          "From the four PC discs"),
+            self.section("Backup"),
+            self.menu_row(keep, "Back up", lambda: self.start_task(["--backup"]),
+                          "Saves, settings, profiles and, if you like, mods"),
+            self.menu_row(keep, "Restore a backup", lambda: self.start_task(["--restore"])),
+            self.section("Remove"),
+            self.menu_row(keep, "Uninstall", lambda: self.start_task(["--uninstall"]),
+                          "Your own game files are not touched"),
+        ]
+
+    def tab_logs(self, keep):
+        content = []
+        if self.status.get("installed"):
+            content.append(self.menu_row(keep, "Show the last log", self.show_log))
+        content.append(self.menu_row(keep, "Save logs", self.save_logs,
+                                     "A redacted bundle in Documents/7thDroid Logs"))
+        if not self.status.get("installed"):
+            content.append(self.quit_button(keep))
+        return content
 
     def profile_detail(self):
         try:
@@ -252,13 +345,12 @@ class App(ui_gtk.Window):
         active = len(profile.active_items)
         return "%s · %d active mod%s" % (profile.name, active, "" if active == 1 else "s")
 
-    def game_settings_detail(self):
+    def movies_detail(self):
         try:
-            w = self.shop()
-            code = w.game_language()
-        except (KeyError, workshop.WorkshopError):
+            state = movies.status(launch.game_folder_for(self.shop()))
+        except (KeyError, workshop.WorkshopError, launch.LaunchError):
             return None
-        return dict(workshop.GAME_LANGUAGES).get(code, code)
+        return "%d of %d present" % (state["present"], state["required"])
 
     def catalog_detail(self):
         try:
@@ -270,137 +362,273 @@ class App(ui_gtk.Window):
             return "no subscriptions"
         return "%d subscribed · %d cached" % (len(subscriptions), len(sources))
 
-    def grouped_actions(self):
-        tabs = []
-        for action in self.actions():
-            for name, entries in tabs:
-                if name == action.tab:
-                    entries.append(action)
-                    break
-            else:
-                tabs.append((action.tab, [action]))
-        return tabs
+    # ---- settings ---------------------------------------------------------------------------
 
-    def show_menu(self, index=None):
-        if index is None:
-            index = self.menu_tab or 0
-        tabs = self.grouped_actions()
-        names = [name for name, _ in tabs]
-        if not names:
-            self.show_message("7thDroid", "Nothing to do.", save_logs=False)
-            return
-        index = max(0, min(index, len(names) - 1))
-        self.menu_tab = index
-        name = names[index]
-        note = None
-        if index == 0:
-            note = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "note")
-            note.pack_start(label(self.note_text()), False, False, 0)
-            if self.status.get("installed") and self.status.get("source_kind") == "steam" \
-                    and not self.status.get("ffnx_installed"):
-                note.pack_start(label("Launch 7th Heaven and play FF7 once first: 7th Heaven sets up "
-                                      "its game driver then, and Launch with Steam appears after that.",
-                                      "muted"), False, False, 0)
-        rows = []
-        for row_number, action in enumerate(tabs[index][1]):
-            def remember(_row, _event, row_number=row_number):
-                self.menu_item[name] = row_number
-                return False
-
-            def choose(action=action, row_number=row_number):
-                self.menu_item[name] = row_number
-                action.callback()
-
-            row = self.row(action.text, choose, detail=action.detail)
-            row.connect("focus-in-event", remember)
-            rows.append(row)
-        wanted = min(self.menu_item.get(name, 0), len(rows) - 1) if rows else None
-        page = self.column(note, *rows)
-        self.show(page, tabs=names, tab_index=index, on_tab=self.show_menu,
-                  title=APP_NAME, focus=rows[wanted] if rows else None)
-        self.on_cancel = self.confirm_quit
-
-    # ---- game settings ----------------------------------------------------------------------
-
-    def show_game_settings(self, note=None):
-        self.refresh()
-        if not self.status.get("installed"):
-            self.show_message("Game settings", "7th Heaven is not installed yet.")
-            return
+    def tab_settings(self, keep):
         try:
-            w = self.shop()
-            language = w.game_language()
-            current = w.settings.game_launch_settings.get("InGameConfigOption", "").strip()
-            presets = dict((file, display) for display, file in w.control_presets())
-            folder = launch.game_folder_for(w)
-            movie_state = movies.status(folder)
-            movie_detail = "%d of %d present" % (movie_state["present"],
-                                                  movie_state["required"])
-        except (KeyError, workshop.WorkshopError, launch.LaunchError) as e:
-            self.show_message("Could not read the game settings", str(e))
-            return
-        content = [label("Game settings", "page-title"),
-                   label("These are 7th Heaven's launch settings. They apply the next time Play "
-                         "starts the game.", "muted")]
-        if note:
-            content.append(self.text_card(note))
-        content.append(label("Game language", "step"))
-        if w.settings.ff7_version in workshop.LANGUAGE_EDITIONS:
-            content.append(self.row(
-                "Language", self.show_game_language,
-                detail=dict(workshop.GAME_LANGUAGES).get(language, language)))
-        else:
-            content.append(label("English only: this release has no language selector.", "muted"))
-        content.append(label("Controls", "step"))
-        content.append(self.row("In-game controls", self.show_control_presets,
-                                detail=presets.get(current) or current or "No preset selected"))
-        content.append(label("Game files", "step"))
-        content.append(self.row("Prepare game files", self.show_game_files,
-                                detail="Executables, patch, folders, controls"))
-        content.append(self.row("Movies", self.show_movies, detail=movie_detail))
-        content.append(self.row("Install a 1998 game", self.show_install_1998,
-                                detail="From the four PC discs"))
-        self.page_with_back("Game settings", content)
-
-    def game_settings_error(self, title, message):
-        self.error_page(title, message, back=self.show_game_settings)
-
-    def show_game_language(self):
-        try:
-            w = self.shop()
-            if w.settings.ff7_version not in workshop.LANGUAGE_EDITIONS:
-                self.game_settings_error("Game language",
-                                         "This release has no language selector; the game runs "
-                                         "in English.")
-                return
-            current = w.game_language()
+            shop = self.shop()
+            options = shop.settings.options
+            language = shop.game_language()
+            preset = shop.settings.game_launch_settings.get("InGameConfigOption", "").strip()
         except (KeyError, workshop.WorkshopError) as e:
-            self.game_settings_error("Could not read the game language", str(e))
-            return
-        content = [label("Game language", "page-title"),
-                   label("Mods that don't support the selected language can't be enabled. "
-                         "Changing it deactivates active mods that don't support it.", "muted")]
-        for code, name in workshop.GAME_LANGUAGES:
-            mark = "✓ " if code == current else ""
-            content.append(self.row(mark + name,
-                                    lambda code=code: self.set_game_language(code)))
-        self.page_with_back("Game language", content, back_text="← Back to game settings",
-                            back=self.show_game_settings)
-        self.on_cancel = self.show_game_settings
+            return [self.text_card("Could not read the settings: %s" % e)]
+        stored = prefs.Prefs()
+        content = []
+
+        def switch(key, title, detail=None, on=None, change=None):
+            row = self.switch_row(title, stored.get(key) if on is None else on,
+                                  change or (lambda value: self.save_pref(key, value)), detail=detail)
+            content.append(keep(key, row))
+
+        def choice(key, title, detail=None, choices=None, change=None):
+            row = self.choice_row(title, choices or prefs.CHOICES[key][1], stored.get(key),
+                                  change or (lambda value: self.save_pref(key, value)), detail=detail)
+            content.append(keep(key, row))
+            return row
+
+        content.append(self.section("General"))
+        for name, title, detail in GENERAL_OPTIONS:
+            if name in prefs.SWITCHES:
+                switch(name, title, detail)
+            else:
+                switch(name, title, detail, on=name in options,
+                       change=lambda value, name=name: self.save_option(name, value))
+        if shop.settings.ff7_version in workshop.LANGUAGE_EDITIONS:
+            content.append(keep("language", self.choice_row(
+                "Game language", workshop.GAME_LANGUAGES, language, self.set_game_language,
+                description="Mods that don't support the selected language can't be enabled. "
+                            "Changing it deactivates the active ones that don't.")))
+        else:
+            content.append(self.info_row("Game language", "This release is English only", "English"))
+
+        content.append(self.section("Appearance"))
+        switch("dark_theme", "Dark theme", change=self.set_theme)
+
+        content.append(self.section("Controls"))
+        for key, title, detail in CONTROL_SWITCHES:
+            switch(key, title, detail)
+        content.append(self.menu_row(keep, "Key bindings", self.show_bindings,
+                                     os.path.splitext(preset)[0] or "No preset selected"))
+
+        content.append(self.section("Graphics"))
+        choice("renderer_backend", "Graphics API", "Auto uses Vulkan here")
+        display = Gdk.Display.get_default()
+        screens = display.get_n_monitors() if display else 1
+        choice("display_index", "Display", choices=[(-1, "Primary display")] +
+               [(number, "Display %d" % (number + 1)) for number in range(screens)])
+        choice("resolution", "Resolution")
+        choice("internal_resolution_scale", "Internal resolution scaler")
+        switch("show_fps", "Show FPS")
+        choice("window_mode", "Window mode")
+        choice("aspect_ratio", "Aspect ratio")
+        choice("enable_antialiasing", "Antialiasing")
+        switch("enable_uncrop", "Vertical uncrop")
+        switch("enable_anisotropic", "Anisotropic filtering")
+        switch("enable_vsync", "Vertical sync")
+        switch("enable_lighting", "Advanced lighting")
+        switch("enable_ntscj_gamut_mode", "NTSC-J gamut mode")
+        choice("ff7_field_autosize_text_box", "Auto-size field text box")
+
+        content.append(self.section("Cheats"))
+        for title, keys in CHEAT_HOTKEYS:
+            content.append(self.info_row(title, "Off at every launch. In game: %s" % keys))
+        speed = {}
+
+        def set_speed(key, value):
+            self.save_pref(key, value)
+            current = prefs.Prefs()  # the step and the limit switch on and off together
+            for name, row in speed.items():
+                row.set_value(current.get(name))
+
+        speed["speedhack_step"] = choice(
+            "speedhack_step", "Speed hack stepping", "In game: CTRL+↑/↓, or L3 then L1/R1",
+            change=lambda value: set_speed("speedhack_step", value))
+        speed["speedhack_max"] = choice(
+            "speedhack_max", "Speed hack max", "In game: CTRL+←/→, or L3 then L2/R2, turns it on",
+            change=lambda value: set_speed("speedhack_max", value))
+
+        content.append(self.section("Debug"))
+        for key, title, detail in DEBUG_SWITCHES:
+            switch(key, title, detail)
+        content.append(label("Graphics, controls and debug settings are written to FFNx.toml when "
+                             "the game starts.", "muted"))
+        return content
+
+    def save_pref(self, key, value):
+        try:
+            prefs.Prefs().set(key, value)
+        except OSError as e:
+            self.settings_error("Could not save the setting", str(e))
+            return False
+        return True
+
+    def save_option(self, name, value):
+        try:
+            self.shop().set_option(name, value)
+        except (KeyError, OSError, workshop.WorkshopError) as e:
+            self.settings_error("Could not save the setting", str(e))
+            return False
+        return True
+
+    def set_theme(self, dark):
+        if not self.save_pref("dark_theme", dark):
+            return False
+        self.set_dark(dark)
+        return True
+
+    def settings_error(self, title, message):
+        self.error_page(title, message, back=self.show_menu)
 
     def set_game_language(self, code):
-        name = dict(workshop.GAME_LANGUAGES).get(code, code)
         try:
             w = self.shop()
             w.set_game_language(code)
             removed = w.deactivate_unsupported_language_mods()
         except (KeyError, workshop.WorkshopError) as e:
-            self.game_settings_error("Could not change the game language", str(e))
-            return
-        note = "Game language set to %s." % name
+            self.settings_error("Could not change the game language", str(e))
+            return False
         if removed:
-            note += "\nDeactivated mods that don't support this language: %s." % ", ".join(removed)
-        self.show_game_settings(note)
+            self.show_message("Game language", "Deactivated mods that don't support this "
+                              "language: %s." % ", ".join(removed), save_logs=False)
+        return True
+
+    # ---- key bindings -----------------------------------------------------------------------
+
+    def show_bindings(self, note=None, focus_action=None):
+        try:
+            w = self.shop()
+            presets = w.control_presets()
+            current = w.settings.game_launch_settings.get("InGameConfigOption", "").strip()
+        except (KeyError, workshop.WorkshopError) as e:
+            self.settings_error("Could not read the controls presets", str(e))
+            return
+        content = [label("Key bindings", "page-title"),
+                   label("The selected preset becomes the game's ff7input.cfg each time it starts. "
+                         "Changing a built-in preset saves the change as a Custom one.", "muted")]
+        if not presets:
+            content.append(label("No .cfg presets were found in 7th Heaven/Resources/Controls.", "muted"))
+            self.page_with_back("Key bindings", content, back_text="← Back to settings")
+            return
+        preset_row = self.choice_row("Preset", [(file, display) for display, file in presets], current,
+                                     self.set_input_config)
+        content += [self.section("Preset"), preset_row]
+        if current and current not in controls.BUILT_IN_PRESETS:
+            content.append(self.row("Delete this preset", lambda: self.confirm_delete_preset(current),
+                                    chevron=False))
+        focus = preset_row
+        try:
+            bindings = w.read_control_config(current) if current else None
+        except workshop.WorkshopError as e:
+            bindings = None
+            content.append(self.text_card(str(e)))
+        if bindings:
+            content.append(self.section("Map keys", "keyboard · controller"))
+            for action in controls.ACTIONS:
+                entry = bindings[action]
+                value = "%s · %s" % (controls.describe(entry["keyboard"], "keyboard"),
+                                     controls.describe(entry["gamepad"], "gamepad"))
+                row = self.row(controls.ACTION_LABELS[action].upper(),
+                               lambda action=action: self.capture_binding(action),
+                               suffix=label(value, "value", wrap=False))
+                if action == focus_action:
+                    focus = row
+                content.append(row)
+        self.page_with_back("Key bindings", content, back_text="← Back to settings", focus=focus,
+                            footer=note)
+
+    def set_input_config(self, filename):
+        try:
+            self.shop().set_input_config(filename)
+        except (KeyError, workshop.WorkshopError) as e:
+            self.settings_error("Could not change the controls preset", str(e))
+            return False
+        self.show_bindings()
+        return True
+
+    def confirm_delete_preset(self, filename):
+        def delete():
+            try:
+                self.shop().delete_control_preset(filename)
+            except (KeyError, workshop.WorkshopError) as e:
+                self.settings_error("Could not delete the preset", str(e))
+                return
+            self.show_bindings()
+
+        self.confirm("Delete the preset \"%s\"?" % os.path.splitext(filename)[0],
+                     "Its bindings are lost. The built-in presets stay.", "Delete preset", delete,
+                     self.show_bindings)
+
+    CAPTURE_SECONDS = 12
+
+    def capture_binding(self, action):
+        """Wait for the next key or controller press and bind it to ACTION."""
+        name = controls.ACTION_LABELS[action].upper()
+        countdown = label("", "muted")
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=self.px(10))
+        body.pack_start(label("Press a key or a controller button. FF7's controls have no mouse "
+                              "buttons."), False, False, 0)
+        body.pack_start(countdown, False, False, 0)
+        left = {"seconds": self.CAPTURE_SECONDS, "timer": None}
+
+        def tick():
+            left["seconds"] -= 1
+            if left["seconds"] <= 0:
+                left["timer"] = None
+                self.close_popup()
+                return False
+            countdown.set_text("Closes in %d s." % left["seconds"])
+            return True
+
+        def stop():
+            if left["timer"] is not None:
+                GLib.source_remove(left["timer"])
+                left["timer"] = None
+
+        def bind(values):
+            self.close_popup()
+            self.bind_control(action, values)
+
+        def pick(kind):
+            self.close_popup()
+            choices = [(value, controls.describe(value, kind)) for value, _name in controls.inputs(kind)]
+            self.choose_value(name, choices, None, lambda value: self.bind_control(action, {kind: value}))
+
+        def pad(event_type, code, value, ranges):
+            bound = controls.pad_value(event_type, code, value, ranges)
+            if bound is not None and self.pad_capture is pad:
+                bind({"gamepad": bound})
+
+        def key(code):
+            bound = controls.key_value(code)
+            if bound is not None:
+                bind({"keyboard": bound})
+
+        countdown.set_text("Closes in %d s." % left["seconds"])
+        self.open_popup(name, body, on_close=stop, scroll=False, buttons=[
+            self.button("Pick a key", lambda: pick("keyboard")),
+            self.button("Pick a button", lambda: pick("gamepad")),
+            self.button("Clear", lambda: bind({"keyboard": 0, "gamepad": 0})),
+            self.button("Cancel", self.close_popup)])
+        self.pad_capture, self.key_capture = pad, key
+        left["timer"] = GLib.timeout_add_seconds(1, tick)
+
+    def bind_control(self, action, values):
+        try:
+            w = self.shop()
+            before = w.settings.game_launch_settings.get("InGameConfigOption", "").strip()
+            preset, cleared = w.change_control(action, values)
+        except (KeyError, workshop.WorkshopError) as e:
+            self.settings_error("Could not change the binding", str(e))
+            return
+        notes = []
+        if preset != before:
+            notes.append("Saved as the preset %s." % os.path.splitext(preset)[0])
+        if cleared:
+            notes.append("The same input was removed from: %s."
+                         % ", ".join(controls.ACTION_LABELS[item] for item in cleared))
+        self.show_bindings(" ".join(notes) or None, focus_action=action)
+
+    # ---- game files -------------------------------------------------------------------------
 
     def show_game_files(self, note=None):
         try:
@@ -412,7 +640,7 @@ class App(ui_gtk.Window):
             controls = os.path.isfile(target)
             state = movies.status(folder)
         except (KeyError, workshop.WorkshopError, launch.LaunchError) as e:
-            self.game_files_error("Could not read the game files", str(e))
+            self.settings_error("Could not read the game files", str(e))
             return
         content = [label("Game files", "page-title"),
                    label("Play runs this preparation before a launch. You can run it here to see "
@@ -431,12 +659,7 @@ class App(ui_gtk.Window):
         content.append(self.row("Movies", self.show_movies,
                                 detail="%d of %d present" % (state["present"],
                                                               state["required"])))
-        self.page_with_back("Game files", content, back_text="← Back to game settings",
-                            back=self.show_game_settings)
-        self.on_cancel = self.show_game_settings
-
-    def game_files_error(self, title, message):
-        self.error_page(title, message, back=self.show_game_files)
+        self.page_with_back("Game files", content, back_text="← Back to Manage")
 
     def prepare_game_files(self):
         self.show_loading_page("Preparing game files",
@@ -453,7 +676,7 @@ class App(ui_gtk.Window):
 
     def _prepare_done(self, report, error):
         if error:
-            self.game_files_error("Could not prepare the game files", error)
+            self.settings_error("Could not prepare the game files", error)
         else:
             self.show_game_files(self._prepare_summary(report))
         return False
@@ -484,7 +707,7 @@ class App(ui_gtk.Window):
             lines.append("steam_appid.txt: %s." % report["steam_appid"])
         input_state = {
             "copied": "Copied the selected controls preset.",
-            "kept": "Kept the existing ff7input.cfg.",
+            "current": "ff7input.cfg already matches the selected controls preset.",
             "none": "No controls preset is selected.",
             "missing": "The selected controls preset is missing.",
             "no-user-folder": "The controls destination folder is missing.",
@@ -499,10 +722,10 @@ class App(ui_gtk.Window):
             state = movies.status(folder)
             available = movies.language_movies(folder)
         except (KeyError, workshop.WorkshopError, launch.LaunchError) as e:
-            self.game_files_error("Could not read the movies", str(e))
+            self.settings_error("Could not read the movies", str(e))
             return
         content = [label("Movies", "page-title"),
-                   label("7th Heaven imports the pre-rendered .avi movies from the 1998 PC "
+                   label("The game needs the pre-rendered .avi movies from the 1998 PC "
                          "discs. The game ships some language movies under data/lang-*/movies; "
                          "those can be copied here.", "muted")]
         if note:
@@ -522,9 +745,7 @@ class App(ui_gtk.Window):
         if state["missing"]:
             content.append(self.button("Import from a folder or image", self.show_movie_source,
                                        primary=True))
-        self.page_with_back("Movies", content, back_text="← Back to game settings",
-                            back=self.show_game_settings)
-        self.on_cancel = self.show_game_settings
+        self.page_with_back("Movies", content, back_text="← Back to Manage")
 
     def copy_language_movies(self):
         self.show_loading_page("Copying movies",
@@ -543,7 +764,7 @@ class App(ui_gtk.Window):
 
     def _movies_copied(self, copied, missing, error):
         if error:
-            self.game_files_error("Could not copy the movies", error)
+            self.settings_error("Could not copy the movies", error)
             return False
         if copied:
             note = "Copied %d movie%s: %s." % (
@@ -602,7 +823,7 @@ class App(ui_gtk.Window):
 
     def _movies_imported(self, copied, missing, error):
         if error:
-            self.game_files_error("Could not import the movies", error)
+            self.settings_error("Could not import the movies", error)
             return False
         if copied:
             note = "Copied %d movie%s." % (len(copied), "" if len(copied) == 1 else "s")
@@ -646,7 +867,7 @@ class App(ui_gtk.Window):
         content = [label("Install a 1998 game", "page-title"),
                    label("Assembles a 1998 PC install from the Install Disc and the three play "
                          "discs. French, German and Spanish installs are converted to English "
-                         "file names. It does not change which game 7th Heaven currently uses.",
+                         "file names. It does not change which game %s currently uses." % APP_NAME,
                          "muted")]
         if note:
             content.append(self.text_card(note))
@@ -679,8 +900,7 @@ class App(ui_gtk.Window):
         else:
             content.append(label("No Install Disc (ff7install) was found in that folder.", "muted"))
         self.page_with_back("Install a 1998 game", content,
-                            back_text="← Back to game settings", back=self.show_game_settings)
-        self.on_cancel = self.show_game_settings
+                            back_text="← Back to Manage")
 
     def set_install_1998_source(self, folder):
         self.install1998_source = folder
@@ -726,7 +946,7 @@ class App(ui_gtk.Window):
         try:
             w = self.shop()
         except (KeyError, workshop.WorkshopError) as e:
-            self.install_1998_error("Could not read 7th Heaven's files", str(e))
+            self.install_1998_error("Could not read the installed patch files", str(e))
             return
         patched = os.path.join(w.drive_c, "7th Heaven", "Resources", "FF7_1.02_Eng_Patch")
         if not os.path.isdir(patched):
@@ -786,234 +1006,69 @@ class App(ui_gtk.Window):
                    self.text_card("\n".join(lines)),
                    label("To use it, run Install or Update and choose this folder as the game "
                          "source.", "muted"),
-                   self.button("Back to game settings", self.show_game_settings, primary=True)]
+                   self.button("Back to Manage", self.show_menu, primary=True)]
         self.page_with_back("1998 game installed", content,
-                            back_text="← Back to game settings", back=self.show_game_settings)
-        self.on_cancel = self.show_game_settings
+                            back_text="← Back to Manage")
         return False
-
-    def show_control_presets(self, note=None):
-        try:
-            w = self.shop()
-            presets = w.control_presets()
-            current = w.settings.game_launch_settings.get("InGameConfigOption", "").strip()
-        except (KeyError, workshop.WorkshopError) as e:
-            self.game_settings_error("Could not read the controls presets", str(e))
-            return
-        content = [label("In-game controls", "page-title"),
-                   label("Play copies the selected preset as ff7input.cfg the first time, "
-                         "without replacing an existing remap.", "muted")]
-        if note:
-            content.append(self.text_card(note))
-        if not presets:
-            content.append(label("No .cfg presets were found in 7th Heaven/Resources/Controls.",
-                                 "muted"))
-        for display, filename in presets:
-            mark = "✓ " if filename == current else ""
-            content.append(self.row(mark + display,
-                                    lambda filename=filename: self.set_input_config(filename)))
-        if current:
-            content.append(label("Bindings", "step"))
-            content.append(self.row("Edit the selected preset", self.begin_control_edit,
-                                    detail=os.path.splitext(current)[0]))
-        self.page_with_back("In-game controls", content,
-                            back_text="← Back to game settings", back=self.show_game_settings)
-        self.on_cancel = self.show_game_settings
-
-    def set_input_config(self, filename):
-        try:
-            self.shop().set_input_config(filename)
-        except (KeyError, workshop.WorkshopError) as e:
-            self.game_settings_error("Could not change the controls preset", str(e))
-            return
-        self.control_edit = None
-        self.show_game_settings("Controls set to %s." % os.path.splitext(filename)[0])
-
-    def begin_control_edit(self):
-        try:
-            w = self.shop()
-            name = w.settings.game_launch_settings.get("InGameConfigOption", "").strip()
-            if not name:
-                raise workshop.WorkshopError("Choose a controls preset first.")
-            bindings = w.read_control_config(name)
-        except (KeyError, workshop.WorkshopError) as e:
-            self.game_settings_error("Could not read the controls preset", str(e))
-            return
-        self.control_edit = {"name": name, "bindings": bindings}
-        self.show_control_editor()
-
-    def show_control_editor(self, note=None):
-        state = self.control_edit
-        if state is None:
-            self.show_control_presets()
-            return
-        content = [label("Edit controls", "page-title"),
-                   label("Changes are kept here until you save them to %s." % state["name"],
-                         "muted")]
-        if note:
-            content.append(self.text_card(note))
-        for action in controls.ACTIONS:
-            entry = state["bindings"][action]
-            detail = "%s · %s" % (
-                controls.label(entry["keyboard"], "keyboard"),
-                controls.label(entry["gamepad"], "gamepad"))
-            content.append(self.row(controls.ACTION_LABELS[action],
-                                    lambda action=action: self.show_control_binding(action),
-                                    detail=detail))
-        content.append(self.button("Save changes", self.save_control_edits, primary=True))
-        self.page_with_back("Edit controls", content, back_text="← Back without saving",
-                            back=self.cancel_control_edits)
-        self.on_cancel = self.cancel_control_edits
-
-    def cancel_control_edits(self):
-        self.control_edit = None
-        self.show_control_presets()
-
-    def show_control_binding(self, action, note=None):
-        state = self.control_edit
-        if state is None:
-            self.show_control_presets()
-            return
-        entry = state["bindings"][action]
-        content = [label("Bind %s" % controls.ACTION_LABELS[action], "page-title"),
-                   self.text_card("Keyboard: %s\nGamepad: %s" % (
-                       controls.label(entry["keyboard"], "keyboard"),
-                       controls.label(entry["gamepad"], "gamepad")))]
-        if note:
-            content.append(self.text_card(note))
-        content.append(self.row("Keyboard", lambda: self.show_keyboard_groups(action),
-                                detail=controls.label(entry["keyboard"], "keyboard")))
-        content.append(self.row("Gamepad", lambda: self.show_gamepad_inputs(action),
-                                detail=controls.label(entry["gamepad"], "gamepad")))
-        if entry["keyboard"]:
-            content.append(self.button("Clear keyboard",
-                                       lambda: self.set_control_binding(action, "keyboard", 0)))
-        if entry["gamepad"]:
-            content.append(self.button("Clear gamepad",
-                                       lambda: self.set_control_binding(action, "gamepad", 0)))
-        self.page_with_back("Bind %s" % controls.ACTION_LABELS[action], content,
-                            back_text="← Back to controls", back=self.show_control_editor)
-        self.on_cancel = self.show_control_editor
-
-    def set_control_binding(self, action, kind, value):
-        state = self.control_edit
-        if state is None:
-            self.show_control_presets()
-            return
-        try:
-            cleared = controls.assign(state["bindings"], action, kind, value)
-        except controls.ControlError as e:
-            self.game_settings_error("Could not change the binding", str(e))
-            return
-        if value:
-            note = "%s %s set to %s." % (
-                controls.ACTION_LABELS[action], kind,
-                controls.label(value, kind))
-        else:
-            note = "%s %s cleared." % (controls.ACTION_LABELS[action], kind)
-        if cleared:
-            note += "\nRemoved the same input from: %s." % ", ".join(
-                controls.ACTION_LABELS[item] for item in cleared)
-        self.show_control_binding(action, note)
-
-    def show_keyboard_groups(self, action):
-        state = self.control_edit
-        if state is None:
-            self.show_control_presets()
-            return
-        content = [label("Keyboard: %s" % controls.ACTION_LABELS[action], "page-title"),
-                   label("Pick a group, then the key. The same key can only be bound once.",
-                         "muted")]
-        for group in controls.KEYBOARD_GROUPS:
-            count = len(controls.keyboard_inputs(group))
-            content.append(self.row(group, lambda group=group: self.show_keyboard_inputs(
-                action, group), detail="%d key%s" % (count, "" if count == 1 else "s")))
-        self.page_with_back("Keyboard: %s" % controls.ACTION_LABELS[action], content,
-                            back_text="← Back to the binding",
-                            back=lambda: self.show_control_binding(action))
-        self.on_cancel = lambda: self.show_control_binding(action)
-
-    def show_keyboard_inputs(self, action, group):
-        state = self.control_edit
-        if state is None:
-            self.show_control_presets()
-            return
-        current = state["bindings"][action]["keyboard"]
-        content = [label(group, "page-title"),
-                   label("Keyboard binding for %s." % controls.ACTION_LABELS[action], "muted")]
-        if current:
-            content.append(self.row("Clear keyboard",
-                                    lambda: self.set_control_binding(action, "keyboard", 0)))
-        for value, name in controls.keyboard_inputs(group):
-            mark = "✓ " if value == current else ""
-            content.append(self.row(mark + name,
-                                    lambda value=value: self.set_control_binding(
-                                        action, "keyboard", value)))
-        self.page_with_back(group, content, back_text="← Back to the groups",
-                            back=lambda: self.show_keyboard_groups(action))
-        self.on_cancel = lambda: self.show_keyboard_groups(action)
-
-    def show_gamepad_inputs(self, action):
-        state = self.control_edit
-        if state is None:
-            self.show_control_presets()
-            return
-        current = state["bindings"][action]["gamepad"]
-        content = [label("Gamepad: %s" % controls.ACTION_LABELS[action], "page-title"),
-                   label("Pick a button. The same button can only be bound once.", "muted")]
-        if current:
-            content.append(self.row("Clear gamepad",
-                                    lambda: self.set_control_binding(action, "gamepad", 0)))
-        for value, name in controls.inputs("gamepad"):
-            mark = "✓ " if value == current else ""
-            content.append(self.row(mark + name,
-                                    lambda value=value: self.set_control_binding(
-                                        action, "gamepad", value)))
-        self.page_with_back("Gamepad: %s" % controls.ACTION_LABELS[action], content,
-                            back_text="← Back to the binding",
-                            back=lambda: self.show_control_binding(action))
-        self.on_cancel = lambda: self.show_control_binding(action)
-
-    def save_control_edits(self):
-        state = self.control_edit
-        if state is None:
-            self.show_control_presets()
-            return
-        try:
-            name = self.shop().save_control_config(state["bindings"], state["name"])
-        except (KeyError, workshop.WorkshopError) as e:
-            self.game_settings_error("Could not save the controls preset", str(e))
-            return
-        self.control_edit = None
-        self.show_control_presets("Saved %s. Play copies it when ff7input.cfg doesn't exist yet."
-                                  % name)
 
     # ---- installed mods ---------------------------------------------------------------------
 
     def back_button(self):
         return self.button("← Back to the menu", self.show_menu)
 
-    def page_with_back(self, title, content, back_text=None, back=None, extra=None):
+    def confirm(self, title, text, action_text, action, back):
+        """A yes/no page for something that can't be undone; the safe button has the focus."""
+        go = self.button(action_text, action, primary=True)
+        cancel = self.button("Cancel", back)
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.pack_start(self.column(label(title, "page-title"), self.text_card(text)), True, True, 0)
+        page.pack_start(self.column(self.buttons(go, cancel), scroll=False), False, False, 0)
+        self.show(page, title=action_text, focus=cancel)
+        self.on_cancel = back
+
+    def page_with_back(self, title, content, back_text=None, back=None, extra=None, focus=None,
+                       footer=None):
         on_back = back or self.show_menu
         widget = self.button(back_text or "← Back to the menu", on_back)
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.column(*content), True, True, 0)
-        page.pack_start(self.column(self.buttons(widget, *(extra or [])), scroll=False),
+        note = label(footer, "muted") if footer else None  # stays in view however far down the page is
+        page.pack_start(self.column(note, self.buttons(widget, *(extra or [])), scroll=False),
                         False, False, 0)
-        self.show(page, title=title)
+        self.show(page, title=title, focus=focus)
         self.on_cancel = on_back
         return page
+
+    def auto_import(self):
+        """Add mods found in the library folder, when that option is on. Returns what happened."""
+        if not self.status.get("installed") or self.download is not None:
+            return None
+        try:
+            shop = self.shop()
+            if "AutoImportMods" not in shop.settings.options:
+                return None
+            imported, failed = install.Installer(shop).auto_import()
+        except Exception as e:  # a broken mod must not keep the app from opening
+            return "Could not check the library folder for new mods: %s" % e
+        lines = []
+        if imported:
+            lines.append("Imported from the library folder: %s." % ", ".join(imported))
+        lines += [str(failure) for failure in failed]
+        return "\n".join(lines) or None
 
     def show_installed(self, note=None):
         self.refresh()
         if not self.status.get("installed"):
-            self.show_message("Installed mods", "7th Heaven is not installed yet.")
+            self.show_message("Installed mods", NOT_SET_UP)
             return
+        found = self.auto_import()
+        if found:
+            note = "\n".join(filter(None, (note, found)))
         try:
             w = workshop.Workshop(self.status["compatdata"]).load()
             view = w.installed_view()
         except (KeyError, workshop.WorkshopError) as e:
-            self.show_message("Could not read 7th Heaven's mods", str(e))
+            self.show_message("Could not read the mods", str(e))
             return
         content = []
         heading = label("%s · %d installed" % (view.profile_name,
@@ -1030,15 +1085,13 @@ class App(ui_gtk.Window):
         for group, title in (([m for m in view.mods if m.active], "Active"),
                              ([m for m in view.mods if not m.active], "Not active")):
             if group:
-                content.append(label(title, "muted"))
+                content.append(self.section(title, str(len(group))))
                 for mod in group:
                     content.append(self.mod_row(mod))
+        sort = None
         if [mod for mod in view.mods if mod.in_profile]:
-            content.append(self.button("Sort by category", self.sort_mods))
-        content.append(self.button("Import a mod", self.show_import))
-        if not os.path.isfile(self.status.get("launcher", "")):
-            content.append(label("7th Heaven's launcher is missing; run Update or repair.",
-                                 "muted"))
+            sort = self.button("Sort by category", self.sort_mods)
+        content.append(self.buttons(self.button("Import a mod", self.show_import), sort))
         self.page_with_back("Installed mods", content)
 
     def mod_row(self, mod):
@@ -1092,38 +1145,33 @@ class App(ui_gtk.Window):
             lines.append("Runs code: %s" % ", ".join(code))
         if mod.description:
             lines += ["", mod.description]
-        content = [label(mod.name, "page-title"), label("\n".join(lines))]
+        content = [label(mod.name, "page-title"), self.text_card("\n".join(lines))]
         if note:
             content.append(self.text_card(note))
         if code:
             content.append(self.text_card(
                 "This mod can run code. Only enable it if you trust its author.\n\n" +
                 "\n".join(code)))
-        actions = []
         if mod.found:
-            actions.append(self.button("Disable" if mod.active else "Enable",
-                                       lambda: self.toggle_mod(mod.id),
-                                       primary=not mod.active))
-        if mod.found and mod.in_profile:
-            actions.append(self.buttons(
-                self.button("Move up", lambda: self.move_mod(mod.id, -1)),
-                self.button("Move down", lambda: self.move_mod(mod.id, 1))))
+            content.append(self.button("Disable" if mod.active else "Enable",
+                                       lambda: self.toggle_mod(mod.id), primary=not mod.active))
         if mod.found and mod.in_profile and mod.options:
-            actions.append(self.button("Configure", lambda: self.show_configure(mod.id)))
+            content.append(self.row("Configure", lambda: self.show_configure(mod.id)))
+        if mod.found and mod.in_profile:
+            content.append(self.row("Move up", lambda: self.move_mod(mod.id, -1), chevron=False))
+            content.append(self.row("Move down", lambda: self.move_mod(mod.id, 1), chevron=False))
         if mod.found:
             try:
                 readme = self.shop().read_readme(mod.id)
             except (KeyError, workshop.WorkshopError):
                 readme = None
             if readme is not None:
-                actions.append(self.button("Readme", lambda: self.show_readme(mod.id)))
+                content.append(self.row("Readme", lambda: self.show_readme(mod.id)))
         if mod.found and not mod.in_profile:
-            actions.append(self.button("Remove from the library",
-                                       lambda: self.confirm_remove_mod(mod.id)))
+            content.append(self.row("Remove from the library",
+                                    lambda: self.confirm_remove_mod(mod.id), chevron=False))
         elif mod.in_profile:
-            actions.append(self.button("Remove",
-                                       lambda: self.confirm_remove_mod(mod.id)))
-        content.extend(actions)
+            content.append(self.row("Remove", lambda: self.confirm_remove_mod(mod.id), chevron=False))
         self.page_with_back(mod.name, content, back_text="← Back to installed mods",
                             back=self.show_installed)
         self.on_cancel = self.show_installed
@@ -1144,7 +1192,7 @@ class App(ui_gtk.Window):
             code = self.shop().mod_code_files(mod_id)
         except (KeyError, workshop.WorkshopError):
             code = []
-        if code:
+        if code and prefs.Prefs().get("warn_mod_code"):
             self.confirm_enable_code(mod_id, code)
             return
         self.enable_mod(mod_id, True)
@@ -1216,14 +1264,6 @@ class App(ui_gtk.Window):
             return
         self.show_installed()
 
-    def option_value_text(self, option):
-        if option.option.type.strip().lower() == "bool":
-            return "On" if option.value else "Off"
-        for value in option.option.values:
-            if value.value == option.value:
-                return value.name or str(option.value)
-        return str(option.value)
-
     def show_configure(self, mod_id):
         try:
             options = self.shop().mod_options(mod_id)
@@ -1236,45 +1276,32 @@ class App(ui_gtk.Window):
             self.mod_error(mod_id, "No options", "This mod has no options to configure.")
             return
         content = [label(name, "page-title"),
-                   label("Choose an option to change its value. Settings are saved in the "
-                         "current profile and Play applies them.", "muted")]
-        for option in options:
-            content.append(self.row(option.option.name or option.option.id,
-                                    lambda o=option.option.id: self.show_option_choice(mod_id, o),
-                                    detail=self.option_value_text(option)))
+                   label("Settings are saved in the current profile and applied when you play.", "muted")]
+        for entry in options:
+            heading = workshop.option_heading(entry.option)
+            if heading is not None:
+                content.append(self.section(heading or "Options"))
+            else:
+                content.append(self.option_row(mod_id, entry))
         self.page_with_back(name, content, back_text="← Back to the mod",
                             back=lambda: self.show_mod(mod_id))
         self.on_cancel = lambda: self.show_mod(mod_id)
 
-    def show_option_choice(self, mod_id, option_id):
-        try:
-            options = self.shop().mod_options(mod_id)
-        except (KeyError, workshop.WorkshopError) as e:
-            self.mod_error(mod_id, "Could not read the mod's options", str(e))
-            return
-        found = next((entry for entry in options if entry.option.id == option_id), None)
-        if found is None:
-            self.show_configure(mod_id)
-            return
-        option = found.option
-        values = list(option.values)
-        if not values and option.type.strip().lower() == "bool":
-            values = [OptionValue(value=0, name="Off"), OptionValue(value=1, name="On")]
-        content = [label(option.name or option.id, "page-title")]
-        if option.description:
-            content.append(label(option.description, "muted"))
-        for value in values:
-            label_text = value.name or str(value.value)
-            if value.value == found.value:
-                label_text = "✓ " + label_text
-            content.append(self.row(label_text,
-                                    lambda v=value.value: self.set_option(mod_id, option_id, v)))
-        if not values:
-            content.append(label("This option has no values to choose from.", "muted"))
-        self.page_with_back(option.name or option.id, content,
-                            back_text="← Back to the options",
-                            back=lambda: self.show_configure(mod_id))
-        self.on_cancel = lambda: self.show_configure(mod_id)
+    def option_row(self, mod_id, entry):
+        option = entry.option
+        title = option.name or option.id
+        description = (option.description or "").strip()
+        if description.casefold() == title.casefold():
+            description = ""
+        hint = description if len(description) <= 90 else None
+        names = [(value.name or "").strip().casefold() for value in option.values]
+        save = lambda value: self.set_option(mod_id, option.id, value)
+        if option.type.strip().lower() == "bool" and names in ([], ["off", "on"], ["no", "yes"]):
+            return self.switch_row(title, bool(entry.value), lambda on: save(int(on)), detail=hint)
+        values = list(option.values) or [OptionValue(value=0, name="Off"), OptionValue(value=1, name="On")]
+        choices = [(value.value, value.name or str(value.value)) for value in values]
+        return self.choice_row(title, choices, entry.value, save, detail=hint,
+                               description=description or None)
 
     def set_option(self, mod_id, option_id, value):
         try:
@@ -1284,8 +1311,8 @@ class App(ui_gtk.Window):
             w.set_mod_settings(mod_id, current)
         except (KeyError, workshop.WorkshopError) as e:
             self.mod_error(mod_id, "Could not save the option", str(e))
-            return
-        self.show_configure(mod_id)
+            return False
+        return True
 
     def confirm_remove_mod(self, mod_id):
         mod = self.mod_page(mod_id)
@@ -1329,7 +1356,7 @@ class App(ui_gtk.Window):
     def show_profiles(self):
         self.refresh()
         if not self.status.get("installed"):
-            self.show_message("Profiles", "7th Heaven is not installed yet.")
+            self.show_message("Profiles", NOT_SET_UP)
             return
         try:
             w = self.shop()
@@ -1476,15 +1503,14 @@ class App(ui_gtk.Window):
                             back_text=back_text, back=back, extra=buttons)
 
     def save_logs(self):
-        self.start_task(["--save-logs"], on_success=lambda: self.show_message(
-            "Logs saved", "The redacted bundle is in Documents/7thDroid Logs.", save_logs=False))
+        self.start_task(["--save-logs"])  # the task's own page names the bundle
 
     # ---- local mods -------------------------------------------------------------------------
 
     def show_import(self, folder=None):
         self.refresh()
         if not self.status.get("installed"):
-            self.show_message("Import a mod", "7th Heaven is not installed yet.")
+            self.show_message("Import a mod", NOT_SET_UP)
             return
         folder = folder or getattr(self, "import_folder", "") \
             or os.path.join(os.path.expanduser("~"), "Storage", "Download")
@@ -1495,7 +1521,7 @@ class App(ui_gtk.Window):
                                         "*.7Z"], True)
         content = [label("Import a mod", "page-title"),
                    label("Pick an .iro, .zip, .7z or a folder with mod.xml. A local import is "
-                         "copied into 7th Heaven's library; the original stays where it is.",
+                         "copied into the mod library; the original stays where it is.",
                          "muted"),
                    label(ui_gtk.friendly_path(folder), "pathbar")]
         parent = os.path.dirname(folder.rstrip("/")) or "/"
@@ -1526,7 +1552,7 @@ class App(ui_gtk.Window):
             return
         name = os.path.basename(path.rstrip("/\\")) or path
         self.show_loading_page("Importing %s" % name,
-                               "Copying the mod into 7th Heaven's library.")
+                               "Copying the mod into the library.")
         threading.Thread(target=self._import_worker, args=(path,), daemon=True).start()
 
     def _import_worker(self, path):
@@ -1577,7 +1603,7 @@ class App(ui_gtk.Window):
     def show_catalogs(self, note=None, search=None):
         self.refresh()
         if not self.status.get("installed"):
-            self.show_message("Catalogs", "7th Heaven is not installed yet.")
+            self.show_message("Catalogs", NOT_SET_UP)
             return
         if search is not None:
             self.catalog_search = search
@@ -1705,7 +1731,7 @@ class App(ui_gtk.Window):
         content = [label("Filter catalogs", "page-title"),
                    label("Filters apply to the catalog list; the current search is kept.",
                          "muted")]
-        content.append(label("Category", "step"))
+        content.append(self.section("Category"))
         content.append(self.row("✓ All categories" if not self.catalog_category else "All categories",
                                 lambda: self.set_catalog_filter("category", "")))
         for category in catalog_store.categories(mods):
@@ -1713,7 +1739,7 @@ class App(ui_gtk.Window):
             content.append(self.row(mark + category,
                                     lambda category=category: self.set_catalog_filter(
                                         "category", category)))
-        content.append(label("Game language", "step"))
+        content.append(self.section("Game language"))
         content.append(self.row("✓ All languages" if not self.catalog_language else "All languages",
                                 lambda: self.set_catalog_filter("language", "")))
         for language in catalog_store.language_options(mods):
@@ -1721,14 +1747,14 @@ class App(ui_gtk.Window):
             content.append(self.row(mark + language,
                                     lambda language=language: self.set_catalog_filter(
                                         "language", language)))
-        content.append(label("Installed", "step"))
+        content.append(self.section("Installed"))
         for value, text in (("all", "All mods"), ("installed", "Installed"),
                             ("not-installed", "Not installed")):
             mark = "✓ " if self.catalog_install_filter == value else ""
             content.append(self.row(mark + text,
                                     lambda value=value: self.set_catalog_filter(
                                         "install_filter", value)))
-        content.append(label("Updates", "step"))
+        content.append(self.section("Updates"))
         for value, text in (("all", "All mods"), ("available", "Update available"),
                             ("none", "No update")):
             mark = "✓ " if self.catalog_update_filter == value else ""
@@ -1765,7 +1791,7 @@ class App(ui_gtk.Window):
             mark = "✓ " if self.catalog_sort == key else ""
             content.append(self.row(mark + self.SORT_LABELS[key],
                                     lambda key=key: self.set_catalog_sort(key)))
-        content.append(label("Direction", "step"))
+        content.append(self.section("Direction"))
         content.append(self.row("✓ Ascending" if not self.catalog_sort_desc else "Ascending",
                                 lambda: self.set_catalog_sort_direction(False)))
         content.append(self.row("✓ Descending" if self.catalog_sort_desc else "Descending",
@@ -1839,15 +1865,15 @@ class App(ui_gtk.Window):
         installed = self._installed_record(mod.id)
         missing = self._missing_requirements(mod)
         content = [label(mod.name or mod.id, "page-title"),
-                   label("Mod Info", "step"),
+                   self.section("Mod Info"),
                    self.text_card(self._catalog_info(mod, installed))]
         if mod.description:
-            content += [label("Description", "step"), self.text_card(mod.description)]
+            content += [self.section("Description"), self.text_card(mod.description)]
         if mod.latest.release_notes:
-            content += [label("Release notes", "step"),
+            content += [self.section("Release notes"),
                         self.text_card(mod.latest.release_notes)]
         if mod.link or mod.donation_link:
-            content.append(label("Links", "step"))
+            content.append(self.section("Links"))
             link_buttons = []
             if mod.link:
                 link = Gtk.LinkButton.new_with_label(mod.link, "Open mod page")
@@ -1858,7 +1884,7 @@ class App(ui_gtk.Window):
                 donation.set_tooltip_text(mod.donation_link)
                 link_buttons.append(donation)
             content.append(self.buttons(*link_buttons))
-        content.append(label("Preview", "step"))
+        content.append(self.section("Preview"))
         image = Gtk.Image()
         image.set_halign(Gtk.Align.START)
         if mod.latest.preview_image.lower().startswith(("http://", "https://")):
@@ -1930,7 +1956,7 @@ class App(ui_gtk.Window):
         if mod is None:
             self.show_catalogs()
             return
-        content = [label(mod.name or mod.id, "page-title"), label("Screenshot", "step")]
+        content = [label(mod.name or mod.id, "page-title"), self.section("Screenshot")]
         image = Gtk.Image()
         image.set_halign(Gtk.Align.CENTER)
         content.append(image)
@@ -2013,7 +2039,7 @@ class App(ui_gtk.Window):
             shop = workshop.Workshop(self.status["compatdata"]).load()
             folder = shop.library_folder()
             if not folder:
-                raise download.DownloadError("7th Heaven's LibraryLocation is not set.")
+                raise download.DownloadError("No mod library folder is set.")
             filename = install.downloaded_name(mod, mod.latest.version)
             if state.get("patch") is not None:
                 filename = os.path.splitext(filename)[0] + ".irop"
@@ -2250,8 +2276,8 @@ class App(ui_gtk.Window):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.column(
             label("Add a subscription", "page-title"),
-            label("The name is for this app; the URL is the catalog 7th Heaven's subscriptions "
-                  "use. A plain https link is accepted too.", "muted"),
+            label("The name is only for this list; the URL is the catalog's address, as "
+                  "its authors publish it. A plain https link is accepted too.", "muted"),
             label("Name"), name, label("Catalog URL"), url), True, True, 0)
         page.pack_start(self.column(self.buttons(create, cancel), scroll=False), False, False, 0)
         self.show(page, title="Add subscription", focus=name)
@@ -2288,7 +2314,7 @@ class App(ui_gtk.Window):
             return
         self.refresh()
         if not self.status.get("installed"):
-            self.show_message("Catalogs", "7th Heaven is not installed yet.")
+            self.show_message("Catalogs", NOT_SET_UP)
             return
         try:
             subscriptions = self.shop().settings.subscriptions
@@ -2333,41 +2359,16 @@ class App(ui_gtk.Window):
 
     # ---- launch -----------------------------------------------------------------------------
 
-    def play(self):
-        """Start FF7 through AppWrapper. The game window covers the app; the menu returns when it exits."""
+    def play(self, vanilla=False):
+        """Start FF7. Its window covers the app; the menu returns when the game exits."""
         if self.task is not None:
             return
-        self.start_task(["--play"], on_success=self.after_play)
-
-    def play_steam(self):
-        """Ask Steam to run the play entry: Steam owns the game, so the app stays open."""
-        if self.task is not None:
-            return
-        self.start_task(["--play-via-steam"], on_success=lambda: self.show_message(
-            "Started with Steam",
-            "FINAL FANTASY VII is starting through Steam, with its overlay and achievements.\n\n"
-            "Steam brings the game up; 7thDroid stays here for mods and logs.", save_logs=False))
+        self.startup_note = None
+        self.start_task(["--play"] + (["--vanilla"] if vanilla else []), on_success=self.after_play)
 
     def after_play(self):
         self.refresh()
         self.show_menu()
-
-    def launch(self, steam=False):
-        if self.task is not None:
-            return
-        args = ["--launch-steam"] if steam else ["--launch"]
-        self.start_task(args, on_success=(lambda: self.quit()) if steam else self.exec_launcher)
-
-    def exec_launcher(self):
-        launcher = self.status.get("launcher", "")
-        if not launcher or not os.path.isfile(launcher):
-            self.show_message("Could not start 7th Heaven",
-                              "The launcher is missing: %s" % launcher)
-            return
-        self.win.destroy()
-        shutil.rmtree(self.fifo_dir, ignore_errors=True)
-        os.chdir(os.path.dirname(launcher))
-        os.execv("/bin/bash", ["bash", launcher])
 
 
 def main():

@@ -16,6 +16,7 @@ workingdir executables, `direct` folders, the 4 GB patch, the control file and S
 """
 
 import argparse
+import filecmp
 import json
 import os
 import shutil
@@ -145,7 +146,10 @@ def input_config_target(shop, folder):
 
 
 def copy_input_config(shop, folder, dry_run=False):
-    """Copy 7th Heaven's selected `ff7input.cfg` once, without replacing a user's own remap."""
+    """Copy the selected controls preset over `ff7input.cfg`, as 7th Heaven does at every launch.
+
+    A different file found there the first time is kept beside it.
+    """
     name = shop.settings.game_launch_settings.get("InGameConfigOption", "").strip()
     if not name:
         return "none"
@@ -155,11 +159,15 @@ def copy_input_config(shop, folder, dry_run=False):
     target = input_config_target(shop, folder)
     if not target:
         return "no-user-folder"
-    if os.path.exists(target):
-        return "kept"
+    exists = os.path.exists(target)
+    if exists and filecmp.cmp(source, target, shallow=False):
+        return "current"
     if dry_run:
         return "dry-run"
     os.makedirs(os.path.dirname(target), exist_ok=True)
+    backup = target + ".7thdroid-bak"
+    if exists and not os.path.exists(backup):
+        shutil.copy2(target, backup)
     shutil.copy2(source, target)
     return "copied"
 
@@ -314,7 +322,7 @@ def map_play_disc(shop, state_dir=None, dry_run=False):
     return chosen + ":"
 
 
-def game_prepare(shop, dry_run=False):
+def game_prepare(shop, dry_run=False, vanilla=False):
     """Make the game folder ready for mods, as 7th Heaven does before its first Play.
 
     Returns a report dict. A non-English install is fatal when the current profile has active
@@ -327,7 +335,7 @@ def game_prepare(shop, dry_run=False):
     folder = repo_folder
     if version in ("SteamReRelease", "WindowsStore", "GOG"):
         rerelease = ensure_rerelease_game(folder, version, dry_run)
-    mods = [item for item in shop.load_profile().items if item.active]
+    mods = [] if vanilla else [item for item in shop.load_profile().items if item.active]
     try:
         patch = patch_4gb(launch_executable(shop), dry_run)
     except LaunchError:
@@ -407,11 +415,15 @@ def write_profile(profile, destination):
     return path
 
 
-def prepare(shop, dry_run=False, log_file=None):
-    """Copy the wrapper and write the profile; return (profile, game folder)."""
-    profile = runtime.build_runtime_profile(shop, log_file=log_file)
+def prepare(shop, dry_run=False, log_file=None, vanilla=False):
+    """Copy the wrapper and write the profile; return (profile, game folder).
+
+    VANILLA starts the game without mods, as 7th Heaven's "Play without mods": nothing is built
+    from the profile, and the wrapper's files are removed. The profile is None then.
+    """
+    profile = None if vanilla else runtime.build_runtime_profile(shop, log_file=log_file)
     folder = game_folder(shop)
-    if profile.mods:
+    if profile is not None and profile.mods:
         if not dry_run:
             copy_wrapper_dlls(wrapper_source(shop), folder)
             write_profile(profile, folder)
@@ -455,10 +467,12 @@ def main(argv=None):
     prepare_parser = sub.add_parser("prepare")
     prepare_parser.add_argument("compatdata")
     prepare_parser.add_argument("--dry-run", action="store_true")
+    prepare_parser.add_argument("--vanilla", action="store_true")
     prepare_parser.add_argument("--log", help="write AppWrapper's detailed startup log here")
     game_parser = sub.add_parser("game-prepare")
     game_parser.add_argument("compatdata")
     game_parser.add_argument("--dry-run", action="store_true")
+    game_parser.add_argument("--vanilla", action="store_true")
     clean = sub.add_parser("cleanup")
     clean.add_argument("folder")
     args = parser.parse_args(argv)
@@ -469,7 +483,7 @@ def main(argv=None):
     try:
         shop = _shop(args.compatdata)
         if args.command == "game-prepare":
-            report = game_prepare(shop, dry_run=args.dry_run)
+            report = game_prepare(shop, dry_run=args.dry_run, vanilla=args.vanilla)
             print("Game folder: %s" % report["folder"])
             if report.get("rerelease"):
                 print("2026/GOG game files: %s" % ", ".join(report["rerelease"]))
@@ -483,7 +497,7 @@ def main(argv=None):
                                       "dry-run": "would apply",
                                       "not-pe": "not a Windows executable"}[report["4gb"]])
             print("Input configuration: %s" % {
-                "copied": "copied", "kept": "kept the existing ff7input.cfg",
+                "copied": "copied", "current": "already the selected preset",
                 "dry-run": "would copy", "none": "no selection in 7th Heaven's settings",
                 "missing": "7th Heaven's selected control file is missing",
                 "no-user-folder": "no Steam user folder for the 2013 release"}[report["input"]])
@@ -494,8 +508,9 @@ def main(argv=None):
             print(map_play_disc(shop))
             return 0
         if args.command == "prepare":
-            profile, _ = prepare(shop, dry_run=args.dry_run, log_file=args.log)
-            print("mods %d" % len(profile.mods) if profile.mods else "vanilla")
+            profile, _ = prepare(shop, dry_run=args.dry_run, log_file=args.log,
+                                 vanilla=args.vanilla)
+            print("mods %d" % len(profile.mods) if profile and profile.mods else "vanilla")
             return 0
         if args.command == "flags":
             print(json.dumps(mod_ffnx_flags(shop), sort_keys=True))

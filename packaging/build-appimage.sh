@@ -40,7 +40,7 @@ find "$APPDIR" -name __pycache__ -type d -prune -exec rm -rf {} +
 cp packaging/AppRun "$APPDIR/AppRun"
 sed -e "s/^Name=.*/Name=$APP_TITLE/" -e "s/^Icon=.*/Icon=$ICON_NAME/" packaging/7thDroid.desktop > "$APPDIR/7thDroid.desktop"
 case $VERSION in
-  *-*) sed -i 's/^Comment=.*/Comment=Testing build of 7thDroid, the 7th Heaven installer for DroidDeck/' "$APPDIR/7thDroid.desktop" ;;
+  *-*) sed -i 's/^Comment=.*/Comment=Testing build of 7thDroid, a FINAL FANTASY VII mod manager for DroidDeck/' "$APPDIR/7thDroid.desktop" ;;
 esac
 cp "$ICON" "$APPDIR/$ICON_NAME.png"
 cp "$ICON" "$APPDIR/.DirIcon"

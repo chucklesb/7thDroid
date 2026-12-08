@@ -3,7 +3,7 @@
 # It never opens a window and never changes anything.
 
 status_json() {
-  local installed=false ffnx=false state=''
+  local installed=false ffnx=false state='' steam=0
   if load_state 2>/dev/null && installed 2>/dev/null; then
     installed=true
     if ffnx_installed 2>/dev/null; then
@@ -11,7 +11,8 @@ status_json() {
     fi
     state=$(ffnx_state "$COMPATDATA" 2>/dev/null || true)
   fi
-  python3 -I - "$installed" "${COMPATDATA:-}" "${LAUNCHER:-}" "${PLAY_LAUNCHER:-}" "${SEVENTH_TAG:-}" \
+  under_steam && steam=1
+  python3 -I - "$installed" "${COMPATDATA:-}" "$steam" "${SEVENTH_TAG:-}" \
     "${SEVENTH_CHANNEL:-}" "${FF7_VERSION:-}" "${SOURCE_KIND:-}" "${APPID:-}" \
     "${GAME_EXE:-}" "${GAME_DIR:-}" "${GAME_COPY:-}" "$ffnx" "$state" \
     "$(ff7_release_label "${FF7_VERSION:-}")" "$LOG_FILE" "$STATE_DIR" "$DATA_DIR" \
@@ -19,7 +20,7 @@ status_json() {
 import json, sys
 
 keys = (
-    "installed", "compatdata", "launcher", "play_launcher", "seventh_tag", "seventh_channel",
+    "installed", "compatdata", "steam", "seventh_tag", "seventh_channel",
     "ff7_version", "source_kind", "appid", "game_exe", "game_dir", "game_copy",
     "ffnx_installed", "ffnx_state", "ff7_release", "log_file", "state_dir",
     "data_dir", "state_file", "ui_log", "app_log", "version",
@@ -28,6 +29,7 @@ doc = dict(zip(keys, sys.argv[1:]))
 doc["installed"] = doc["installed"] == "true"
 doc["ffnx_installed"] = doc["ffnx_installed"] == "true"
 doc["game_copy"] = doc["game_copy"] == "1"
+doc["steam"] = doc["steam"] == "1"
 print(json.dumps(doc, sort_keys=True))
 PY
 }

@@ -4,12 +4,12 @@ in STUB_UI_LOG and answers from STUB_UI_ANSWERS, one line per page that takes an
   cancel      the page is cancelled; for a question this is "No"
   anything    the page's answer; for a question any other line is "Yes", for choose and menu an index,
               for entry a value, for paths the chosen paths (separate several with " | ")
-Past the last line every page is cancelled, so a menu with nothing left to answer closes.
-info, error, done, text and the progress ops just return; progress lines are recorded as
-"progress-line <text>".
+Past the last line every page is cancelled.
+info, error, done and the progress ops just return; progress lines are recorded as
+"progress-line <step> | <text>".
 
 Log lines: "<op> | <field>: <value> | ..." with newlines shown as "\\n"; list fields repeat their key
-("option: ...", "item: <tab>/<label>").
+("option: ...").
 """
 
 import argparse
@@ -46,10 +46,9 @@ def next_answer():
         lines = open(answers_path, encoding="utf-8").read().splitlines()
     except OSError:
         lines = []
-    exhausted = n > len(lines)
-    answer = lines[n - 1] if not exhausted else "cancel"
+    answer = lines[n - 1] if n <= len(lines) else "cancel"
     record("answer %s" % answer)
-    return answer, exhausted
+    return answer
 
 
 def describe(request):
@@ -59,8 +58,6 @@ def describe(request):
             continue
         if key == "options":
             parts.extend("option: %s" % v for v in value)
-        elif key == "items":
-            parts.extend("item: %s/%s" % (v.get("tab"), v.get("label")) for v in value)
         elif key == "patterns":
             parts.append("patterns: %s" % " ".join(value))
         else:
@@ -92,18 +89,12 @@ while True:
         request = json.loads(line.decode("utf-8"), strict=False)
         op = request.get("op")
         if op == "progress":
-            record("progress-line %s" % request.get("text", ""))
+            record("progress-line %s | %s" % (request.get("step", ""), request.get("text", "")))
             send("ok")
             continue
         record(describe(request))
-        if op in ("question", "entry", "choose", "menu", "paths"):
-            answer, exhausted = next_answer()
-            if op == "menu" and exhausted:
-                # Past the last test answer, close the menu at Quit. The real window asks first;
-                # tests that exercise that prompt pass explicit "cancel", "no" and "7" answers.
-                answer = str(next((i for i, item in enumerate(request.get("items", []))
-                                   if item.get("label") == "Quit"), len(request.get("items", [])) - 1))
-                record("answer %s" % answer)
+        if op in ("question", "entry", "choose", "paths"):
+            answer = next_answer()
             if answer == "cancel":
                 send("cancel")
             elif op == "question":

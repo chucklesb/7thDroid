@@ -1,14 +1,12 @@
 # shellcheck shell=bash
-# The installer's questions in 7thDroid's window, for when it runs without a terminal: from the
-# AppImage, a tile on DroidDeck's Desktop page runs full screen under gamescope with nothing to type
-# into. The window is lib/ui_gtk.py on DroidDeck's own python3 and GTK 3; this file talks to it.
+# A task's questions and progress in 7thDroid's window. The window is lib/ui_gtk.py on DroidDeck's own
+# python3 and GTK 3; this file talks to it.
 #
-# UI_MODE is tty (typed answers, the default in a terminal), gui (the window), or none (no way to
-# ask; only --yes runs work).
+# UI_MODE is gui (the window) or none (no way to ask; only --yes runs work).
 #
-# One window serves a whole run: the first 7thdroid.sh opens it and exports SEVENTHDROID_UI, and the
-# tasks the menu starts (run_task) use the same window. Requests go one at a time over a FIFO, and
-# each gets one reply line: ok, ok <base64 value>, cancel, or error <message>.
+# The app opens the window and passes it to the tasks it starts in SEVENTHDROID_UI; a task run on its
+# own opens one. Requests go one at a time over a FIFO, and each gets one reply line: ok,
+# ok <base64 value>, cancel, or error <message>.
 
 UI_STEP=''
 DOWNLOADS_DIR=${DOWNLOADS_DIR:-/root/Storage/Download}
@@ -21,8 +19,6 @@ ui_init() {
     if [ "$UI_MODE" = gui ] && ! { ui_attach || ui_start; }; then
       UI_MODE=none
     fi
-  elif [ -t 0 ] && [ -t 1 ]; then
-    UI_MODE=tty
   elif ui_attach || ui_start; then
     UI_MODE=gui
   else
@@ -143,7 +139,7 @@ ui_strs() {
   printf ']'
 }
 
-# A cancelled window ends the run; nothing is half-asked. Closing the menu is not an error.
+# A cancelled window ends the run; nothing is half-asked.
 UI_CANCEL_STATUS=130
 ui_cancelled() {
   ui_progress_stop
@@ -177,22 +173,6 @@ ui_choose() {
   printf -v "$__var" '%s' "${UI_VALUE:-0}"
 }
 
-# ui_menu VAR "Status" "Note" LABEL TAB LABEL TAB... -> VAR gets the chosen item's index; the window
-# groups the items under their tabs. A close or B is a cancel reply; the menu asks before exiting.
-ui_menu() {
-  local __var=$1 title=$2 note=$3 items='' sep=''
-  shift 3
-  while [ $# -ge 2 ]; do
-    items+="$sep{\"label\":$(ui_str "$1"),\"tab\":$(ui_str "$2")}"
-    sep=,
-    shift 2
-  done
-  ui_request "{\"op\":\"menu\",\"title\":$(ui_str "$title"),\"note\":$(ui_str "$note"),\"items\":[$items]}"
-  [ "$UI_REPLY" = error ] && ui_cancelled
-  [ "$UI_REPLY" = ok ] && printf -v "$__var" '%s' "${UI_VALUE:-0}"
-  return 0
-}
-
 ui_pause() {
   ui_request "{\"op\":\"info\",\"text\":$(ui_str "$*")}"
 }
@@ -213,11 +193,6 @@ ui_paths() {
   printf -v "$__var" '%s' "$UI_VALUE"
 }
 
-# ui_text "Title" FILE - a read-only viewer
-ui_text() {
-  ui_request "{\"op\":\"text\",\"title\":$(ui_str "$1"),\"file\":$(ui_str "$2")}"
-}
-
 # ui_progress_start "Title" - the task's progress page, with its log (LOG_FILE) live on a second tab
 ui_progress_start() {
   [ "$UI_MODE" = gui ] || return 0
@@ -225,9 +200,11 @@ ui_progress_start() {
   UI_PROGRESS=1
 }
 
+# ui_progress STEP [DETAIL] - the step under way, and what it is doing right now.
 ui_progress() {
   [ "$UI_PROGRESS" = 1 ] || return 0
-  ui_request "{\"op\":\"progress\",\"text\":$(ui_str "${*//$'\n'/ }")}"
+  local step=${1:-} detail=${2:-}
+  ui_request "{\"op\":\"progress\",\"step\":$(ui_str "${step//$'\n'/ }"),\"text\":$(ui_str "${detail//$'\n'/ }")}"
 }
 
 ui_progress_stop() {

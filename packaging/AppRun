@@ -3,10 +3,4 @@
 # bash and python3, and the window on its GTK 3, so nothing in here depends on proot.
 APPDIR=${APPDIR:-$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")}
 export SEVENTHDROID_APPIMAGE=1
-# With a display and GTK, the menu is the Python app (lib/app.py); otherwise the script's typed
-# menu is the fallback.
-if [ -z "${SEVENTHDROID_UI_HELPER:-}" ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] \
-   && python3 -I -c 'import gi; gi.require_version("Gtk", "3.0"); from gi.repository import Gtk' 2>/dev/null; then
-  export SEVENTHDROID_GUI_APP=1
-fi
 exec bash "$APPDIR/share/7thdroid/7thdroid.sh" "$@"

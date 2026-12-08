@@ -15,21 +15,22 @@ class ControlError(Exception):
     pass
 
 
+# The game's actions, in the order the editor lists them.
 ACTION_LABELS = {
-    "Ok": "OK",
+    "Ok": "Confirm",
     "Cancel": "Cancel",
     "Menu": "Menu",
     "Switch": "Switch",
-    "Pageup": "Page up",
-    "Pagedown": "Page down",
+    "Pageup": "Scroll up",
+    "Pagedown": "Scroll down",
     "Camera": "Camera",
     "Target": "Target",
     "Assist": "Assist",
     "Start": "Start",
     "Up": "Up",
-    "Right": "Right",
     "Down": "Down",
     "Left": "Left",
+    "Right": "Right",
 }
 
 ACTIONS = tuple(ACTION_LABELS)
@@ -207,6 +208,78 @@ for _value, _kind, _label, _group in INPUTS:
     if _kind == "keyboard" and _group not in KEYBOARD_GROUPS:
         KEYBOARD_GROUPS.append(_group)
 KEYBOARD_GROUPS = tuple(KEYBOARD_GROUPS)
+
+
+# The presets 7th Heaven ships. They are never edited: changing one makes a copy.
+BUILT_IN_PRESETS = (
+    "1998 KB+PlayStation (Stock).cfg",
+    "1998 KB+PlayStation (Swap AB-XO).cfg",
+    "[Default] Steam KB+PlayStation (Stock).cfg",
+    "[Default-Alt] Steam KB+PlayStation (Swap AB-XO).cfg",
+    "unab0mb's Choice+PlayStation (Stock).cfg",
+    "unab0mb's Choice+PlayStation (Swap AB-XO).cfg",
+)
+
+# The gamepad values as an Xbox-style controller names them.
+GAMEPAD_NAMES = {
+    235: "X", 236: "A", 237: "B", 238: "Y", 239: "LB", 240: "RB", 241: "LT", 242: "RT",
+    243: "Back", 244: "Start", 245: "L3", 246: "R3",
+    158: "D-pad up", 159: "D-pad down", 160: "D-pad left", 161: "D-pad right",
+    227: "Stick up", 228: "Stick down", 229: "Stick left", 230: "Stick right",
+}
+
+# evdev button code -> config value
+_PAD_BUTTONS = {
+    304: 236, 305: 237, 307: 235, 308: 238, 310: 239, 311: 240, 312: 241, 313: 242,
+    314: 243, 315: 244, 317: 245, 318: 246, 544: 158, 545: 159, 546: 160, 547: 161,
+}
+
+# evdev key code -> DirectInput scan code, where the two differ
+_EXTENDED_KEYS = {
+    96: 156, 97: 157, 98: 181, 99: 183, 100: 184, 102: 199, 103: 200, 104: 201, 105: 203,
+    106: 205, 107: 207, 108: 208, 109: 209, 110: 210, 111: 211, 119: 197, 125: 219,
+    126: 220, 127: 221,
+}
+
+
+def key_value(code):
+    """The config value for an evdev keyboard code, or None for a key FF7 can't bind."""
+    value = _EXTENDED_KEYS.get(code, code if 1 <= code <= 83 or code in (87, 88) else None)
+    return value if ("keyboard", value) in INPUT_LABELS else None
+
+
+def pad_value(event_type, code, value, ranges=None):
+    """The config value for a controller event that presses something, or None."""
+    if event_type == 1:  # EV_KEY
+        return _PAD_BUTTONS.get(code) if value == 1 else None
+    if event_type != 3:  # EV_ABS
+        return None
+    if code in (16, 17):  # the D-pad as a hat
+        if not value:
+            return None
+        if code == 16:
+            return 160 if value < 0 else 161
+        return 158 if value < 0 else 159
+    low, high = (ranges or {}).get(code, (-32767, 32767))
+    if code in (2, 5):  # the triggers
+        if (value - low) / float(high - low or 1) < 0.7:
+            return None
+        return 241 if code == 2 else 242
+    if code in (0, 1):  # the left stick
+        offset = (value - (low + high) / 2.0) / ((high - low) / 2.0 or 1.0)
+        if abs(offset) < 0.7:
+            return None
+        if code == 0:
+            return 229 if offset < 0 else 230
+        return 227 if offset < 0 else 228
+    return None
+
+
+def describe(value, kind):
+    """label(), with a controller's own button names."""
+    if kind == "gamepad" and value in GAMEPAD_NAMES:
+        return GAMEPAD_NAMES[value]
+    return label(value, kind)
 
 
 def label(value, kind):

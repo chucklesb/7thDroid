@@ -382,6 +382,14 @@ class LibraryFile:
         self._refresh()
         return result
 
+    def set_default_update(self, value):
+        """The policy for new mods, applied to the installed ones as 7th Heaven does."""
+        xmlutil.set_text(self.root, "DefaultUpdate", value)
+        self.library.default_update = value
+        for item in list(self.library.items):
+            item.update_type = value
+            self.put(item, details=False)
+
     def save(self):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         xmlutil.write(self.tree, self.path)

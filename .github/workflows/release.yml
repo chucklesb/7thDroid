@@ -118,7 +118,7 @@ jobs:
             cat >> notes.md <<EOF
           **This is a pre-release for testing, built from \`$GITHUB_REF_NAME\`.** DroidDeck's **Add an app > GitHub** does not offer it.
           To try it, download the AppImage below and add it in DroidDeck with **Desktop > Add an app > AppImage**.
-          It installs as a separate **7thDroid Canary** tile with a red icon. It shares 7th Heaven's install, settings and log with the 7thDroid tile.
+          It installs as a separate **7thDroid Canary** tile with a red icon. It shares its install, settings and logs with the 7thDroid tile.
           EOF
             # A pre-release lists the commits since the last normal release, without merges and VERSION bumps.
             base=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' HEAD 2>/dev/null || true)
@@ -129,7 +129,7 @@ jobs:
           else
             cat >> notes.md <<'EOF'
           Install it in DroidDeck: **Desktop > Add an app > GitHub**, then enter this repository's name.
-          Open the new 7thDroid tile: its menu installs 7th Heaven, then launches (with or without Steam), updates or uninstalls it.
+          Open the new 7thDroid tile: it sets up FINAL FANTASY VII, manages its mods and plays it.
           EOF
             # A normal release's notes are its CHANGELOG.md section (checked before the build).
             {

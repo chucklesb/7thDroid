@@ -1,17 +1,50 @@
 # shellcheck shell=bash
-# 7thDroid's headless launch: prepare AppWrapper and start FINAL FANTASY VII directly, without
-# 7th Heaven's manager. The app's Play and (later) the Steam shortcut use this.
+# Starting FINAL FANTASY VII: prepare the game folder and AppWrapper, apply 7thDroid's settings and
+# run the game's executable directly.
 
-# play_game [STEAM] - STEAM=1 turns FFNx's Steam Compatibility on for a Steam launch.
+installed() {
+  load_state 2>/dev/null && [ -f "$COMPATDATA/pfx/drive_c/7th Heaven/7th Heaven.exe" ]
+}
+
+# Steam sets these for everything it starts, non-Steam games included. Achievements and the overlay
+# only work then, so Play turns FFNx's Steam Compatibility on when 7thDroid itself runs under Steam.
+under_steam() { [ -n "${SteamGameId:-}${SteamOverlayGameId:-}" ]; }
+
+# apply_ffnx_settings STEAM - 7thDroid's settings into FFNx.toml (lib/ffnx.py settings).
+apply_ffnx_settings() {
+  local status=0
+  if [ "$DRY_RUN" = 1 ]; then
+    info "Would apply $APP_NAME's settings to FFNx.toml (Steam Compatibility $([ "$1" = 1 ] && echo on || echo off))."
+    return 0
+  fi
+  python "$LIB_DIR/ffnx.py" settings "$(ffnx_settings_xml "$COMPATDATA")" "$COMPATDATA/pfx/drive_c" "$1" \
+    || status=$?
+  case $status in
+    0) ;;
+    3) info "There is no FFNx.toml yet, so FFNx keeps its own settings this time." ;;
+    *) warn "Could not update FFNx.toml; the game starts with its current FFNx settings." ;;
+  esac
+  return 0
+}
+
+ffnx_installed() {
+  python "$LIB_DIR/ffnx.py" exists "$(ffnx_settings_xml "$COMPATDATA")" "$COMPATDATA/pfx/drive_c" 2>/dev/null
+}
+
+# play_game [VANILLA] - VANILLA=1 starts the game without any mods, whatever the profile says.
 play_game() {
-  local steam=${1:-0} game_exe game_folder toml backup flags result mods appid status
-  local options=()
+  local vanilla=${1:-0} steam=0 game_exe game_folder toml backup flags result mods appid status
+  local options=() mode_args=() prepare_args=() debug_args=()
 
-  step "Preparing FINAL FANTASY VII"
+  appid=$(ff7_steam_appid)
+  [ -n "$appid" ] && under_steam && steam=1
+  [ "$vanilla" = 1 ] && mode_args+=(--vanilla)
+  [ "$DRY_RUN" = 1 ] && mode_args+=(--dry-run)
+
+  step "Preparing the game files"
   ensure_ffnx "$COMPATDATA" || die "FFNx could not be installed or updated, so FINAL FANTASY VII cannot start. See the log."
-  local prepare_args=()
-  [ "$DRY_RUN" = 1 ] && prepare_args=(--dry-run)
-  result=$(python "$LIB_DIR/launch.py" game-prepare "$COMPATDATA" "${prepare_args[@]}") \
+  finish_ffnx_restore
+  result=$(python "$LIB_DIR/launch.py" game-prepare "$COMPATDATA" "${mode_args[@]}") \
     || die "Could not prepare FINAL FANTASY VII's game folder. See the log."
   while IFS= read -r line; do
     [ -n "$line" ] && info "$line"
@@ -19,14 +52,11 @@ play_game() {
   if python "$LIB_DIR/game_registry.py" check "$COMPATDATA" 2>/dev/null; then
     if [ "$DRY_RUN" = 1 ]; then
       info "Would expose a labelled FF7DISC1 CD drive."
+      info "Would write FINAL FANTASY VII's 1998 registry values."
     else
       disc_letter=$(python "$LIB_DIR/launch.py" map-disc "$COMPATDATA") \
         || die "Could not prepare FF7's game disc drive."
       [ -n "$disc_letter" ] && info "Game disc: $disc_letter (FF7DISC1)"
-    fi
-    if [ "$DRY_RUN" = 1 ]; then
-      info "Would write FINAL FANTASY VII's 1998 registry values."
-    else
       wait_prefix_idle "$COMPATDATA" 120 \
         || die "The prefix is still in use, so its registry cannot be updated. Close FF7 and try again."
       result=$(python "$LIB_DIR/game_registry.py" apply "$COMPATDATA") \
@@ -35,41 +65,36 @@ play_game() {
     fi
   fi
   game_exe=$(python "$LIB_DIR/launch.py" exe "$COMPATDATA") \
-    || die "Could not find FINAL FANTASY VII's executable. Check FF7Exe in 7th Heaven's settings."
+    || die "Could not find FINAL FANTASY VII's executable."
   game_folder=$(python "$LIB_DIR/launch.py" folder "$COMPATDATA") \
     || die "Could not find FINAL FANTASY VII's game folder."
-  info "Game folder: $game_folder"
   toml=$game_folder/FFNx.toml
   backup=$toml.7thdroid-backup
 
-  local debug_args=()
+  prepare_args=("${mode_args[@]}")
   if [ "${SEVENTHDROID_RUNTIME_DEBUG:-0}" = 1 ]; then
     debug_args=(--log "$game_folder/log.txt")
     info "AppWrapper debug log: $game_folder/log.txt"
   fi
-
-  if [ "$DRY_RUN" = 1 ]; then
-    result=$(python "$LIB_DIR/launch.py" prepare "$COMPATDATA" --dry-run "${debug_args[@]}") \
-      || die "Could not build AppWrapper's runtime profile."
-  else
-    result=$(python "$LIB_DIR/launch.py" prepare "$COMPATDATA" "${debug_args[@]}") \
-      || die "Could not build AppWrapper's runtime profile."
-  fi
+  result=$(python "$LIB_DIR/launch.py" prepare "$COMPATDATA" "${prepare_args[@]}" "${debug_args[@]}") \
+    || die "Could not build AppWrapper's runtime profile."
   case $result in
     "mods "*)
       mods=${result#mods }
-      info "AppWrapper will load $mods mod(s) from the selected profile." ;;
+      step "Loading mods"
+      info "$mods mod(s) from the selected profile." ;;
     vanilla)
       mods=0
-      info "No mods are active in this profile; starting the game without AppWrapper." ;;
+      step "Starting without mods"
+      [ "$vanilla" = 1 ] || info "No mods are enabled in the selected profile." ;;
     *)
       die "Unexpected launch preparation result: $result" ;;
   esac
 
-  # 7th Heaven backs FFNx.toml up before the launch and restores it when the game exits: FFNx and
-  # the game may rewrite keys, and the next launch starts from the same file again.
-  [ -f "$toml" ] && run cp -f -- "$toml" "$backup"
+  # 7thDroid's settings stay in FFNx.toml. A mod's own FFNx settings last for this launch only: the
+  # file is saved first and put back when the game exits.
   apply_ffnx_settings "$steam"
+  [ -f "$toml" ] && run cp -f -- "$toml" "$backup"
   if [ "$DRY_RUN" != 1 ] && [ "$mods" != 0 ] && [ -f "$toml" ]; then
     flags=$STATE_DIR/ffnx-flags.json
     if python "$LIB_DIR/launch.py" flags "$COMPATDATA" > "$flags" 2>/dev/null; then
@@ -80,54 +105,33 @@ play_game() {
     fi
   fi
 
-  # FFNx's Steam Compatibility and the Steam API app id only make sense for a Steam copy, and the
-  # app id is what tells FFNx it is running FF7 rather than 7th Heaven.
-  appid=$(ff7_steam_appid)
+  # The Steam API app id is what tells FFNx it is running FF7.
   if [ -n "$appid" ]; then
     options=(--options "SteamAppId=$appid %command%")
   fi
   check_compatdata "$COMPATDATA"
-  info "Starting FINAL FANTASY VII."
   if [ "$DRY_RUN" = 1 ]; then
     (
       cd "$game_folder" || exit 1
       run env "WINEDLLOVERRIDES=dinput=n,b${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}" \
         "$PROTON_RUN" --prefix "$PREFIX_ID" "${options[@]}" "$game_exe"
     )
-  else
-    # The game and its Wine processes can outlive the game itself. Give them the log file rather
-    # than the task's stdout pipe, or tee never sees EOF and the app's task never finishes.
-    (
-      cd "$game_folder" || exit 1
-      run env "WINEDLLOVERRIDES=dinput=n,b${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}" \
-        "$PROTON_RUN" --prefix "$PREFIX_ID" "${options[@]}" "$game_exe" >>"$LOG_FILE" 2>&1
-    )
-  fi
-  status=$?
-  if [ "$DRY_RUN" = 1 ]; then
     ok "Dry run: FINAL FANTASY VII was not started."
     return 0
   fi
+  step "The game is running"
+  # The game and its Wine processes can outlive the game itself. Give them the log file rather than
+  # the task's stdout pipe, or tee never sees EOF and the app's task never finishes.
+  (
+    cd "$game_folder" || exit 1
+    run env "WINEDLLOVERRIDES=dinput=n,b${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}" \
+      "$PROTON_RUN" --prefix "$PREFIX_ID" "${options[@]}" "$game_exe" >>"$LOG_FILE" 2>&1
+  )
+  status=$?
   [ "$status" -eq 0 ] || warn "FINAL FANTASY VII exited with status $status."
 
   [ -f "$backup" ] && run mv -f -- "$backup" "$toml"
   python "$LIB_DIR/launch.py" cleanup "$game_folder" \
     || warn "Could not remove AppWrapper's files from the game folder."
   ok "FINAL FANTASY VII has exited."
-}
-
-# play_with_steam - start the headless play entry through Steam, for the overlay and achievements.
-# The request returns as soon as Steam accepts it; Steam owns the game process, so the app stays open.
-play_with_steam() {
-  [ -n "$(ff7_steam_appid)" ] || die "Only the Steam copy of FINAL FANTASY VII can be started with Steam."
-  [ -x "$STEAM_LAUNCH" ] || die "This DroidDeck has no droiddeck-steam-launch ($STEAM_LAUNCH). Start \"$PLAY_SHORTCUT_NAME\" from Steam's library instead."
-  if ! has_play_shortcut; then
-    add_steam_shortcut ask || die "The Steam play entry could not be added. Run Update or repair with Steam closed, then try again."
-  fi
-  ready_to_launch || exit 1
-  apply_ffnx_settings 1
-  info "Starting FINAL FANTASY VII with Steam."
-  steam_launch_play_shortcut \
-    || die "Steam could not be asked to start FINAL FANTASY VII. Start \"$PLAY_SHORTCUT_NAME\" from Steam's library instead."
-  ok "FINAL FANTASY VII is starting with Steam. Steam owns the overlay and achievements; $APP_NAME stays here."
 }

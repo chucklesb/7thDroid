@@ -41,18 +41,3 @@ def human_size(size):
         if size < 1024 or unit == "GB":
             return "%.1f %s" % (size, unit)
     return ""
-
-
-def group_tabs(items):
-    """Menu items [{"label", "tab"}] -> [(tab, [(index, label), ...])], tabs in order of first appearance.
-    The index is the item's place in ITEMS, which is what the menu answers with."""
-    tabs = []
-    for index, item in enumerate(items):
-        tab = item.get("tab") or "Menu"
-        for name, entries in tabs:
-            if name == tab:
-                entries.append((index, item["label"]))
-                break
-        else:
-            tabs.append((tab, [(index, item["label"])]))
-    return tabs

@@ -28,7 +28,7 @@ dotnet_installed() {
 install_dotnet() {
   local compatdata=$1 arch file
   for arch in x64 x86; do
-    if dotnet_installed "$compatdata" "$arch" "$DOTNET_CHANNEL" && [ "$REINSTALL" != 1 ]; then
+    if dotnet_installed "$compatdata" "$arch" "$DOTNET_CHANNEL"; then
       ok ".NET Desktop Runtime $DOTNET_CHANNEL ($arch) is already installed."
       continue
     fi
@@ -78,20 +78,6 @@ registry_with_reg_exe() {
   } > "$regfile"
   fex_run "$compatdata" "$compatdata/pfx/drive_c/windows/system32/reg.exe" import "C:\\$APP_ID-setup\\fixes.reg" \
     || die "reg.exe could not import the registry fixes."
-}
-
-# The optional winetricks dinput verb, from a Proton build that ships protonfixes (e.g. DroidDeck-Proton).
-winetricks_dinput() {
-  local compatdata=$1 tool winetricks
-  for winetricks in "$STEAM_ROOT/compatibilitytools.d/${PROTON_DIR:-none}/protonfixes/winetricks" "$STEAM_ROOT"/compatibilitytools.d/*/protonfixes/winetricks; do
-    [ -f "$winetricks" ] && tool=${winetricks%/protonfixes/winetricks} && break
-  done
-  [ -n "$tool" ] || { warn "No Proton with protonfixes/winetricks is installed; skipping the dinput verb."; return; }
-  info "Running winetricks dinput with ${tool##*/}"
-  wait_prefix_idle "$compatdata" 120
-  run env WINEPREFIX="$compatdata/pfx" WINE="$tool/files/bin/wine" WINELOADER="$tool/files/bin/wine" \
-    WINESERVER="$tool/files/bin/wineserver" PATH="$tool/protonfixes/files/bin:$tool/files/bin:$PATH" \
-    bash "$winetricks" -q dinput || warn "winetricks dinput failed."
 }
 
 # Small files 7th Heaven and FF7 look for in the prefix.

@@ -56,7 +56,7 @@ class ControlsFileTest(unittest.TestCase):
             before = make_preset(path, keyboard=keyboard, gamepad=gamepad)
             bindings = controls.read(path)
             self.assertEqual(bindings["Ok"]["keyboard"], 45)
-            self.assertEqual(bindings["Left"]["gamepad"], 248)
+            self.assertEqual(bindings["Left"]["gamepad"], gamepad["Left"])
             controls.write(path, bindings)
             after = bytearray(open(path, "rb").read())
             self.assertEqual(before, after)

@@ -11,10 +11,12 @@ Protocol (one line each way):
   reply    "ok", "ok <base64 value>", "cancel" or "error <message>", on the reply FIFO
 At start the window sends "ready" once it is up.
 
-Ops: question, entry, choose, menu, paths, info, error, done, text, progress_begin, progress,
-progress_end, close. See handle_* below for each one's fields.
+Ops: question, entry, choose, paths, info, error, done, progress_begin, progress, progress_end,
+close. See handle_* below for each one's fields.
 
-Touch comes first: big rows and buttons, a layout that follows the window's shape (landscape or
+The look follows DroidDeck's own pages: tab chips beside the title, upper-case section headers and
+rows grouped into cards, in its dark or light colours. Touch comes first: big rows and buttons, a
+drag anywhere on a page scrolls it, and the layout follows the window's shape (landscape or
 portrait) and size (720p or native). Controllers: the D-pad or left stick moves the focus, A
 selects, B cancels or goes back, LB/RB and L2/R2 switch tabs, the right stick scrolls
 (lib/ui_gamepad.py). Keyboard: arrows, Enter, PageUp/PageDown for tabs, Escape to cancel.
@@ -39,31 +41,61 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 import ui_gamepad  # noqa: E402
-from ui_model import friendly_path, group_tabs, human_size, list_folder  # noqa: E402
+from manager import prefs  # noqa: E402
+from ui_model import friendly_path, human_size, list_folder  # noqa: E402
 
 APP_NAME = "7thDroid"
 
-# DroidDeck's default dark theme (app/src/main/java/com/droiddeck/launcher/ui/Theme.kt).
-PALETTE = {
+# DroidDeck's Graphite (dark) and White Red (light) themes
+# (app/src/main/java/com/droiddeck/launcher/ui/Theme.kt).
+DARK = {
     "background": "#0A0B0D", "surface": "#121417", "surface_variant": "#1A1D22",
     "line": "#262A31", "line2": "#343A43", "text": "#F2F4F7", "muted": "#9AA3AF",
     "primary": "#1A9FFF", "primary2": "#1487DB", "on_primary": "#03111F",
     "good": "#4CD37F", "error": "#FF8A80",
 }
+LIGHT = {
+    "background": "#F8F8F8", "surface": "#FFFFFF", "surface_variant": "#F0F0F0",
+    "line": "#DDDDDD", "line2": "#C8C8C8", "text": "#191919", "muted": "#555555",
+    "primary": "#D62828", "primary2": "#B71C1C", "on_primary": "#FFFFFF",
+    "good": "#248548", "error": "#B3261E",
+}
+
+# Sizes at 720p; apply_scale multiplies them for the window's size.
+SIZES = {
+    "font": 21, "font_s": 18, "font_l": 24, "font_xl": 30, "title": 38, "chip_font": 20,
+    "section": 18, "pad": 20, "pad_s": 12, "radius": 20, "radius_s": 14, "touch": 58, "row": 62,
+    "tab": 62, "tab_pad": 24, "tab_bar": 4, "focus": 3, "scroll": 8,
+    "switch_w": 76, "switch_h": 42, "knob": 30, "knob_gap": 5, "chip_w": 230, "ring": 52,
+    "ring_line": 6,
+}
+
+# How far a press may wander, at 720p, before it is a drag that scrolls instead of a tap.
+DRAG_SLOP = 16
 
 CSS = """
 window, .root {{ background-color: {background}; color: {text}; font-size: {font}px; }}
 label {{ color: {text}; }}
 .muted {{ color: {muted}; }}
-.header {{ padding: {pad_s}px {pad}px; border-bottom: 1px solid {line}; background-color: {background}; }}
-.app-title {{ font-weight: 700; font-size: {font_l}px; }}
+.header {{ padding: {pad_s}px 0; background-color: {background}; }}
+.app-title {{ font-weight: 700; font-size: {title}px; }}
 .page-title {{ font-weight: 700; font-size: {font_xl}px; }}
 .error-title {{ color: {error}; }}
 .good-title {{ color: {good}; }}
-.column {{ padding: {pad}px 0; }}
+.column {{ padding: {pad_s}px 0; }}
 .card {{ background-color: {surface}; border: 1px solid {line}; border-radius: {radius}px; padding: {pad}px; }}
 .note {{ background-color: {surface_variant}; border-radius: {radius}px; padding: {pad_s}px {pad}px; }}
-button {{ background-image: none; box-shadow: none; text-shadow: none; border-radius: {radius}px;
+.section {{ color: {muted}; font-weight: 700; font-size: {section}px; letter-spacing: 2px; }}
+.section-row {{ margin-top: 4px; }}
+.rule, .divider {{ background-color: {line}; min-height: 1px; }}
+.group {{ background-color: {surface}; border: 1px solid {line}; border-radius: {radius}px; }}
+.hero {{ padding: {pad_s}px {pad}px; }}
+.hero-title {{ font-weight: 700; font-size: {font_l}px; }}
+.ring {{ border: {ring_line}px solid {good}; border-radius: 999px; min-width: {ring}px; min-height: {ring}px; }}
+.ring label {{ font-weight: 700; font-size: {font_l}px; color: {good}; }}
+.ring.warn {{ border-color: {line2}; }}
+.ring.warn label {{ color: {muted}; }}
+button {{ background-image: none; box-shadow: none; text-shadow: none; border-radius: {radius_s}px;
           border: 1px solid {line2}; background-color: {surface_variant}; color: {text};
           padding: {pad_s}px {pad}px; min-height: {touch}px; min-width: {touch}px; outline-width: 0; }}
 button:active, button:checked {{ background-color: {line2}; }}
@@ -71,27 +103,47 @@ button label {{ color: inherit; }}
 button.primary {{ background-color: {primary}; border-color: {primary}; color: {on_primary}; font-weight: 700; }}
 button.primary:active {{ background-color: {primary2}; }}
 button.primary:disabled {{ background-color: {surface_variant}; border-color: {line}; color: {muted}; }}
-button.row {{ background-color: {surface}; border-color: {line}; padding: {pad_s}px {pad}px; min-height: {row}px; }}
-button.row.selected {{ border-color: {primary}; background-color: {surface_variant}; }}
+button.row {{ background-color: {surface}; border-color: {line}; padding: {pad_s}px {pad}px;
+              min-height: {row}px; border-radius: {radius}px; }}
+button.row:active {{ background-color: {surface_variant}; }}
+.group button.row {{ background-color: transparent; border-color: transparent; }}
+.group button.row:active {{ background-color: {surface_variant}; }}
+.group button.row.selected, button.row.selected {{ border-color: {primary}; background-color: alpha({primary}, 0.14); }}
+.info-row {{ padding: {pad_s}px {pad}px; min-height: {row}px; }}
+.row-title {{ font-weight: 600; }}
+.row-detail {{ color: {muted}; font-size: {font_s}px; }}
 button.flat-button {{ background-color: transparent; border-color: transparent; color: {muted}; }}
-.check {{ color: {primary}; font-weight: 700; }}
 .chevron {{ color: {muted}; font-size: {font_l}px; }}
-button.tab {{ border-radius: 999px; background-color: transparent; border-color: transparent; color: {muted};
-              min-height: {tab}px; padding: 0 {pad}px; font-size: {font}px; }}
-button.tab.active {{ background-color: {surface_variant}; border-color: {line2}; color: {text}; font-weight: 700; }}
+.switch {{ background-color: {surface_variant}; border: 1px solid {line2}; border-radius: 999px;
+           min-width: {switch_w}px; min-height: {switch_h}px; }}
+.knob {{ background-color: {muted}; border-radius: 999px; min-width: {knob}px; min-height: {knob}px;
+         margin: 0 {knob_gap}px; }}
+.switch.on {{ background-color: {primary}; border-color: {primary}; }}
+.switch.on .knob {{ background-color: {on_primary}; }}
+.chip {{ background-color: {surface_variant}; border: 1px solid {line2}; border-radius: {radius_s}px;
+         padding: 0 {pad_s}px; min-width: {chip_w}px; min-height: {touch}px; }}
+.chip label {{ font-weight: 600; font-size: {chip_font}px; }}
+.chip .chip-arrow {{ color: {muted}; }}
+.value {{ color: {muted}; font-size: {chip_font}px; }}
+button.tab {{ border-radius: 999px; background-color: alpha({surface_variant}, 0.5); border: 1px solid {line};
+              color: {muted}; font-weight: 700; font-size: {chip_font}px; min-height: {tab}px; min-width: 0;
+              padding: 0 {tab_pad}px; }}
+button.tab.active {{ background-color: alpha({primary}, 0.14); border-color: alpha({primary}, 0.7); color: {text};
+                     background-image: linear-gradient({primary}, {primary}); background-repeat: no-repeat;
+                     background-position: 50% 100%; background-size: 36% {tab_bar}px; }}
+.scrim {{ background-color: rgba(0, 0, 0, 0.62); }}
+.popup {{ background-color: {surface}; border: 1px solid {line2}; border-radius: {radius}px; padding: {pad}px; }}
+.popup .group {{ background-color: {background}; }}
 .progress-track {{ background-color: {line}; border-radius: 999px; }}
 .progress-segment {{ background-color: {primary}; border-radius: 999px; }}
-.text-shield {{ background-color: transparent; border-color: transparent; padding: 0; min-width: 0; min-height: 0; }}
-button.text-shield:active {{ background-color: transparent; }}
-.tab-hint {{ color: {muted}; background-color: {surface_variant}; border: 1px solid {line}; border-radius: 999px;
-             font-size: {font_s}px; font-weight: 700; padding: 2px {pad_s}px; }}
 .keynav button:focus, .keynav entry:focus {{ border-color: {primary}; box-shadow: 0 0 0 {focus}px {primary}; }}
+.keynav button.row:focus {{ box-shadow: inset 0 0 0 {focus}px {primary}; }}
 .keynav button.primary:focus {{ border-color: {text}; box-shadow: 0 0 0 {focus}px {text}; }}
 entry {{ background-image: none; background-color: {surface_variant}; color: {text}; border: 1px solid {line2};
-         border-radius: {radius}px; padding: {pad_s}px {pad}px; min-height: {touch}px; font-size: {font}px;
+         border-radius: {radius_s}px; padding: {pad_s}px {pad}px; min-height: {touch}px; font-size: {font}px;
          box-shadow: none; caret-color: {primary}; }}
 entry:focus {{ border-color: {primary}; }}
-textview, textview text {{ background-color: {background}; color: {text}; }}
+textview, textview text {{ background-color: {surface}; color: {text}; }}
 .log text {{ font-family: monospace; font-size: {font_s}px; }}
 .pathbar {{ color: {muted}; font-size: {font_s}px; }}
 .step {{ font-size: {font_l}px; font-weight: 700; }}
@@ -120,6 +172,25 @@ def styled(widget, *classes):
     for name in classes:
         widget.get_style_context().add_class(name)
     return widget
+
+
+class Switch(Gtk.Box):
+    """DroidDeck's pill switch, drawn from two boxes. The row around it does the toggling."""
+
+    def __init__(self, on):
+        super().__init__(orientation=Gtk.Orientation.HORIZONTAL)
+        styled(self, "switch")
+        self.set_valign(Gtk.Align.CENTER)
+        self.knob = styled(Gtk.Box(), "knob")
+        self.knob.set_valign(Gtk.Align.CENTER)
+        self.pack_start(self.knob, True, True, 0)
+        self.set_on(on)
+
+    def set_on(self, on):
+        self.on = bool(on)
+        context = self.get_style_context()
+        context.add_class("on") if self.on else context.remove_class("on")
+        self.knob.set_halign(Gtk.Align.END if self.on else Gtk.Align.START)
 
 
 class ProgressLine(Gtk.Fixed):
@@ -247,57 +318,51 @@ class Window:
         self.tabs = []
         self.tab_index = 0
         self.on_tab = None
-        self.menu_tab = None
-        self.menu_item = {}
+        self.popup = None
+        self.pad_capture = None
+        self.key_capture = None
+        self.dark = prefs.Prefs().get("dark_theme")
         self.progress = None
         self.progress_line = None
         self.step_label = None
+        self.detail_label = None
         self.recent_label = None
 
-        settings = Gtk.Settings.get_default()
-        settings.set_property("gtk-application-prefer-dark-theme", True)
         self.css = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), self.css,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        self.apply_scale(1.0)
+        self.scale = self._screen_scale()  # so the first page is spaced right before it is sized
+        self.set_dark(self.dark)
 
         self.win = Gtk.Window(title=APP_NAME)
         self.win.set_default_size(1280, 720)
         styled(self.win, "root")
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.root_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         header_area = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        header = styled(Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12), "header")
+        self.header = styled(Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18), "header")
         self.title = label(APP_NAME, "app-title", wrap=False)
         self.title.set_valign(Gtk.Align.CENTER)
-        self.title.set_halign(Gtk.Align.START)
-        self.tab_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.tab_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
         self.tab_box.set_valign(Gtk.Align.CENTER)
-        self.tab_left_hint = styled(Gtk.Label(label="LB"), "tab-hint")
-        self.tab_left_hint.set_valign(Gtk.Align.CENTER)
-        self.tab_right_hint = styled(Gtk.Label(label="RB"), "tab-hint")
-        self.tab_right_hint.set_valign(Gtk.Align.CENTER)
-        self.tab_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.tab_row.set_halign(Gtk.Align.CENTER)
-        self.tab_row.set_valign(Gtk.Align.CENTER)
-        self.tab_row.set_size_request(-1, max(1, int(round(50 * self.scale))))
-        self.tab_row.pack_start(self.tab_left_hint, False, False, 0)
-        self.tab_row.pack_start(self.tab_box, False, False, 0)
-        self.tab_row.pack_end(self.tab_right_hint, False, False, 0)
-        # The tabs are the centre child, so the static app title cannot push them sideways.
-        header_overlay = Gtk.Overlay()
-        header_overlay.add(self.tab_row)
-        header_overlay.add_overlay(self.title)
-        header.pack_start(header_overlay, True, True, 0)
-        header_area.pack_start(header, False, False, 0)
+        # Chips that don't fit a narrow window can be reached with a sideways drag or LB/RB.
+        tab_scroller = Gtk.ScrolledWindow()
+        tab_scroller.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.NEVER)
+        tab_scroller.set_propagate_natural_height(True)
+        tab_scroller.add(self.tab_box)
+        self.header.pack_start(self.title, False, False, 0)
+        self.header.pack_start(tab_scroller, True, True, 0)
+        header_area.pack_start(self.header, False, False, 0)
         self.progress_line = ProgressLine()
-        self.progress_line.set_thickness(max(3, int(round(6 * self.scale))))
+        self.progress_line.set_thickness(self.px(5))
         header_area.pack_start(self.progress_line, False, False, 0)
-        root.pack_start(header_area, False, False, 0)
+        self.root_box.pack_start(header_area, False, False, 0)
         self.stack = Gtk.Stack()
         self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
         self.stack.set_transition_duration(120)
-        root.pack_start(self.stack, True, True, 0)
-        self.win.add(root)
+        self.root_box.pack_start(self.stack, True, True, 0)
+        self.overlay = Gtk.Overlay()
+        self.overlay.add(self.root_box)
+        self.win.add(self.overlay)
         self.win.connect("size-allocate", self.on_size)
         self.win.connect("key-press-event", self.on_key)
         self.win.connect("delete-event", lambda *_: self.cancel() or True)
@@ -318,30 +383,42 @@ class Window:
 
     # ---- layout -------------------------------------------------------------------------------
 
+    @staticmethod
+    def _fit(width, height):
+        return max(0.75, min(2.2, min(width, height) / 720.0))
+
+    def _screen_scale(self):
+        display = Gdk.Display.get_default()
+        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        if monitor is None or os.environ.get("SEVENTHDROID_UI_WINDOWED") == "1":
+            return 1.0
+        area = monitor.get_geometry()
+        return self._fit(area.width, area.height)
+
+    def px(self, value):
+        return max(1, int(round(value * (self.scale or 1.0))))
+
+    def set_dark(self, dark):
+        self.dark = bool(dark)
+        Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", self.dark)
+        scale, self.scale = self.scale or 1.0, 0.0
+        self.apply_scale(scale)
+
     def apply_scale(self, scale):
         if abs(scale - self.scale) < 0.02:
             return
         self.scale = scale
-
-        def px(value):
-            return max(1, int(round(value * scale)))
-
-        values = dict(PALETTE)
-        values.update(font=px(20), font_s=px(16), font_l=px(24), font_xl=px(30), pad=px(20),
-                      pad_s=px(12), radius=px(16), touch=px(54), row=px(54), tab=px(50),
-                      focus=px(3), scroll=px(8))
+        values = dict(DARK if self.dark else LIGHT)
+        values.update((name, self.px(size)) for name, size in SIZES.items())
         self.css.load_from_data(CSS.format(**values).encode("utf-8"))
-        if getattr(self, "tab_row", None) is not None:
-            # Keep the header tall enough for the static title even when a page has no tabs.
-            self.tab_row.set_size_request(-1, px(50))
         if self.progress_line is not None:
-            self.progress_line.set_thickness(max(3, int(round(6 * scale))))
+            self.progress_line.set_thickness(self.px(5))
 
     def on_size(self, _widget, allocation):
         width, height = allocation.width, allocation.height
         if width < 200 or height < 200:
             return
-        self.apply_scale(max(0.75, min(2.2, min(width, height) / 720.0)))
+        self.apply_scale(self._fit(width, height))
         landscape = width >= height
         changed = landscape != self.landscape
         self.landscape = landscape
@@ -349,14 +426,13 @@ class Window:
 
     def relayout(self, width=None, orientation_changed=True):
         width = width or self.win.get_allocated_width()
-        margin = int(24 * self.scale)
-        column = min(int(width * 0.74), int(1150 * self.scale)) if self.landscape else width - 2 * margin
-        # The static title shares the header with the tabs; drop it in narrow portrait so the
-        # centred tabs keep their full row. A page with no tabs keeps the title instead.
-        self.title.set_visible(not self.tabs or width >= 900 * self.scale)
+        margin = self.px(32 if self.landscape else 18)
+        column = min(width - 2 * margin, self.px(1150))
+        # The tabs need the whole header in a narrow window, so the title makes way for them.
+        self.title.set_visible(not self.tabs or width >= self.px(820))
         # Side margins, not a width request: long wrapped text would otherwise widen the column.
         side = max(margin, (width - column) // 2)
-        for widget in self.columns:
+        for widget in self.columns + [self.header]:
             widget.set_margin_start(side)
             widget.set_margin_end(side)
         if orientation_changed:
@@ -364,27 +440,82 @@ class Window:
                 box.set_orientation(Gtk.Orientation.HORIZONTAL if self.landscape else Gtk.Orientation.VERTICAL)
 
     def column(self, *children, scroll=True, expand_last=False):
-        """A page body: a centred column (landscape) or full width (portrait), scrolling when tall."""
-        box = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=int(14 * self.scale) or 12), "column")
+        """A page body, scrolling when tall. Rows next to each other are grouped into one card."""
+        box = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=self.px(10)), "column")
+        rows = []
+
+        def close_group():
+            if rows:
+                box.pack_start(self.group(rows), False, False, 0)
+                del rows[:]
+
         for index, child in enumerate(children):
-            if child is not None:
-                last = expand_last and index == len(children) - 1
-                box.pack_start(child, last, last, 0)
+            if child is None:
+                continue
+            if getattr(child, "grouped", False):
+                rows.append(child)
+                continue
+            close_group()
+            last = expand_last and index == len(children) - 1
+            box.pack_start(child, last, last, 0)
+        close_group()
         self.columns.append(box)
         if not scroll:
             box.set_vexpand(expand_last)  # only a column with a growing last child takes spare height
             return box
-        scroller = Gtk.ScrolledWindow()
-        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroller.set_kinetic_scrolling(True)
+        scroller = self.scroller(box)
         scroller.set_vexpand(True)
-        viewport = Gtk.Viewport()
-        viewport.set_shadow_type(Gtk.ShadowType.NONE)
-        viewport.add(box)
-        scroller.add(viewport)
         box.set_focus_vadjustment(scroller.get_vadjustment())
         self.page_scroller = scroller
         return scroller
+
+    def scroller(self, child):
+        """CHILD in a vertical scroller that a drag moves, wherever it starts."""
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_kinetic_scrolling(False)
+        viewport = Gtk.Viewport()
+        viewport.set_shadow_type(Gtk.ShadowType.NONE)
+        viewport.add(child)
+        scroller.add(viewport)
+        self._drag_scrolls(scroller, scroller)
+        return scroller
+
+    def group(self, rows):
+        card = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "group")
+        for index, row in enumerate(rows):
+            if index:
+                card.pack_start(styled(Gtk.Box(), "divider"), False, False, 0)
+            card.pack_start(row, False, False, 0)
+        return card
+
+    def section(self, title, detail=None):
+        """An upper-case heading with a rule to the right of it."""
+        line = styled(Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=self.px(14)), "section-row")
+        name = label(title.upper(), "section", wrap=False)
+        line.pack_start(name, False, False, 0)
+        rule = styled(Gtk.Box(), "rule")
+        rule.set_valign(Gtk.Align.CENTER)
+        line.pack_start(rule, True, True, 0)
+        if detail:
+            line.pack_end(label(detail, "section", wrap=False), False, False, 0)
+        return line
+
+    def hero(self, mark, title, detail, ready=True):
+        """The card at the top of a page: a ring, a headline and a line of detail."""
+        card = styled(Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=self.px(22)), "group", "hero")
+        ring = styled(Gtk.Box(), "ring")
+        if not ready:
+            styled(ring, "warn")
+        ring.set_valign(Gtk.Align.CENTER)
+        ring.pack_start(label(mark, wrap=False, xalign=0.5), True, True, 0)
+        card.pack_start(ring, False, False, 0)
+        texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        texts.set_valign(Gtk.Align.CENTER)
+        texts.pack_start(label(title, "hero-title"), False, False, 0)
+        texts.pack_start(label(detail, "row-detail"), False, False, 0)
+        card.pack_start(texts, True, True, 0)
+        return card
 
     def buttons(self, *buttons):
         """Side by side in landscape, stacked in portrait (primary first)."""
@@ -406,147 +537,225 @@ class Window:
         widget.connect("clicked", lambda *_: callback())
         return widget
 
-    def _scroller_for(self, widget):
-        widget = widget.get_parent()
-        while widget is not None and not isinstance(widget, Gtk.ScrolledWindow):
-            widget = widget.get_parent()
-        return widget
+    def _drag_scrolls(self, widget, scroller):
+        """A drag that starts anywhere on WIDGET moves SCROLLER.
 
-    def _drag_row(self, widget, callback):
-        """Touch drags on a row scroll its page; a small tap still activates the row."""
-        widget.set_focus_on_click(False)
-        widget.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK |
-                          Gdk.EventMask.BUTTON1_MOTION_MASK | Gdk.EventMask.TOUCH_MASK)
-        state = {"pressed": False, "moved": False, "start": 0.0, "value": 0.0,
-                 "scroller": None}
+        The gesture watches in the capture phase, ahead of the buttons, and takes the press over only
+        once it has clearly become a vertical drag with somewhere to go. Until then, and on a page that
+        fits, the press stays an ordinary tap however much the finger wobbles.
+        """
+        gesture = Gtk.GestureDrag.new(widget)
+        gesture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        state = {"value": 0.0, "dragging": False}
 
-        def press(_widget, event):
-            state["pressed"] = True
-            state["moved"] = False
-            state["start"] = event.y_root
-            state["scroller"] = self._scroller_for(widget)
-            if state["scroller"] is not None:
-                state["value"] = state["scroller"].get_vadjustment().get_value()
-            return False
-
-        def motion(_widget, event):
-            if not state["pressed"] or state["scroller"] is None:
-                return False
-            dy = event.y_root - state["start"]
-            if abs(dy) > 8:
-                state["moved"] = True
-            if state["moved"]:
-                adjustment = state["scroller"].get_vadjustment()
-                lower = adjustment.get_lower()
-                upper = max(lower, adjustment.get_upper() - adjustment.get_page_size())
-                adjustment.set_value(min(upper, max(lower, state["value"] - dy)))
-            return False
-
-        def release(_widget, _event):
-            state["pressed"] = False
-            return False
-
-        def activate(*_):
-            if state["moved"]:
-                state["moved"] = False
-                return
-            callback()
-
-        widget.connect("button-press-event", press)
-        widget.connect("motion-notify-event", motion)
-        widget.connect("button-release-event", release)
-        widget.connect("clicked", activate)
-
-    def _drag_scroll(self, widget, scroller):
-        """Touch drags on the transparent text shield scroll its view."""
-        widget.set_can_focus(False)
-        widget.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK |
-                          Gdk.EventMask.BUTTON1_MOTION_MASK | Gdk.EventMask.TOUCH_MASK |
-                          Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK)
-        state = {"pressed": False, "moved": False, "start": 0.0, "value": 0.0}
-
-        def press(_widget, event):
-            state["pressed"] = True
-            state["moved"] = False
-            state["start"] = event.y_root
+        def begin(_gesture, _x, _y):
             state["value"] = scroller.get_vadjustment().get_value()
-            return True
+            state["dragging"] = False
 
-        def motion(_widget, event):
-            if not state["pressed"]:
-                return False
-            dy = event.y_root - state["start"]
-            if abs(dy) > 6:
-                state["moved"] = True
-            if state["moved"]:
-                adjustment = scroller.get_vadjustment()
-                lower = adjustment.get_lower()
-                upper = max(lower, adjustment.get_upper() - adjustment.get_page_size())
-                adjustment.set_value(min(upper, max(lower, state["value"] - dy)))
-            return True
-
-        def release(_widget, _event):
-            state["pressed"] = False
-            return True
-
-        def scroll(_widget, event):
+        def update(gesture, dx, dy):
             adjustment = scroller.get_vadjustment()
-            if event.direction == Gdk.ScrollDirection.SMOOTH:
-                delta = event.delta_y
-            elif event.direction == Gdk.ScrollDirection.UP:
-                delta = -1.0
-            elif event.direction == Gdk.ScrollDirection.DOWN:
-                delta = 1.0
-            else:
-                return False
-            adjustment.set_value(adjustment.get_value() +
-                                 delta * max(8.0, adjustment.get_page_size() * 0.06))
-            return True
+            if not state["dragging"]:
+                if abs(dy) < self.px(DRAG_SLOP) or abs(dy) < abs(dx):
+                    return
+                value = adjustment.get_value()
+                bottom = adjustment.get_upper() - adjustment.get_page_size()
+                if not (value > adjustment.get_lower() + 1 if dy > 0 else value < bottom - 1):
+                    return
+                state["dragging"] = True
+                gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            adjustment.set_value(state["value"] - dy)
 
-        widget.connect("button-press-event", press)
-        widget.connect("motion-notify-event", motion)
-        widget.connect("button-release-event", release)
-        widget.connect("scroll-event", scroll)
+        gesture.connect("drag-begin", begin)
+        gesture.connect("drag-update", update)
+        widget.drag_gesture = gesture  # keeps it alive as long as the widget
+
+    def _motion_events(self, widget):
+        """Ask for drag events on everything that has a window of its own, so no drag goes unseen."""
+        if isinstance(widget, (Gtk.Button, Gtk.Entry, Gtk.Viewport, Gtk.EventBox)):
+            widget.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK |
+                              Gdk.EventMask.BUTTON1_MOTION_MASK)
+        if isinstance(widget, Gtk.Container):
+            for child in widget.get_children():
+                self._motion_events(child)
 
     def text_view(self, text):
-        """A read-only, wrapped text view and its scroller; touch drags scroll it."""
+        """A read-only, wrapped text view and its scroller; drags and the wheel scroll it."""
         view = styled(Gtk.TextView(), "log")
         view.set_editable(False)
         view.set_cursor_visible(False)
+        view.set_can_focus(False)
         view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
-        view.set_sensitive(False)
         view.get_buffer().set_text(text)
         scroller = styled(Gtk.ScrolledWindow(), "card")
-        scroller.set_kinetic_scrolling(True)
+        scroller.set_kinetic_scrolling(False)
         scroller.add(view)
         scroller.set_vexpand(True)
-        box = styled(Gtk.Button(), "text-shield")
-        box.set_relief(Gtk.ReliefStyle.NONE)
-        box.set_can_focus(False)
-        box.set_focus_on_click(False)
+        # The box lies over the view, so a press never starts selecting text.
+        box = Gtk.EventBox()
+        box.set_visible_window(False)
+        box.set_above_child(True)
+        box.add_events(Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK)
         box.add(scroller)
-        self._drag_scroll(box, scroller)
+        self._drag_scrolls(box, scroller)
+        box.connect("scroll-event", lambda _box, event: self._wheel(scroller, event))
         return view, scroller, box
 
-    def row(self, text, callback, detail=None, chevron=True):
-        widget = styled(Gtk.Button(), "row")
-        inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+    def _wheel(self, scroller, event):
+        adjustment = scroller.get_vadjustment()
+        if event.direction == Gdk.ScrollDirection.SMOOTH:
+            delta = event.delta_y
+        elif event.direction == Gdk.ScrollDirection.UP:
+            delta = -1.0
+        elif event.direction == Gdk.ScrollDirection.DOWN:
+            delta = 1.0
+        else:
+            return False
+        adjustment.set_value(adjustment.get_value() + delta * max(8.0, adjustment.get_page_size() * 0.06))
+        return True
+
+    def _row_content(self, text, detail=None, suffix=None):
+        inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=self.px(14))
         texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         texts.set_valign(Gtk.Align.CENTER)
-        texts.pack_start(label(text), False, False, 0)
+        texts.pack_start(label(text, "row-title"), False, False, 0)
         if detail:
             details = detail if isinstance(detail, (list, tuple)) else [detail]
             for line in details:
                 if line:
-                    texts.pack_start(label(line, "muted"), False, False, 0)
+                    texts.pack_start(label(line, "row-detail"), False, False, 0)
         inner.pack_start(texts, True, True, 0)
-        if chevron:
-            mark = label("›", "chevron", wrap=False)
-            mark.set_valign(Gtk.Align.CENTER)
-            inner.pack_end(mark, False, False, 0)
-        widget.add(inner)
-        self._drag_row(widget, callback)
+        if suffix is not None:
+            suffix.set_valign(Gtk.Align.CENTER)
+            inner.pack_end(suffix, False, False, 0)
+        return inner
+
+    def row(self, text, callback, detail=None, chevron=True, suffix=None):
+        widget = styled(Gtk.Button(), "row")
+        widget.set_focus_on_click(False)
+        if suffix is None and chevron:
+            suffix = label("›", "chevron", wrap=False)
+        widget.add(self._row_content(text, detail, suffix))
+        widget.connect("clicked", lambda *_: callback())
+        widget.grouped = True
         return widget
+
+    def info_row(self, text, detail=None, value=None):
+        """A row that only tells: nothing to press."""
+        suffix = label(value, "value", wrap=False) if value else None
+        widget = styled(Gtk.Box(), "info-row")
+        widget.pack_start(self._row_content(text, detail, suffix), True, True, 0)
+        widget.grouped = True
+        return widget
+
+    def switch_row(self, text, on, on_change, detail=None):
+        """ON_CHANGE(new state) saves it; returning False leaves the switch as it was."""
+        switch = Switch(on)
+
+        def toggle():
+            if on_change(not switch.on) is not False:
+                switch.set_on(not switch.on)
+
+        widget = self.row(text, toggle, detail=detail, suffix=switch)
+        widget.switch = switch
+        return widget
+
+    def choice_row(self, text, options, current, on_pick, detail=None, description=None):
+        """A value with a drop-down list. OPTIONS are (value, label); ON_PICK(value) saves one,
+        and returning False keeps the old value."""
+        shown = Gtk.Label()
+        shown.set_xalign(0.0)
+        shown.set_ellipsize(Pango.EllipsizeMode.END)
+        shown.set_max_width_chars(34)
+        chip = styled(Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=self.px(12)), "chip")
+        chip.pack_start(shown, True, True, 0)
+        chip.pack_end(styled(Gtk.Label(label="▾"), "chip-arrow"), False, False, 0)
+        state = {"value": current}
+
+        def set_value(value):
+            state["value"] = value
+            shown.set_text(dict(options).get(value, str(value)))
+
+        def pick(value):
+            if value != state["value"] and on_pick(value) is not False:
+                set_value(value)
+
+        set_value(current)
+        widget = self.row(text, lambda: self.choose_value(text, options, state["value"], pick, description),
+                          detail=detail, suffix=chip)
+        widget.set_value = set_value
+        return widget
+
+    def choose_value(self, title, options, current, on_pick, description=None):
+        """The list behind a value chip, in a box over the page."""
+        def chosen(value):
+            self.close_popup()
+            on_pick(value)
+
+        rows = []
+        focus = None
+        for value, name in options:
+            mark = label("✓", "chevron", wrap=False) if value == current else None
+            row = self.row(name, lambda v=value: chosen(v), chevron=False, suffix=mark)
+            if value == current:
+                focus = row
+            rows.append(row)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=self.px(12))
+        if description:
+            body.pack_start(label(description, "muted"), False, False, 0)
+        body.pack_start(self.group(rows), False, False, 0)
+        self.open_popup(title, body, focus=focus or (rows[0] if rows else None))
+
+    def open_popup(self, title, body, focus=None, buttons=None, on_close=None, scroll=True):
+        """A box over the page. B, Escape or a tap outside it closes it; nothing behind it reacts."""
+        self.close_popup()
+        previous = self.win.get_focus()
+        card = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=self.px(14)), "popup")
+        card.pack_start(label(title, "hero-title"), False, False, 0)
+        if scroll:
+            scroller = self.scroller(body)
+            scroller.set_propagate_natural_height(True)
+            scroller.set_max_content_height(int(self.win.get_allocated_height() * 0.66))
+            body = scroller
+        card.pack_start(body, True, True, 0)
+        if buttons:
+            card.pack_start(self.buttons(*buttons), False, False, 0)
+        # Presses on the box stay in it; only those on the shade around it reach the shade.
+        holder = Gtk.EventBox()
+        holder.set_visible_window(False)
+        holder.add(card)
+        holder.set_halign(Gtk.Align.CENTER)
+        holder.set_valign(Gtk.Align.CENTER)
+        holder.set_size_request(min(self.px(660), self.win.get_allocated_width() - self.px(40)), -1)
+        holder.connect("button-press-event", lambda *_: True)
+        holder.connect("button-release-event", lambda *_: True)
+        scrim = styled(Gtk.EventBox(), "scrim")
+        scrim.add(holder)
+        pressed = {"outside": False}
+        scrim.connect("button-press-event", lambda *_: pressed.update(outside=True) or True)
+        scrim.connect("button-release-event",
+                      lambda *_: (pressed["outside"] and self.close_popup(), True)[1])
+        self._motion_events(scrim)
+        self.popup = {"widget": scrim, "previous": previous, "on_close": on_close}
+        self.root_box.set_sensitive(False)
+        self.overlay.add_overlay(scrim)
+        scrim.show_all()
+        if focus is not None:
+            focus.grab_focus()
+        else:
+            self.win.set_focus(None)
+
+    def close_popup(self):
+        if self.popup is None:
+            return
+        popup, self.popup = self.popup, None
+        self.pad_capture = self.key_capture = None
+        self.root_box.set_sensitive(True)
+        popup["widget"].destroy()
+        previous = popup["previous"]
+        if previous is not None and previous.get_mapped():
+            previous.grab_focus()
+        if popup["on_close"] is not None:
+            popup["on_close"]()
 
     def show(self, page, tabs=None, tab_index=0, on_tab=None, title=None, focus=None,
              activity=False):
@@ -555,7 +764,9 @@ class Window:
         TITLE only names the window in the task switcher; the header keeps the app name.
         ACTIVITY shows the blue line under the tabs while a task or loading page is working.
         """
+        self.close_popup()
         old = self.stack.get_visible_child()
+        self._motion_events(page)
         self.stack.add(page)
         page.show_all()
         self.stack.set_visible_child(page)
@@ -573,9 +784,22 @@ class Window:
         self.keynav(focus is not None)
         if focus is not None:
             focus.grab_focus()
+            GLib.timeout_add(60, self._reveal, focus)
         else:
             self.win.set_focus(None)
             page.child_focus(Gtk.DirectionType.TAB_FORWARD)
+
+    def _reveal(self, widget):
+        """Scroll the page so WIDGET shows; focus alone can't before the page has been laid out."""
+        scroller = self.page_scroller
+        if scroller is None or widget.get_parent() is None or not widget.is_ancestor(scroller):
+            return False
+        place = widget.translate_coordinates(scroller.get_child().get_child(), 0, 0)
+        if place:
+            margin = self.px(60)
+            scroller.get_vadjustment().clamp_page(place[1] - margin,
+                                                  place[1] + widget.get_allocated_height() + margin)
+        return False
 
     def set_activity(self, active):
         if self.progress_line is None:
@@ -589,9 +813,6 @@ class Window:
         for child in self.tab_box.get_children():
             child.destroy()
         self.tabs, self.tab_index, self.on_tab = list(names), index, on_tab
-        hints = len(self.tabs) > 1
-        self.tab_left_hint.set_visible(hints)
-        self.tab_right_hint.set_visible(hints)
         for position, name in enumerate(self.tabs):
             tab = styled(Gtk.Button(label=name), "tab")
             if position == index:
@@ -602,7 +823,7 @@ class Window:
         self.tab_box.show_all()
 
     def switch_tab(self, position):
-        if not self.tabs or self.on_tab is None:
+        if not self.tabs or self.on_tab is None or self.popup is not None:
             return
         position %= len(self.tabs)
         if position != self.tab_index:
@@ -618,6 +839,9 @@ class Window:
             context.remove_class("keynav")
 
     def on_key(self, _widget, event):
+        if self.key_capture is not None:
+            self.key_capture(event.hardware_keycode - 8)  # X11 key codes are evdev's plus 8
+            return True
         name = Gdk.keyval_name(event.keyval) or ""
         if name in ("Up", "Down", "Left", "Right", "Tab", "ISO_Left_Tab", "Return", "KP_Enter", "space"):
             self.keynav(True)
@@ -638,7 +862,7 @@ class Window:
 
     def on_pad(self, _fd, condition, pad):
         try:
-            actions = pad.read()
+            actions = pad.read(self.pad_capture)
         except OSError:
             self.pads.drop(pad)
             return False
@@ -650,7 +874,8 @@ class Window:
 
     def pad_tick(self):
         for action in self.pads.tick(time.monotonic()):
-            self.pad_action(action)
+            if self.pad_capture is None:
+                self.pad_action(action)
         if self.pads.active():
             return True
         self.pad_timer = None
@@ -664,7 +889,7 @@ class Window:
             direction = {"up": Gtk.DirectionType.UP, "down": Gtk.DirectionType.DOWN,
                          "left": Gtk.DirectionType.LEFT, "right": Gtk.DirectionType.RIGHT}[action]
             if self.win.get_focus() is None:
-                page = self.stack.get_visible_child()
+                page = self.popup["widget"] if self.popup else self.stack.get_visible_child()
                 if page is not None:
                     page.child_focus(Gtk.DirectionType.TAB_FORWARD)
             else:
@@ -723,7 +948,9 @@ class Window:
             self.show(self.waiting_page())
 
     def cancel(self):
-        if self.on_cancel is not None:
+        if self.popup is not None:
+            self.close_popup()
+        elif self.on_cancel is not None:
             self.on_cancel()
 
     def handle(self, request):
@@ -799,45 +1026,6 @@ class Window:
         self.on_cancel = lambda: self.answer("cancel")
         self.show(page, focus=rows[0] if rows else cancel)
         self.wait_for_user("choose", lambda: self.answer("ok", "0"))
-
-    def handle_menu(self, request):
-        """title, note, items [{label, tab}]: tabs in order of first appearance. Reply ok <item index> or
-        cancel (closed)."""
-        tabs = group_tabs(request.get("items", []))
-        names = [name for name, _ in tabs]
-        index = names.index(self.menu_tab) if self.menu_tab in names else 0
-
-        def render(position):
-            self.menu_tab = names[position]
-            _, entries = tabs[position]
-            status = None
-            if position == 0 and (request.get("title") or request.get("note")):
-                status = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6), "note")
-                if request.get("title"):
-                    status.pack_start(label(request["title"]), False, False, 0)
-                if request.get("note"):
-                    status.pack_start(label(request["note"].strip(), "muted"), False, False, 0)
-            name = names[position]
-
-            def remember(_row, _event, item):
-                self.menu_item[name] = item
-                return False
-
-            rows = []
-            for row_number, (item, text) in enumerate(entries):
-                def choose(item=item, row_number=row_number):
-                    self.menu_item[name] = row_number
-                    self.answer("ok", str(item))
-                row = self.row(text, choose)
-                row.connect("focus-in-event", remember, row_number)
-                rows.append(row)
-            wanted = min(self.menu_item.get(name, 0), len(rows) - 1) if rows else None
-            self.show(self.column(status, *rows), tabs=names, tab_index=position, on_tab=render,
-                      focus=rows[wanted] if rows else None)
-            self.on_cancel = lambda: self.answer("cancel")
-
-        render(index)
-        self.wait_for_user("menu", lambda: self.answer("ok", str(tabs[0][1][0][0])))
 
     def handle_paths(self, request):
         """title, kind (file, files, folder, folders), patterns ["*.exe"], filter (its name), start.
@@ -952,51 +1140,31 @@ class Window:
         self.message(request, request.get("title") or "Something went wrong", "error-title", "OK",
                      save_logs=True)
 
-    def handle_text(self, request):
-        """title, file or text: a read-only viewer (the last MB of a file). Reply ok once closed."""
-        text = request.get("text")
-        if text is None:
-            try:
-                with open(request.get("file", ""), "rb") as f:
-                    f.seek(0, os.SEEK_END)
-                    f.seek(max(0, f.tell() - 1048576))
-                    text = f.read().decode("utf-8", "replace")
-            except OSError as e:
-                text = "Could not read %s: %s" % (request.get("file"), e.strerror)
-        view, scroller, box = self.text_view(text)
-        close = self.button("Close", lambda: self.answer("ok"), primary=True)
-        title = label(request.get("title", ""), "page-title") if request.get("title") else None
-        body = self.column(title, box, scroll=False, expand_last=True)
-        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        page.pack_start(body, True, True, 0)
-        page.pack_start(self.column(self.buttons(close), scroll=False), False, False, 0)
-        self.page_scroller = scroller
-        self.on_cancel = lambda: self.answer("ok")
-        self.show(page, focus=close)
-        GLib.idle_add(lambda: (scroller.get_vadjustment().set_value(0), False)[1])
-        self.wait_for_user("text", lambda: self.answer("ok"))
-
     # ---- progress -----------------------------------------------------------------------------
 
     def handle_progress_begin(self, request):
         """title, log (a file to show live on the Log tab). Reply ok at once."""
         self.stop_progress()
         self.progress = {"title": request.get("title") or "Working", "log": request.get("log"),
-                         "step": "Starting…", "recent": [], "offset": 0, "timer": None, "view": None,
+                         "step": "Starting…", "text": "", "recent": [], "offset": 0, "timer": None, "view": None,
                          "tab": 0, "shown": False}
         self.render_progress(0)
         self.channel.send("ok")
 
     def handle_progress(self, request):
-        """text: the current step. Reply ok."""
+        """step: what the task is doing; text: the latest line about it, if any. Reply ok."""
         progress = self.progress
         if progress is not None:
+            step = request.get("step") or progress["step"]
             text = request.get("text", "")
-            if progress["step"] and progress["step"] != "Starting…":
-                progress["recent"] = (progress["recent"] + [progress["step"]])[-6:]
-            progress["step"] = text
+            if text.rstrip(".…") == step.rstrip(".…"):
+                text = ""
+            if progress["text"]:
+                progress["recent"] = (progress["recent"] + [progress["text"]])[-6:]
+            progress["step"], progress["text"] = step, text
             if progress["shown"] and progress["tab"] == 0:
-                self.step_label.set_text(text)
+                self.step_label.set_text(step)
+                self.detail_label.set_text(text)
                 self.recent_label.set_text("\n".join(reversed(progress["recent"])))
         self.channel.send("ok")
 
@@ -1012,13 +1180,13 @@ class Window:
         if progress.get("timer"):
             GLib.source_remove(progress["timer"])
             progress["timer"] = None
-        self.step_label = self.recent_label = None
+        self.step_label = self.detail_label = self.recent_label = None
 
     def stop_progress(self):
         if self.progress and self.progress.get("timer"):
             GLib.source_remove(self.progress["timer"])
         self.progress = None
-        self.step_label = self.recent_label = None
+        self.step_label = self.detail_label = self.recent_label = None
 
     def render_progress(self, position):
         progress = self.progress
@@ -1031,8 +1199,9 @@ class Window:
         heading = label(progress["title"], "page-title")
         if position == 0:
             self.step_label = label(progress["step"], "step")
+            self.detail_label = label(progress["text"])
             self.recent_label = label("\n".join(reversed(progress["recent"])), "recent")
-            page = self.column(heading, self.step_label, self.recent_label)
+            page = self.column(heading, self.step_label, self.detail_label, self.recent_label)
         else:
             view, scroller, box = self.text_view("")
             progress["view"] = (view, scroller)

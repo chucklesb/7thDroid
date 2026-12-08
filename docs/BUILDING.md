@@ -35,7 +35,7 @@ machine:
 DROIDDECK_SRC=../DroidDeck xvfb-run -a python3 -m unittest discover -s tests
 ```
 
-`tests/test_install.sh` is the end-to-end suite: it runs the installer, menu, backups, restores,
+`tests/test_install.sh` is the end-to-end suite: it runs the installer, Play, backups, restores,
 Steam entries, GOG paths and the 1998 assembly against fixture trees. The Python suites cover the
 manager core, catalogs, downloads, AppWrapper's runtime profile, FFNx, the 1998 installer, LGP
 archives and disc readers.

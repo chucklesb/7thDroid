@@ -186,13 +186,20 @@ class InputConfigTest(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
-    def test_copies_to_the_game_folder_once(self):
+    def test_the_selected_preset_is_applied_at_every_launch(self):
         shop = self.prefix.shop
         self.assertEqual(launch.copy_input_config(shop, self.prefix.game), "copied")
         target = os.path.join(self.prefix.game, "ff7input.cfg")
         with open(target, "rb") as f:
             self.assertEqual(f.read(), b"controls")
-        self.assertEqual(launch.copy_input_config(shop, self.prefix.game), "kept")
+        self.assertEqual(launch.copy_input_config(shop, self.prefix.game), "current")
+        with open(target, "wb") as f:
+            f.write(b"remapped in game")
+        self.assertEqual(launch.copy_input_config(shop, self.prefix.game), "copied")
+        with open(target + ".7thdroid-bak", "rb") as f:
+            self.assertEqual(f.read(), b"remapped in game")
+        with open(target, "rb") as f:
+            self.assertEqual(f.read(), b"controls")
 
     def test_2013_steam_uses_the_documents_folder_not_the_user_save_folder(self):
         self.prefix.version = "Steam"

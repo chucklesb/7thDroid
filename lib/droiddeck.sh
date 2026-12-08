@@ -10,7 +10,6 @@ MSITOOLS_DIR=${DROIDDECK_MSITOOLS:-/usr/local/lib/droiddeck-msitools}
 DROIDDECK_BIN=${DROIDDECK_BIN:-/usr/local/bin}
 SHORTCUTS_TOOL=${DROIDDECK_STEAM_SHORTCUTS:-$DROIDDECK_BIN/droiddeck-steam-shortcuts}
 PROTON_EXTRA=${DROIDDECK_PROTON_EXTRA:-$DROIDDECK_BIN/droiddeck-proton-extra}
-STEAM_LAUNCH=${DROIDDECK_STEAM_LAUNCH:-$DROIDDECK_BIN/droiddeck-steam-launch}
 APPS_DIR=${DROIDDECK_APPS_DIR:-/opt/droiddeck-apps}
 EXTRA_LIBRARIES=(/mnt/droiddeck-sd /mnt/droiddeck)
 
@@ -40,8 +39,9 @@ preflight() {
     [ -f "$DROIDDECK_BIN/$module" ] || missing+=("$DROIDDECK_BIN/$module (set DROIDDECK_BIN to the folder that has it)")
   done
   if [ ${#missing[@]} -gt 0 ]; then
-    printf '    Missing: %s\n' "${missing[@]}" >&2
-    die "$APP_NAME needs the pieces above. It is meant to run inside DroidDeck's Linux environment."
+    # in the message itself: the error page shows only that
+    die "$APP_NAME runs inside DroidDeck's Linux environment, and can't find:
+$(printf -- '- %s\n' "${missing[@]}")"
   fi
   local outdated
   if ! outdated=$(python "$LIB_DIR/proton_tool.py" check "$DROIDDECK_BIN" 2>&1); then
