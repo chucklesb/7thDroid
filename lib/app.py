@@ -53,6 +53,7 @@ class App(ui_gtk.Window):
         self.task = None
         self.task_done = None
         self.menu_tab = 0
+        self.menu_item = {}
         self.catalog_cache_store = None
         self.catalog_loading = False
         self.catalog_search = ""
@@ -105,7 +106,8 @@ class App(ui_gtk.Window):
         if self.task is not None:
             return
         if self.download is not None or self.catalog_refreshing:
-            self.show_message("Busy", "Wait for the download or catalog refresh to finish first.")
+            self.show_message("Busy", "Wait for the download or catalog refresh to finish first.",
+                              save_logs=False)
             return
         self.drain_replies()
         env = dict(os.environ)
@@ -202,7 +204,7 @@ class App(ui_gtk.Window):
         if not s.get("installed"):
             return [
                 Action("Install", "Install 7th Heaven", lambda: self.start_task(["--install"])),
-                Action("Logs", "Save logs", lambda: self.start_task(["--save-logs"])),
+                Action("Logs", "Save logs", self.save_logs),
                 Action("Play", "Quit", self.quit),
             ]
         found = [
@@ -221,7 +223,7 @@ class App(ui_gtk.Window):
             Action("Manage", "Restore a backup", lambda: self.start_task(["--restore"])),
             Action("Manage", "Uninstall 7th Heaven", lambda: self.start_task(["--uninstall"])),
             Action("Logs", "Show the last log", self.show_log),
-            Action("Logs", "Save logs", lambda: self.start_task(["--save-logs"])),
+            Action("Logs", "Save logs", self.save_logs),
         ]
         if s.get("source_kind") == "steam" and s.get("ffnx_installed"):
             found.insert(1, Action("Play", "Play FINAL FANTASY VII with Steam", self.play_steam))
@@ -279,14 +281,17 @@ class App(ui_gtk.Window):
                 tabs.append((action.tab, [action]))
         return tabs
 
-    def show_menu(self, index=0):
-        self.menu_tab = index
+    def show_menu(self, index=None):
+        if index is None:
+            index = self.menu_tab or 0
         tabs = self.grouped_actions()
         names = [name for name, _ in tabs]
         if not names:
-            self.show_message("7thDroid", "Nothing to do.")
+            self.show_message("7thDroid", "Nothing to do.", save_logs=False)
             return
         index = max(0, min(index, len(names) - 1))
+        self.menu_tab = index
+        name = names[index]
         note = None
         if index == 0:
             note = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "note")
@@ -296,11 +301,23 @@ class App(ui_gtk.Window):
                 note.pack_start(label("Launch 7th Heaven and play FF7 once first: 7th Heaven sets up "
                                       "its game driver then, and Launch with Steam appears after that.",
                                       "muted"), False, False, 0)
-        rows = [self.row(action.text, action.callback, detail=action.detail)
-                for action in tabs[index][1]]
+        rows = []
+        for row_number, action in enumerate(tabs[index][1]):
+            def remember(_row, _event, row_number=row_number):
+                self.menu_item[name] = row_number
+                return False
+
+            def choose(action=action, row_number=row_number):
+                self.menu_item[name] = row_number
+                action.callback()
+
+            row = self.row(action.text, choose, detail=action.detail)
+            row.connect("focus-in-event", remember)
+            rows.append(row)
+        wanted = min(self.menu_item.get(name, 0), len(rows) - 1) if rows else None
         page = self.column(note, *rows)
         self.show(page, tabs=names, tab_index=index, on_tab=self.show_menu,
-                  title=APP_NAME, focus=rows[0] if rows else None)
+                  title=APP_NAME, focus=rows[wanted] if rows else None)
         self.on_cancel = self.confirm_quit
 
     # ---- game settings ----------------------------------------------------------------------
@@ -346,8 +363,7 @@ class App(ui_gtk.Window):
         self.page_with_back("Game settings", content)
 
     def game_settings_error(self, title, message):
-        self.page_with_back(title, [label(title, "page-title"), self.text_card(message)],
-                            back_text="OK", back=self.show_game_settings)
+        self.error_page(title, message, back=self.show_game_settings)
 
     def show_game_language(self):
         try:
@@ -420,8 +436,7 @@ class App(ui_gtk.Window):
         self.on_cancel = self.show_game_settings
 
     def game_files_error(self, title, message):
-        self.page_with_back(title, [label(title, "page-title"), self.text_card(message)],
-                            back_text="OK", back=self.show_game_files)
+        self.error_page(title, message, back=self.show_game_files)
 
     def prepare_game_files(self):
         self.show_loading_page("Preparing game files",
@@ -676,8 +691,7 @@ class App(ui_gtk.Window):
         self.show_install_1998()
 
     def install_1998_error(self, title, message):
-        self.page_with_back(title, [label(title, "page-title"), self.text_card(message)],
-                            back_text="OK", back=self.show_install_1998)
+        self.error_page(title, message, back=self.show_install_1998)
 
     def show_folder_picker(self, title, folder, on_use, back, note=None):
         if not os.path.isdir(folder):
@@ -979,12 +993,13 @@ class App(ui_gtk.Window):
     def back_button(self):
         return self.button("← Back to the menu", self.show_menu)
 
-    def page_with_back(self, title, content, back_text=None, back=None):
+    def page_with_back(self, title, content, back_text=None, back=None, extra=None):
         on_back = back or self.show_menu
         widget = self.button(back_text or "← Back to the menu", on_back)
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.column(*content), True, True, 0)
-        page.pack_start(self.column(self.buttons(widget), scroll=False), False, False, 0)
+        page.pack_start(self.column(self.buttons(widget, *(extra or [])), scroll=False),
+                        False, False, 0)
         self.show(page, title=title)
         self.on_cancel = on_back
         return page
@@ -1114,15 +1129,8 @@ class App(ui_gtk.Window):
         self.on_cancel = self.show_installed
 
     def mod_error(self, mod_id, title, message):
-        mod = self.mod_page(mod_id)
-        name = mod.name if mod else "Installed mods"
-        body = label(title, "page-title")
-        back = self.back_button()
-        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        page.pack_start(self.column(body, self.text_card(message)), True, True, 0)
-        page.pack_start(self.column(self.buttons(back), scroll=False), False, False, 0)
-        self.show(page, title=name)
-        self.on_cancel = self.show_installed
+        back = (lambda: self.show_mod(mod_id)) if self.mod_page(mod_id) else self.show_installed
+        self.error_page(title, message, back=back)
 
     def toggle_mod(self, mod_id):
         mod = self.mod_page(mod_id)
@@ -1176,17 +1184,9 @@ class App(ui_gtk.Window):
                                                 "readme.html.")
             return
         name, text = readme
-        view = styled(Gtk.TextView(), "log")
-        view.set_editable(False)
-        view.set_cursor_visible(False)
-        view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
-        view.get_buffer().set_text(text)
-        scroller = Gtk.ScrolledWindow()
-        scroller.set_kinetic_scrolling(True)
-        scroller.add(view)
-        scroller.set_vexpand(True)
+        view, scroller, box = self.text_view(text)
         back = self.button("← Back to the mod", lambda: self.show_mod(mod_id))
-        body = self.column(label(name, "page-title"), styled(scroller, "card"), scroll=False,
+        body = self.column(label(name, "page-title"), box, scroll=False,
                            expand_last=True)
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(body, True, True, 0)
@@ -1376,8 +1376,7 @@ class App(ui_gtk.Window):
         self.page_with_back(name, content, back_text="← Back to profiles", back=self.show_profiles)
 
     def profile_error(self, title, message):
-        self.page_with_back(title, [label(title, "page-title"), self.text_card(message)],
-                            back_text="OK", back=self.show_profiles)
+        self.error_page(title, message, back=self.show_profiles)
 
     def select_profile(self, name):
         try:
@@ -1453,17 +1452,9 @@ class App(ui_gtk.Window):
                 text = f.read().decode("utf-8", "replace")
         except OSError as e:
             text = "Could not read %s: %s" % (path, e.strerror)
-        view = styled(Gtk.TextView(), "log")
-        view.set_editable(False)
-        view.set_cursor_visible(False)
-        view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
-        view.get_buffer().set_text(text)
-        scroller = Gtk.ScrolledWindow()
-        scroller.set_kinetic_scrolling(True)
-        scroller.add(view)
-        scroller.set_vexpand(True)
+        view, scroller, box = self.text_view(text)
         back = self.button("← Back to the menu", self.show_menu)
-        body = self.column(label("The last log", "page-title"), styled(scroller, "card"),
+        body = self.column(label("The last log", "page-title"), box,
                            scroll=False, expand_last=True)
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(body, True, True, 0)
@@ -1471,12 +1462,22 @@ class App(ui_gtk.Window):
         self.page_scroller = scroller
         self.show(page, title="The last log")
         self.on_cancel = self.show_menu
-        GLib.idle_add(lambda: (scroller.get_vadjustment().set_value(
-            scroller.get_vadjustment().get_upper()), False)[1])
+        GLib.idle_add(lambda: (scroller.get_vadjustment().set_value(0), False)[1])
 
-    def show_message(self, title, text):
+    def show_message(self, title, text, save_logs=True):
         card = self.text_card(text)
-        self.page_with_back(title, [label(title, "page-title"), card], back_text="OK")
+        extra = [self.button("Save logs", self.save_logs)] if save_logs else None
+        self.page_with_back(title, [label(title, "page-title"), card], back_text="OK", extra=extra)
+
+    def error_page(self, title, message, back=None, back_text="OK", extra=None):
+        """A failure: what happened, the way back, and Save logs."""
+        buttons = list(extra or []) + [self.button("Save logs", self.save_logs)]
+        self.page_with_back(title, [label(title, "page-title error-title"), self.text_card(message)],
+                            back_text=back_text, back=back, extra=buttons)
+
+    def save_logs(self):
+        self.start_task(["--save-logs"], on_success=lambda: self.show_message(
+            "Logs saved", "The redacted bundle is in Documents/7thDroid Logs.", save_logs=False))
 
     # ---- local mods -------------------------------------------------------------------------
 
@@ -1520,7 +1521,8 @@ class App(ui_gtk.Window):
 
     def import_mod(self, path):
         if self.download is not None or self.catalog_refreshing:
-            self.show_message("Busy", "Wait for the current download or catalog refresh to finish.")
+            self.show_message("Busy", "Wait for the current download or catalog refresh to finish.",
+                              save_logs=False)
             return
         name = os.path.basename(path.rstrip("/\\")) or path
         self.show_loading_page("Importing %s" % name,
@@ -1538,11 +1540,10 @@ class App(ui_gtk.Window):
 
     def _import_finished(self, result, error):
         if error:
-            content = [label("Import a mod", "page-title"),
-                       self.text_card("The mod was not imported.\n\n%s" % error),
-                       self.buttons(self.button("Back to installed mods", self.show_installed,
-                                                primary=True),
-                                    self.button("Choose another", self.show_import))]
+            self.error_page("The mod was not imported", str(error), back=self.show_installed,
+                            back_text="Back to installed mods",
+                            extra=[self.button("Choose another", self.show_import)])
+            return False
         else:
             name = result.mod.name or result.mod.id
             lines = ["Imported %s v%s." % (name, result.version), "Files: %s" % result.location]
@@ -1969,11 +1970,12 @@ class App(ui_gtk.Window):
     def start_install(self, mod_id, automatic=False):
         if self.catalog_refreshing:
             self.show_message("Catalogs are refreshing",
-                              "Wait for the catalog refresh to finish first.")
+                              "Wait for the catalog refresh to finish first.", save_logs=False)
             return
         if self.download is not None:
             self.show_message("A download is running",
-                              "Wait for the current download to finish or cancel it first.")
+                              "Wait for the current download to finish or cancel it first.",
+                              save_logs=False)
             return
         store = self.catalog_cache()
         mod = store.mod(mod_id)
@@ -2125,9 +2127,10 @@ class App(ui_gtk.Window):
         name = mod.name or mod.id
         content = [label(name, "page-title")]
         if error:
-            content.append(self.text_card("The mod was not installed.\n\n%s\n\n"
-                                          "The library and profile are unchanged." % error))
-            content.append(self.button("← Back to catalogs", self.show_catalogs, primary=True))
+            self.error_page("%s was not installed" % name,
+                            "%s\n\nThe library and profile are unchanged." % error,
+                            back=self.show_catalogs, back_text="← Back to catalogs")
+            return False
         else:
             lines = ["Installed v%s." % result.version]
             if result.updated:
@@ -2280,7 +2283,8 @@ class App(ui_gtk.Window):
             return
         if self.download is not None:
             self.show_message("A download is running",
-                              "Wait for the current download to finish or cancel it first.")
+                              "Wait for the current download to finish or cancel it first.",
+                              save_logs=False)
             return
         self.refresh()
         if not self.status.get("installed"):
@@ -2342,11 +2346,11 @@ class App(ui_gtk.Window):
         self.start_task(["--play-via-steam"], on_success=lambda: self.show_message(
             "Started with Steam",
             "FINAL FANTASY VII is starting through Steam, with its overlay and achievements.\n\n"
-            "Steam brings the game up; 7thDroid stays here for mods and logs."))
+            "Steam brings the game up; 7thDroid stays here for mods and logs.", save_logs=False))
 
     def after_play(self):
         self.refresh()
-        self.show_menu(0)
+        self.show_menu()
 
     def launch(self, steam=False):
         if self.task is not None:

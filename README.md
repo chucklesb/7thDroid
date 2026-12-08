@@ -89,7 +89,7 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
   - FFNx settings restored before FFNx is installed apply after your first play, like 7thDroid's other FFNx settings.
   - Each backup is read back right after it is saved, and again before a restore changes anything, so a damaged or incomplete one (from a full card, say) is caught instead of half-restored.
   - Backups are never deleted automatically; remove old ones in Android's Documents folder.
-- **Logs:** **Save logs** (in the menu even before 7th Heaven is installed) gathers, in one `.tar` in `Documents/7thDroid Logs`:
+- **Logs:** **Save logs** (in the menu even before 7th Heaven is installed) gathers, in one `.zip` in `Documents/7thDroid Logs`:
   - DroidDeck's three newest session logs (desktop, Steam and app sessions alike), and its recent tool and store logs;
   - 7thDroid's install logs (the last three runs), launch logs (the last two launches) and its window's log;
   - 7th Heaven's `applog.txt`, its settings and its installer log;
@@ -191,8 +191,9 @@ Touch works throughout: drag a list to scroll it and tap a row to open it; a dra
 selection. The header keeps **7thDroid** on the left with the tabs centred, and there is no
 title-bar close button. With a controller, the D-pad or left stick moves between items, **A**
 selects, **B** cancels or goes back, **LB/RB** or **L2/R2** switch tabs, and the right stick scrolls
-long text. At the main menu, **B** asks before exiting 7thDroid, or use **Quit**. The window follows
-the session's shape, landscape or portrait, at any resolution.
+long text. Going back returns to the tab and item you left. At the main menu, **B** asks before
+exiting 7thDroid, or use **Quit**. The window follows the session's shape, landscape or portrait, at
+any resolution.
 
 To update 7thDroid itself, update the tile from the Desktop page when a new release is out; your 7th
 Heaven install is kept.
@@ -253,7 +254,8 @@ The log is written to `~/.local/state/7thdroid/install.log`.
 
 ## Troubleshooting
 
-To report a problem, choose **Save logs** in 7thDroid's menu and attach the file it saves in `Documents/7thDroid Logs`.
+To report a problem, choose **Save logs** in 7thDroid's menu or on an error page, and attach the
+`.zip` it saves in `Documents/7thDroid Logs`.
 
 - **The Steam play entry doesn't start.** The **7th Heaven** and **7th Heaven (Mod Manager)** entries are Linux scripts. If Steam tries to run either with Proton, open its Properties → Compatibility and turn off the forced compatibility tool.
 - **The Steam entries weren't added.** Steam has to be closed while they are written. Choose **Play FINAL FANTASY VII with Steam** or **Open 7th Heaven with Steam**, and 7thDroid offers to add them once Steam is closed.

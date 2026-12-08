@@ -81,6 +81,8 @@ button.tab {{ border-radius: 999px; background-color: transparent; border-color:
 button.tab.active {{ background-color: {surface_variant}; border-color: {line2}; color: {text}; font-weight: 700; }}
 .progress-track {{ background-color: {line}; border-radius: 999px; }}
 .progress-segment {{ background-color: {primary}; border-radius: 999px; }}
+.text-shield {{ background-color: transparent; border-color: transparent; padding: 0; min-width: 0; min-height: 0; }}
+button.text-shield:active {{ background-color: transparent; }}
 .tab-hint {{ color: {muted}; background-color: {surface_variant}; border: 1px solid {line}; border-radius: 999px;
              font-size: {font_s}px; font-weight: 700; padding: 2px {pad_s}px; }}
 .keynav button:focus, .keynav entry:focus {{ border-color: {primary}; box-shadow: 0 0 0 {focus}px {primary}; }}
@@ -246,6 +248,7 @@ class Window:
         self.tab_index = 0
         self.on_tab = None
         self.menu_tab = None
+        self.menu_item = {}
         self.progress = None
         self.progress_line = None
         self.step_label = None
@@ -453,6 +456,77 @@ class Window:
         widget.connect("motion-notify-event", motion)
         widget.connect("button-release-event", release)
         widget.connect("clicked", activate)
+
+    def _drag_scroll(self, widget, scroller):
+        """Touch drags on the transparent text shield scroll its view."""
+        widget.set_can_focus(False)
+        widget.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK |
+                          Gdk.EventMask.BUTTON1_MOTION_MASK | Gdk.EventMask.TOUCH_MASK |
+                          Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK)
+        state = {"pressed": False, "moved": False, "start": 0.0, "value": 0.0}
+
+        def press(_widget, event):
+            state["pressed"] = True
+            state["moved"] = False
+            state["start"] = event.y_root
+            state["value"] = scroller.get_vadjustment().get_value()
+            return True
+
+        def motion(_widget, event):
+            if not state["pressed"]:
+                return False
+            dy = event.y_root - state["start"]
+            if abs(dy) > 6:
+                state["moved"] = True
+            if state["moved"]:
+                adjustment = scroller.get_vadjustment()
+                lower = adjustment.get_lower()
+                upper = max(lower, adjustment.get_upper() - adjustment.get_page_size())
+                adjustment.set_value(min(upper, max(lower, state["value"] - dy)))
+            return True
+
+        def release(_widget, _event):
+            state["pressed"] = False
+            return True
+
+        def scroll(_widget, event):
+            adjustment = scroller.get_vadjustment()
+            if event.direction == Gdk.ScrollDirection.SMOOTH:
+                delta = event.delta_y
+            elif event.direction == Gdk.ScrollDirection.UP:
+                delta = -1.0
+            elif event.direction == Gdk.ScrollDirection.DOWN:
+                delta = 1.0
+            else:
+                return False
+            adjustment.set_value(adjustment.get_value() +
+                                 delta * max(8.0, adjustment.get_page_size() * 0.06))
+            return True
+
+        widget.connect("button-press-event", press)
+        widget.connect("motion-notify-event", motion)
+        widget.connect("button-release-event", release)
+        widget.connect("scroll-event", scroll)
+
+    def text_view(self, text):
+        """A read-only, wrapped text view and its scroller; touch drags scroll it."""
+        view = styled(Gtk.TextView(), "log")
+        view.set_editable(False)
+        view.set_cursor_visible(False)
+        view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        view.set_sensitive(False)
+        view.get_buffer().set_text(text)
+        scroller = styled(Gtk.ScrolledWindow(), "card")
+        scroller.set_kinetic_scrolling(True)
+        scroller.add(view)
+        scroller.set_vexpand(True)
+        box = styled(Gtk.Button(), "text-shield")
+        box.set_relief(Gtk.ReliefStyle.NONE)
+        box.set_can_focus(False)
+        box.set_focus_on_click(False)
+        box.add(scroller)
+        self._drag_scroll(box, scroller)
+        return view, scroller, box
 
     def row(self, text, callback, detail=None, chevron=True):
         widget = styled(Gtk.Button(), "row")
@@ -743,9 +817,23 @@ class Window:
                     status.pack_start(label(request["title"]), False, False, 0)
                 if request.get("note"):
                     status.pack_start(label(request["note"].strip(), "muted"), False, False, 0)
-            rows = [self.row(text, lambda i=i: self.answer("ok", str(i))) for i, text in entries]
+            name = names[position]
+
+            def remember(_row, _event, item):
+                self.menu_item[name] = item
+                return False
+
+            rows = []
+            for row_number, (item, text) in enumerate(entries):
+                def choose(item=item, row_number=row_number):
+                    self.menu_item[name] = row_number
+                    self.answer("ok", str(item))
+                row = self.row(text, choose)
+                row.connect("focus-in-event", remember, row_number)
+                rows.append(row)
+            wanted = min(self.menu_item.get(name, 0), len(rows) - 1) if rows else None
             self.show(self.column(status, *rows), tabs=names, tab_index=position, on_tab=render,
-                      focus=rows[0] if rows else None)
+                      focus=rows[wanted] if rows else None)
             self.on_cancel = lambda: self.answer("cancel")
 
         render(index)
@@ -840,12 +928,15 @@ class Window:
         render()
         self.wait_for_user("paths", lambda: self.answer("cancel"))
 
-    def message(self, request, title, title_class, button_text):
+    def message(self, request, title, title_class, button_text, save_logs=False):
         heading = label(title, "page-title " + title_class) if title else None
         ok = self.button(button_text, lambda: self.answer("ok"), primary=True)
+        buttons = [ok]
+        if save_logs:
+            buttons.append(self.button("Save logs", lambda: self.answer("save-logs")))
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.column(heading, self.text_card(request.get("text", ""))), True, True, 0)
-        page.pack_start(self.column(self.buttons(ok), scroll=False), False, False, 0)
+        page.pack_start(self.column(self.buttons(*buttons), scroll=False), False, False, 0)
         self.on_cancel = lambda: self.answer("ok")
         self.show(page, focus=ok)
         self.wait_for_user(request.get("op"), lambda: self.answer("ok"))
@@ -858,7 +949,8 @@ class Window:
         self.message(request, request.get("title") or "Done", "good-title", "Continue")
 
     def handle_error(self, request):
-        self.message(request, request.get("title") or "Something went wrong", "error-title", "OK")
+        self.message(request, request.get("title") or "Something went wrong", "error-title", "OK",
+                     save_logs=True)
 
     def handle_text(self, request):
         """title, file or text: a read-only viewer (the last MB of a file). Reply ok once closed."""
@@ -871,25 +963,17 @@ class Window:
                     text = f.read().decode("utf-8", "replace")
             except OSError as e:
                 text = "Could not read %s: %s" % (request.get("file"), e.strerror)
-        view = styled(Gtk.TextView(), "log")
-        view.set_editable(False)
-        view.set_cursor_visible(False)
-        view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
-        view.get_buffer().set_text(text)
-        scroller = Gtk.ScrolledWindow()
-        scroller.set_kinetic_scrolling(True)
-        scroller.add(view)
-        scroller.set_vexpand(True)
+        view, scroller, box = self.text_view(text)
         close = self.button("Close", lambda: self.answer("ok"), primary=True)
         title = label(request.get("title", ""), "page-title") if request.get("title") else None
-        body = self.column(title, styled(scroller, "card"), scroll=False, expand_last=True)
+        body = self.column(title, box, scroll=False, expand_last=True)
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(body, True, True, 0)
         page.pack_start(self.column(self.buttons(close), scroll=False), False, False, 0)
         self.page_scroller = scroller
         self.on_cancel = lambda: self.answer("ok")
         self.show(page, focus=close)
-        GLib.idle_add(lambda: (scroller.get_vadjustment().set_value(scroller.get_vadjustment().get_upper()), False)[1])
+        GLib.idle_add(lambda: (scroller.get_vadjustment().set_value(0), False)[1])
         self.wait_for_user("text", lambda: self.answer("ok"))
 
     # ---- progress -----------------------------------------------------------------------------
@@ -950,16 +1034,10 @@ class Window:
             self.recent_label = label("\n".join(reversed(progress["recent"])), "recent")
             page = self.column(heading, self.step_label, self.recent_label)
         else:
-            view = styled(Gtk.TextView(), "log")
-            view.set_editable(False)
-            view.set_cursor_visible(False)
-            view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
-            scroller = Gtk.ScrolledWindow()
-            scroller.add(view)
-            scroller.set_vexpand(True)
+            view, scroller, box = self.text_view("")
             progress["view"] = (view, scroller)
             progress["offset"] = 0
-            page = self.column(heading, styled(scroller, "card"), scroll=False, expand_last=True)
+            page = self.column(heading, box, scroll=False, expand_last=True)
             self.page_scroller = scroller
             self.tail_log()
             progress["timer"] = GLib.timeout_add(1000, self.tail_log)

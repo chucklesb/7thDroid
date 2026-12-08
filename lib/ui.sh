@@ -114,6 +114,7 @@ ui_request() {
     ok) UI_REPLY=ok ;;
     'ok '*) UI_REPLY=ok UI_VALUE=$(printf '%s' "${UI_LINE#ok }" | base64 -d) ;;
     cancel) UI_REPLY=cancel ;;
+    save-logs) UI_REPLY=save-logs ;;
     *) UI_REPLY=error UI_VALUE=${UI_LINE#error }
        printf '%s window error: %s\n' "$(date '+%F %T')" "$UI_VALUE" >> "$UI_LOG" ;;
   esac
@@ -242,8 +243,15 @@ ui_error() {
   [[ $text == *"$LOG_FILE"* ]] || text="$text
 
 The log is $LOG_FILE
-For a bug report, \"Save logs\" in $APP_NAME's menu collects every log, redacted."
+Use Save logs on this page; it collects every log, redacted."
   ui_request "{\"op\":\"error\",\"text\":$(ui_str "$text")}"
+  if [ "$UI_REPLY" = save-logs ]; then
+    if save_logs; then
+      ui_request "{\"op\":\"info\",\"title\":\"Logs saved\",\"text\":$(ui_str "The redacted bundle is in $LOGS_FILE")}"
+    else
+      ui_request "{\"op\":\"error\",\"text\":$(ui_str "The logs could not be saved. $text")}"
+    fi
+  fi
 }
 
 ui_done() {

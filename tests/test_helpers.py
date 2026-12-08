@@ -741,20 +741,20 @@ class LogsTest(unittest.TestCase):
         return path
 
     def test_bundle(self):
-        import tarfile
+        import zipfile
         self.write("session/main.log", "start\naccess_token=abcdef123456\n")
         self.write("session/steam/steam.log", "OnLoginStateChange someone 2 1 0 0\n")
         self.write("session/core.bin", b"\x7fELF\0\0\0")
         big = self.write("big.log", "early secret line\n" + ("x" * 99 + "\n") * 90000 + "last line\n")
-        out = os.path.join(self.root, "logs.tar")
+        out = os.path.join(self.root, "logs.zip")
         env = dict(os.environ, REDACT_ROOT=os.path.join(self.root, "nothing"))
         result = subprocess.run([sys.executable, "-I", os.path.join(LIB, "logs.py"), "bundle", out,
                                  "droiddeck/session=" + os.path.join(self.root, "session"), "game/big.log=" + big,
                                  "missing=" + os.path.join(self.root, "missing")], env=env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        with tarfile.open(out) as tar:
-            names = tar.getnames()
-            read = lambda n: tar.extractfile(n).read().decode()
+        with zipfile.ZipFile(out) as archive:
+            names = archive.namelist()
+            read = lambda n: archive.read(n).decode()
             self.assertEqual(sorted(names), ["droiddeck/session/main.log", "droiddeck/session/steam/steam.log", "game/big.log", "index.txt"])
             self.assertEqual(read("droiddeck/session/main.log"), "start\naccess_token=<redacted:token>\n")
             self.assertIn("<redacted:account>", read("droiddeck/session/steam/steam.log"))

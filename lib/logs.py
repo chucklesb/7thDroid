@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One tar of logs, every file redacted on the way in (redact.py), for a bug report.
+"""One zip of logs, every file redacted on the way in (redact.py), for a bug report.
 
     logs.py bundle OUT NAME=PATH...
 
@@ -12,13 +12,21 @@ account names and addresses to redact are learned from, as DroidDeck does.
 import io
 import os
 import sys
-import tarfile
 import time
+import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import redact  # noqa: E402
 
 MAX_BYTES = 8 * 1024 * 1024
+
+
+def zip_info(name, mtime):
+    info = zipfile.ZipInfo(name, date_time=time.localtime(mtime)[:6])
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.create_system = 3
+    info.external_attr = 0o644 << 16
+    return info
 
 
 def files_of(name, path):
@@ -55,7 +63,7 @@ def bundle(out, specs):
     redact.learn_from_runtime(os.environ.get("REDACT_ROOT", "/"))
     index = []
     part = out + ".part"
-    with tarfile.open(part, "w", format=tarfile.PAX_FORMAT) as tar:
+    with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as archive:
         for spec in specs:
             name, _, path = spec.partition("=")
             for arcname, full in files_of(name, path):
@@ -73,16 +81,12 @@ def bundle(out, specs):
                     index.append("%s\t-\tleft out: %s" % (arcname, e.strerror or e))
                     continue
                 data = text.getvalue().encode("utf-8")
-                info = tarfile.TarInfo(arcname)
-                info.size, info.mtime, info.mode = len(data), int(st.st_mtime), 0o644
-                tar.addfile(info, io.BytesIO(data))
+                archive.writestr(zip_info(arcname, st.st_mtime), data)
                 index.append("%s\t%d\t%s" % (arcname, st.st_size, "last 8 MB, redacted" if dropped else "redacted"))
         data = ("# 7thDroid logs, %s. Every file is redacted (tokens, passwords, account names, emails,\n"
                 "# Steam IDs, network addresses...); look through them before sharing.\n# file\tsize\twhat happened\n"
                 % time.strftime("%Y-%m-%d %H:%M") + "\n".join(index) + "\n").encode("utf-8")
-        info = tarfile.TarInfo("index.txt")
-        info.size, info.mtime, info.mode = len(data), int(time.time()), 0o644
-        tar.addfile(info, io.BytesIO(data))
+        archive.writestr(zip_info("index.txt", time.time()), data)
     os.replace(part, out)
     return 0
 

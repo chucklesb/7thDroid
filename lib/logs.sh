@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Save logs: DroidDeck's, 7thDroid's, 7th Heaven's and FFNx's logs in one tar in Android's Documents
+# Save logs: DroidDeck's, 7thDroid's, 7th Heaven's and FFNx's logs in one zip in Android's Documents
 # folder, each file redacted by lib/redact.py (a port of DroidDeck's own log redactor) on the way in.
 
 logs_dir() { printf '%s\n' "${SEVENTHDROID_LOGS_DIR:-$(android_documents)/$APP_NAME Logs}"; }
@@ -98,7 +98,7 @@ save_logs() {
 
   dir=$(logs_dir)
   stamp=$(date +%Y-%m-%d_%H%M%S)
-  out="$dir/$APP_NAME-logs-$stamp.tar"
+  out="$dir/$APP_NAME-logs-$stamp.zip"
   if [ "$DRY_RUN" = 1 ]; then
     info "Would save ${#items[@]} logs to $out"
     rm -f -- "$info"

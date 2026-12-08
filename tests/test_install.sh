@@ -100,20 +100,21 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
 ' "$XDG_CACHE_HOME/7thdroid/FFNx-Steam-v1.25.2.0.zip" || exit 2
 }
 
+# zip_names FILE -> the entries of a log bundle, one per line
+zip_names() { python3 -c 'import sys, zipfile; print("\n".join(zipfile.ZipFile(sys.argv[1]).namelist()))' "$1"; }
 # tar_names FILE -> the entries of a backup, one per line
 tar_names() { python3 -c 'import sys, tarfile; print("\n".join(tarfile.open(sys.argv[1]).getnames()))' "$1"; }
 backups() { find "$T/backups" -maxdepth 1 -name '7thDroid-*.tar' 2>/dev/null | sort; }
 # has_entries NAME... - each NAME is an entry of the backup listed in NAMES
 has_entries() { local n; for n in "$@"; do grep -qxF "$n" <<< "$NAMES" || return 1; done; }
 
-# tar_text FILE -> every entry of a tar, name line then contents, for searching
-tar_text() { python3 -c 'import sys, tarfile
-t = tarfile.open(sys.argv[1])
-for m in t.getmembers():
-    if m.isfile():
-        print("== " + m.name)
-        print(t.extractfile(m).read().decode("utf-8", "replace"))' "$1"; }
-log_bundles() { find "$T/logs" -maxdepth 1 -name '7thDroid-logs-*.tar' 2>/dev/null | sort; }
+# zip_text FILE -> every entry of a log bundle, name line then contents, for searching
+zip_text() { python3 -c 'import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    for n in z.namelist():
+        print("== " + n)
+        print(z.read(n).decode("utf-8", "replace"))' "$1"; }
+log_bundles() { find "$T/logs" -maxdepth 1 -name '7thDroid-logs-*.zip' 2>/dev/null | sort; }
 
 # windowed SCRIPT ANSWER... -> runs SCRIPT (with ARGS) as the AppImage does: no terminal, the window stub
 windowed() {
@@ -697,8 +698,8 @@ steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
 ARGS=()
 # the Install-only menu: Save logs
 check "menu: save logs before installing" windowed 7thdroid.sh 1
-check "a bundle without an install" bash -c "tar_text() { python3 -c 'import sys, tarfile; t = tarfile.open(sys.argv[1]); print(t.extractfile(\"info.txt\").read().decode())' \"\$1\"; }; tar_text \"\$(find '$T/logs' -name '*.tar' | head -n1)\" | grep -q '7th Heaven is not installed'"
-rm -f "$T/logs"/*.tar
+check "a bundle without an install" bash -c "python3 -c 'import sys, zipfile; print(zipfile.ZipFile(sys.argv[1]).read(\"info.txt\").decode())' \"\$(find '$T/logs' -name '*.zip' | head -n1)\" | grep -q '7th Heaven is not installed'"
+rm -f "$T/logs"/*.zip
 check "installer succeeds" installer
 check "a second run keeps the first run's log" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable --no-copy-game --no-backup >/dev/null 2>&1 && test -f '$T/.local/state/7thdroid/install.log.1'"
 check "a third keeps two" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable --no-copy-game --no-backup >/dev/null 2>&1 && test -f '$T/.local/state/7thdroid/install.log.2' -a ! -e '$T/.local/state/7thdroid/install.log.3'"
@@ -727,7 +728,7 @@ check "the launch log says how 7th Heaven was started" grep -q '7th Heaven start
 check "menu: save logs" windowed 7thdroid.sh 5
 L=$(log_bundles | tail -n1)
 check "one bundle in Documents' 7thDroid Logs" test "$(log_bundles | wc -l)" -eq 1
-NAMES=$(tar_names "$L")
+NAMES=$(zip_names "$L")
 check "it has 7thDroid's, 7th Heaven's, FFNx's and DroidDeck's logs" has_entries info.txt index.txt 7thdroid/install.log \
   7thdroid/install.log.1 7thdroid/launch.log 7thdroid/launch.log.1 7thdroid/install.env 7th-heaven/applog.txt \
   7th-heaven/settings.xml game/FFNx.log droiddeck/2026-11-09-01-desktop/session.log \
@@ -735,7 +736,7 @@ check "it has 7thDroid's, 7th Heaven's, FFNx's and DroidDeck's logs" has_entries
 check "only DroidDeck's session folders" bash -c "! grep -q not-a-session <<< '$NAMES'"
 check "the newest three sessions" has_entries droiddeck/2026-11-09-03-7thdroid-canary/session.log
 check "and no older ones" bash -c "! grep -qE '2026-11-0[78]-' <<< '$NAMES'"
-TEXT=$(tar_text "$L")
+TEXT=$(zip_text "$L")
 check "binaries left out, and listed" grep -q $'droiddeck/2026-11-09-01-desktop/core\t7\tleft out: binary' <<< "$TEXT"
 check "no token, password, account name, Steam ID or account ID left" bash -c "! grep -qE 'abcdef123456|hunter2|maskedplayer|someone 2|76561198012341234|39734273' <<< \"\$1\"" _ "$TEXT"
 check "the account ID masked in Steam's userdata paths" grep -q 'userdata/\*\*\*\*4273/config' <<< "$TEXT"
