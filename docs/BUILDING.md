@@ -42,6 +42,33 @@ Steam entries, GOG paths and the 1998 assembly against fixture trees. The Python
 manager core, catalogs, downloads, AppWrapper's runtime profile, FFNx, the 1998 installer, LGP
 archives and disc readers.
 
+## The mod loader
+
+The native mod loader (`dinput.dll`, see [LOADER.md](LOADER.md)) is built with [Nix](https://nixos.org),
+which pins the compiler (clang and lld) and the mingw-w64 import libraries, so no Windows toolchain
+or Wine is needed. From the repository root:
+
+```bash
+nix build path:.              # result/dinput.dll (and its objdump listing)
+nix flake check path:.        # builds the DLL, checks its shape, runs the host tests
+nix develop path:.            # a shell with the tools, for `make -C loader ...`
+```
+
+`path:.` makes Nix read the working tree, including files git does not track yet. The build fails if
+the DLL has no entry point, does not forward `DirectInputCreateA` to the system `dinput.dll`, or
+imports anything but `KERNEL32.dll`.
+
+The portable core is tested on Linux without Nix, with a C++20 compiler and Python 3:
+
+```bash
+make -C loader test OUT=/tmp/loader-build      # unit tests under ASan and UBSan
+make -C loader iro-check OUT=/tmp/loader-build # compares the .iro reader with lib/manager/iro.py
+```
+
+The native loader is what Play uses unless `SEVENTHDROID_LOADER=legacy` is set. It looks for the DLL at
+`assets/loader/dinput.dll` (not in git; copy `result/dinput.dll` there for a source checkout), or at the
+path in `SEVENTHDROID_LOADER_DLL`.
+
 ## The AppImage
 
 ```bash
@@ -55,6 +82,8 @@ as `0.2.0-beta.1` produces `dist/7thDroid-Canary-<version>-aarch64.AppImage` ins
 The script:
 
 - copies `7thdroid.sh`, `lib/`, `assets/`, `README.md`, `LICENSE` and `VERSION` into the AppDir;
+- adds the mod loader as `assets/loader/dinput.dll`, from `LOADER_DLL`, else from `assets/loader/dinput.dll`,
+  else built with `nix build path:.#dinput` (so Nix is needed unless one of the first two exists);
 - checks that the image contains no hard links and no ELF programs of its own;
 - builds a SquashFS image with fixed owner and timestamps, so the same sources give the same bytes;
 - downloads the pinned `runtime-aarch64` from the AppImage type2-runtime release and verifies its

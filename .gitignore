@@ -4,3 +4,6 @@ docs/internal/
 CLAUDE.local.md
 build/
 dist/
+
+# The native mod loader is built by Nix and bundled by packaging/build-appimage.sh.
+assets/loader/dinput.dll

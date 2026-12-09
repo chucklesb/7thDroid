@@ -3,8 +3,8 @@
 
 The shell task `7thdroid.sh --play` uses this to copy the loader, write its profile and work out
 the mod FFNx flags; it cleans up after the game exits. `SEVENTHDROID_LOADER` picks the loader:
-`native` (our own `dinput.dll` and `.7thdroid-profile`) or `legacy` (7th Heaven's AppWrapper and
-`.7thWrapperProfile`).
+`native`, the default (our own `dinput.dll` and `.7thdroid-profile`), or `legacy` (7th Heaven's
+AppWrapper and `.7thWrapperProfile`).
 
     python3 lib/launch.py prepare COMPATDATA
     python3 lib/launch.py game-prepare COMPATDATA

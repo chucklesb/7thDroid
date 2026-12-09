@@ -75,10 +75,12 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
 - **Saves:** FF7 played from 7thDroid keeps its saves in 7thDroid's prefix, separate from vanilla FF7 started from Steam.
 - **Game files:** preparing the game writes into the game folder (for the 2026 and GOG releases, `ff7/workingdir` and the patched `ff7_en.exe`), as 7th Heaven does on Windows. With the copy in the prefix (offered during install), that's the copy, and the original game stays untouched. Without it, Steam's "Verify integrity of game files" restores the originals. The copy is part of the prefix, so uninstalling removes it.
 - **Disc folders you supply are never written to:** 7thDroid maps them as CD drives through small folders of links under `~/.local/share/7thdroid/cd/`.
-- **Playing:** **Play with mods** loads the current profile through AppWrapper: 7thDroid writes its runtime
-  profile, copies its DLLs beside FF7, applies the active mods' FFNx settings, starts the game, and removes
-  all of that again when the game exits. **Play without mods** starts FF7 without AppWrapper or any mod, and
-  leaves the profile as it is.
+- **Playing:** **Play with mods** loads the current profile through 7thDroid's own mod loader, a single
+  `dinput.dll` (see [docs/LOADER.md](docs/LOADER.md)): 7thDroid writes the profile, copies the DLL beside
+  FF7, applies the active mods' FFNx settings, starts the game, and removes all of that again when the game
+  exits. A mod that needs .NET code can't run on it, and Play says so. `SEVENTHDROID_LOADER=legacy` uses
+  7th Heaven's AppWrapper instead. **Play without mods** starts FF7 without a loader or any mod, and leaves
+  the profile as it is.
 - **Game preparation:** before the game starts, 7thDroid does what 7th Heaven's first Play does: it creates
   `direct/*` and `mods/Textures`, applies the 4 GB patch (keeping the original as `<exe>.7thdroid-bak`), and
   copies the selected controls preset to `ff7input.cfg` (a different file that was already there is kept once
@@ -136,7 +138,7 @@ Uninstalling removes 7thDroid's prefix (7th Heaven, the mods, the FF7 saves made
 if you made one), its Steam entry and its downloads. Your original FF7 game files are never touched. It
 offers to back up first, and its backups are kept.
 
-[docs/USING.md](docs/USING.md) describes every page of the app.
+[docs/USING.md](docs/USING.md) describes every page of the app, and [docs/LOADER.md](docs/LOADER.md) the mod loader.
 
 ## Troubleshooting
 
@@ -172,7 +174,8 @@ DROIDDECK_SRC=../DroidDeck xvfb-run -a python3 -m unittest discover -s tests
 ```
 
 To build the AppImage locally, see [docs/BUILDING.md](docs/BUILDING.md). The build needs
-`squashfs-tools`, `p7zip` and `curl`, and produces an artefact in `dist/`.
+`squashfs-tools`, `p7zip`, `curl` and [Nix](https://nixos.org) (which builds the mod loader), and produces an
+artefact in `dist/`.
 
 The app is `lib/app.py`. It owns the tabs and starts `7thdroid.sh` tasks, which attach to its window
 through `lib/ui.sh`, so their questions and progress appear in the same window. The script's task options are

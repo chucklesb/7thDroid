@@ -408,11 +408,13 @@ class ShopTests(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(game, ".7thdroid-profile")))
         self.assertFalse(os.path.exists(os.path.join(game, "dinput.dll")))
 
-    def test_default_loader_is_still_the_legacy_one(self):
+    def test_native_is_the_default_and_legacy_stays_selectable(self):
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("SEVENTHDROID_LOADER", None)
-            self.assertEqual(loader.mode(), "legacy")
+            self.assertEqual(loader.mode(), "native")
         with mock.patch.dict(os.environ, {"SEVENTHDROID_LOADER": "bogus"}):
+            self.assertEqual(loader.mode(), "native")
+        with mock.patch.dict(os.environ, {"SEVENTHDROID_LOADER": " Legacy "}):
             self.assertEqual(loader.mode(), "legacy")
 
 

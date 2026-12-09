@@ -5,7 +5,8 @@
 # A pre-release VERSION (X.Y.Z-beta.1) builds 7thDroid-Canary-<version>-aarch64.AppImage instead.
 #
 # Runs on any Linux, x86_64 included. Needs curl, sha256sum, mksquashfs and unsquashfs
-# (squashfs-tools), python3, and 7z (p7zip) for the second unpacking check.
+# (squashfs-tools), python3, and 7z (p7zip) for the second unpacking check. The mod loader comes from
+# $LOADER_DLL, assets/loader/dinput.dll or `nix build` (see below).
 set -eu
 
 ARCH=aarch64
@@ -36,6 +37,18 @@ APPDIR=build/AppDir
 
 # The AppDir: AppRun, the tile's .desktop and icon, and the scripts.
 cp -r 7thdroid.sh lib assets LICENSE README.md VERSION "$APPDIR/share/7thdroid/"
+
+# The native mod loader is a 32-bit dinput.dll that Nix builds (flake.nix); it is not in git. Use
+# $LOADER_DLL or assets/loader/dinput.dll if there is one, and build it otherwise.
+LOADER_DLL=${LOADER_DLL:-assets/loader/dinput.dll}
+if [ ! -f "$LOADER_DLL" ]; then
+  command -v nix >/dev/null 2>&1 \
+    || { echo "The mod loader (dinput.dll) is missing. Set LOADER_DLL, or install Nix so it can be built (docs/BUILDING.md)." >&2; exit 1; }
+  LOADER_DLL=$(nix build path:.#dinput --no-link --print-out-paths)/dinput.dll
+fi
+[ "$(head -c 2 "$LOADER_DLL")" = MZ ] || { echo "$LOADER_DLL is not a Windows DLL." >&2; exit 1; }
+mkdir -p "$APPDIR/share/7thdroid/assets/loader"
+cp "$LOADER_DLL" "$APPDIR/share/7thdroid/assets/loader/dinput.dll"
 find "$APPDIR" -name __pycache__ -type d -prune -exec rm -rf {} +
 cp packaging/AppRun "$APPDIR/AppRun"
 sed -e "s/^Name=.*/Name=$APP_TITLE/" -e "s/^Icon=.*/Icon=$ICON_NAME/" packaging/7thDroid.desktop > "$APPDIR/7thDroid.desktop"
@@ -84,6 +97,7 @@ head -n 1 "$root/AppRun" | grep -qx '#!/bin/bash' || { echo "AppRun isn't a bash
 grep -qx "Name=$APP_TITLE" "$root"/*.desktop || { echo "the AppImage is not named $APP_TITLE" >&2; exit 1; }
 find "$root" -maxdepth 8 -name "$ICON_NAME.png" | grep -q . || { echo "no $ICON_NAME.png in the AppImage" >&2; exit 1; }
 [ -z "$(find "$root" -type f -links +1)" ] || { echo "the image has hard links" >&2; exit 1; }
+[ -s "$root/share/7thdroid/assets/loader/dinput.dll" ] || { echo "the mod loader is not in the AppImage" >&2; exit 1; }
 bash "$root/share/7thdroid/7thdroid.sh" --help >/dev/null
 python3 -c 'import ast, sys
 for path in sys.argv[1:]:

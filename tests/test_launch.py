@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = os.path.join(REPO, "lib")
@@ -17,6 +18,10 @@ from runtime_fixtures import golden_profile, make_prefix  # noqa: E402
 
 class LaunchTests(unittest.TestCase):
     def setUp(self):
+        # These tests cover the legacy AppWrapper path; the native loader is the default.
+        patcher = mock.patch.dict(os.environ, {"SEVENTHDROID_LOADER": "legacy"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.temporary = tempfile.TemporaryDirectory(prefix="7thdroid-launch-")
         self.golden = golden_profile()
         self.compatdata = make_prefix(self.temporary.name, self.golden)
