@@ -48,6 +48,61 @@ class LaunchTests(unittest.TestCase):
             decoded = runtime.decode_profile(nrbf.loads(f.read()))
         self.assertEqual(decoded.log_file, "C:\\game\\log.txt")
 
+    def test_native_loader_gets_a_windows_path_for_the_debug_log(self):
+        dll = os.path.join(self.temporary.name, "dinput.dll")
+        with open(dll, "wb") as f:
+            f.write(b"MZ")
+        old = {k: os.environ.get(k) for k in ("SEVENTHDROID_LOADER", "SEVENTHDROID_LOADER_DLL")}
+        os.environ["SEVENTHDROID_LOADER"] = "native"
+        os.environ["SEVENTHDROID_LOADER_DLL"] = dll
+        try:
+            profile, folder = launch.prepare(self.shop, log_file=os.path.join(self.game, "log.txt"))
+        finally:
+            for key, value in old.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+        self.assertEqual(profile.log_file, "C:\\7thdroid-m2-game\\log.txt")
+        self.assertTrue(os.path.isfile(os.path.join(folder, "dinput.dll")))
+        self.assertTrue(os.path.isfile(os.path.join(folder, ".7thdroid-profile")))
+        self.assertFalse(os.path.exists(os.path.join(folder, "AppWrapper.dll")))
+
+    def test_native_loader_refuses_a_mod_with_dotnet_code(self):
+        dll = os.path.join(self.temporary.name, "dinput.dll")
+        with open(dll, "wb") as f:
+            f.write(b"MZ")
+        for name in ("dinput.dll", ".7thdroid-profile"):
+            path = os.path.join(self.game, name)
+            if os.path.exists(path):
+                os.unlink(path)
+        original = runtime.build_runtime_profile
+
+        def with_assembly(*args, **kwargs):
+            profile = original(*args, **kwargs)
+            profile.mods[0].name = "Needs Dotnet"
+            profile.mods[0].load_assemblies = ["Code.dll"]
+            return profile
+
+        old = {k: os.environ.get(k) for k in ("SEVENTHDROID_LOADER", "SEVENTHDROID_LOADER_DLL")}
+        os.environ["SEVENTHDROID_LOADER"] = "native"
+        os.environ["SEVENTHDROID_LOADER_DLL"] = dll
+        runtime.build_runtime_profile = with_assembly
+        try:
+            with self.assertRaises(launch.LaunchError) as caught:
+                launch.prepare(self.shop)
+        finally:
+            runtime.build_runtime_profile = original
+            for key, value in old.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+        self.assertIn("Needs Dotnet", str(caught.exception))
+        self.assertIn("Code.dll", str(caught.exception))
+        self.assertFalse(os.path.exists(os.path.join(self.game, "dinput.dll")))
+        self.assertFalse(os.path.exists(os.path.join(self.game, ".7thdroid-profile")))
+
     def test_cleanup_removes_the_wrapper_and_profile(self):
         launch.prepare(self.shop)
         os.makedirs(os.path.join(self.game, "7thWorkshop", "LoadLibTemp"))

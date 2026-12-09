@@ -11,6 +11,8 @@ installer; the canary build and the 1998 patch still use that installer.
   `System.Runtime.Serialization.Formatters.dll` are the files a launch loads.
 - `Resources/Controls` holds 7th Heaven's controls presets.
 - `Resources/Languages` holds 7th Heaven's language files, used by the 1998 release.
+- `Resources/7thHeaven.var` is 7th Heaven's base table of game-memory variables. The native mod loader's
+  profile builder uses it to resolve the variable names in mod conditions.
 
 7thDroid does not include 7th Heaven's own programs, its updater, or
 `Resources/FF7_1.02_Eng_Patch`: that patch is Square Enix content and is not redistributed.

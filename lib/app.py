@@ -748,6 +748,12 @@ class App(ui_gtk.Window):
         content = [label(mod.name, "page-title"), self.text_card("\n".join(lines))]
         if note:
             content.append(self.text_card(note))
+        try:
+            unsupported = self.shop().mod_unsupported(mod.id) if mod.found else ""
+        except (KeyError, workshop.WorkshopError):
+            unsupported = ""
+        if unsupported:
+            content.append(self.text_card(unsupported))
         if code:
             content.append(self.text_card(
                 "This mod can run code. Only enable it if you trust its author.\n\n" +

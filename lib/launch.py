@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Prepare a headless FINAL FANTASY VII launch through AppWrapper.
+"""Prepare a headless FINAL FANTASY VII launch with a mod loader.
 
-The shell task `7thdroid.sh --play` uses this to copy AppWrapper's DLLs, write
-`.7thWrapperProfile` and work out the mod FFNx flags; it cleans up after the game exits.
+The shell task `7thdroid.sh --play` uses this to copy the loader, write its profile and work out
+the mod FFNx flags; it cleans up after the game exits. `SEVENTHDROID_LOADER` picks the loader:
+`native` (our own `dinput.dll` and `.7thdroid-profile`) or `legacy` (7th Heaven's AppWrapper and
+`.7thWrapperProfile`).
 
     python3 lib/launch.py prepare COMPATDATA
     python3 lib/launch.py game-prepare COMPATDATA
     python3 lib/launch.py flags COMPATDATA
     python3 lib/launch.py exe COMPATDATA
+    python3 lib/launch.py warnings COMPATDATA
     python3 lib/launch.py cleanup GAME_FOLDER
 
 `prepare` prints `mods N` when N active mods were written, or `vanilla` when the game should
-start without the wrapper. `game-prepare` is 7th Heaven's first-Play preparation: the 2026/GOG
+start without a loader. `warnings` prints one line per problem the active mods will have. `game-prepare` is 7th Heaven's first-Play preparation: the 2026/GOG
 workingdir executables, `direct` folders, the 4 GB patch, the control file and Steam app ids.
 """
 
@@ -28,7 +31,7 @@ sys.path.insert(0, HERE)
 
 import regedit  # noqa: E402
 
-from manager import movies, nrbf, paths, runtime, workshop  # noqa: E402
+from manager import loader, loader_profile, movies, nrbf, paths, runtime, workshop  # noqa: E402
 
 
 class LaunchError(Exception):
@@ -400,6 +403,25 @@ def game_prepare(shop, dry_run=False, vanilla=False):
     return report
 
 
+def native_loader_dll():
+    """The native loader: `$SEVENTHDROID_LOADER_DLL`, else `assets/loader/dinput.dll`."""
+    path = os.environ.get("SEVENTHDROID_LOADER_DLL") or os.path.join(
+        HERE, "..", "assets", "loader", "dinput.dll")
+    path = os.path.normpath(path)
+    if not os.path.isfile(path):
+        raise LaunchError(
+            "7thDroid's mod loader (dinput.dll) is missing: %s. Build it with Nix, see "
+            "docs/BUILDING.md." % path)
+    return path
+
+
+def copy_native_loader(destination):
+    os.makedirs(destination, exist_ok=True)
+    target = os.path.join(destination, "dinput.dll")
+    shutil.copy2(native_loader_dll(), target)
+    return target
+
+
 def wrapper_source(shop):
     return os.path.join(shop.drive_c, "7th Heaven")
 
@@ -435,6 +457,7 @@ def delete_profile(destination):
         os.unlink(os.path.join(destination, ".7thWrapperProfile"))
     except FileNotFoundError:
         pass
+    loader_profile.delete(destination)
 
 
 def write_profile(profile, destination):
@@ -451,21 +474,45 @@ def write_profile(profile, destination):
 
 
 def prepare(shop, dry_run=False, log_file=None, vanilla=False):
-    """Copy the wrapper and write the profile; return (profile, game folder).
+    """Copy the loader and write the profile; return (profile, game folder).
 
     VANILLA starts the game without mods, as 7th Heaven's "Play without mods": nothing is built
-    from the profile, and the wrapper's files are removed. The profile is None then.
+    from the profile, and the loader's files are removed. The profile is None then.
     """
-    profile = None if vanilla else runtime.build_runtime_profile(shop, log_file=log_file)
+    native = loader.is_native()
+    if native and log_file and log_file.startswith("/"):
+        # The loader runs inside Wine and opens the log with a Windows path.
+        log_file = paths.linux_to_windows(log_file, shop.drive_c)
+    profile = None if vanilla else runtime.build_runtime_profile(
+        shop, log_file=log_file, resolve_aliases=native)
     folder = game_folder(shop)
+    if native and profile is not None:
+        try:
+            loader_profile.check_supported(profile)
+        except runtime.ProfileError as e:
+            raise LaunchError(str(e)) from e
     if profile is not None and profile.mods:
-        if not dry_run:
+        if not dry_run and native:
+            native_loader_dll()
+            delete_wrapper_dlls(folder)
+            delete_profile(folder)
+            copy_native_loader(folder)
+            loader_profile.write(profile, folder)
+        elif not dry_run:
             copy_wrapper_dlls(wrapper_source(shop), folder)
             write_profile(profile, folder)
     elif not dry_run:
         delete_wrapper_dlls(folder)
         delete_profile(folder)
     return profile, folder
+
+
+def program_warnings(profile):
+    """One line for each active mod that declares helper programs 7thDroid does not start."""
+    if profile is None:
+        return []
+    return [loader.programs_message(mod.name or mod.base_folder)
+            for mod in profile.mods if mod.load_programs]
 
 
 def mod_ffnx_flags(shop, profile=None):
@@ -508,6 +555,8 @@ def main(argv=None):
     game_parser.add_argument("compatdata")
     game_parser.add_argument("--dry-run", action="store_true")
     game_parser.add_argument("--vanilla", action="store_true")
+    warnings_parser = sub.add_parser("warnings")
+    warnings_parser.add_argument("compatdata")
     clean = sub.add_parser("cleanup")
     clean.add_argument("folder")
     args = parser.parse_args(argv)
@@ -555,6 +604,10 @@ def main(argv=None):
             profile, _ = prepare(shop, dry_run=args.dry_run, log_file=args.log,
                                  vanilla=args.vanilla)
             print("mods %d" % len(profile.mods) if profile and profile.mods else "vanilla")
+            return 0
+        if args.command == "warnings":
+            for line in program_warnings(runtime.build_runtime_profile(shop)):
+                print(line)
             return 0
         if args.command == "flags":
             print(json.dumps(mod_ffnx_flags(shop), sort_keys=True))

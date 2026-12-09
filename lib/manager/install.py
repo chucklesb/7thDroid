@@ -447,11 +447,15 @@ class Installer:
 
         held_back = False
         profile_file = self.shop.profile_file()
+        unsupported = ""
         if not profile_file.has(mod.id):
             active = "AutoActiveNewMods" in self.shop.settings.options
             held_back = (active and prefs.Prefs().get("warn_mod_code")
                          and bool(self.shop.mod_code_files(mod.id)))
             active = active and not held_back
+            unsupported = self.shop.mod_unsupported(mod.id) if active else ""
+            if unsupported:
+                active = False
             profile_file.add(ProfileItem(mod_id=mod.id, name=mod.name,
                                          category=mod.category, active=active))
             profile_file.save()
@@ -466,6 +470,8 @@ class Installer:
             except workshop.WorkshopError as e:
                 sort_warning = "Could not sort the profile: %s" % e
         warnings = self.shop.requirement_warnings(mod.id)
+        if unsupported:
+            warnings.append(unsupported)
         if held_back:
             warnings.append("%s contains code, so it was not enabled. Enable it from "
                             "Installed mods if you trust it." % mod.name)

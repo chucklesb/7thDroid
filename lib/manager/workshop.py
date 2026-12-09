@@ -12,7 +12,7 @@ import shutil
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
-from . import catalog, controls, library, paths, xmlutil
+from . import catalog, controls, library, loader, paths, xmlutil
 from .iro import IroArchive, IroError
 from .model import (ConfigOption, Library, Profile, ProfileItem, ProfileSetting, Subscription,
                     number)
@@ -1062,6 +1062,32 @@ class Workshop:
                   if program.get("path")]
         return [entry for entry in found if entry]
 
+    def mod_assemblies(self, ref):
+        """The .NET assemblies (`LoadAssembly`) a mod declares."""
+        mod_id, record = self.resolve_mod(ref)
+        info = self.mod_info(mod_id) if record is not None else None
+        if info is None:
+            return []
+        return [entry for entry in info.load_assemblies if entry]
+
+    def mod_programs(self, ref):
+        """The helper programs (`LoadPrograms`) a mod asks to have started."""
+        mod_id, record = self.resolve_mod(ref)
+        info = self.mod_info(mod_id) if record is not None else None
+        if info is None:
+            return []
+        return [program["path"] for program in info.load_programs if program.get("path")]
+
+    def mod_unsupported(self, ref):
+        """Why the native loader cannot run a mod, or "" when it can (or the legacy loader is used)."""
+        if not loader.is_native():
+            return ""
+        files = self.mod_assemblies(ref)
+        if not files:
+            return ""
+        mod_id, record = self.resolve_mod(ref)
+        return loader.assemblies_message(self._name_of(self.profile_file().profile, mod_id), files)
+
     # -- profile edits ------------------------------------------------------------------------
 
     def _language_supported(self, info):
@@ -1182,6 +1208,11 @@ class Workshop:
                                 self._name_of(profile_file.profile, candidate_id),
                                 self._name_of(profile_file.profile, active_item.mod_id)))
 
+        for _candidate_id, candidate in candidates:
+            refusal = self.mod_unsupported(candidate.mod_id)
+            if refusal:
+                raise WorkshopError(refusal)
+
         self._ensure_active(profile_file, record)
         for required in pulled:
             self._ensure_active(profile_file, required)
@@ -1196,6 +1227,10 @@ class Workshop:
         warnings += ["Disabled %s because it conflicts." % self._name_of(
             profile_file.profile, mod_id_) for mod_id_ in removed]
         warnings += self.requirement_warnings(mod_id)
+        for _candidate_id, candidate in candidates:
+            if self.mod_programs(candidate.mod_id):
+                warnings.append(loader.programs_message(
+                    self._name_of(profile_file.profile, candidate.mod_id)))
         warnings = _dedupe_messages(warnings)
         if "AutoSortMods" in self.settings.options:
             try:

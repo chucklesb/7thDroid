@@ -117,6 +117,7 @@ class Variable:
 
 @dataclass
 class RuntimeMod:
+    name: str = ""  # for messages; not part of either profile format
     base_folder: str = ""
     extra_folders: list = field(default_factory=list)
     conditionals: list = field(default_factory=list)
@@ -232,8 +233,27 @@ def keep_dlls_of_active_folders(dlls, declared_folders, active_folders):
     return result
 
 
+def base_variables_path():
+    """7th Heaven's table of friendly runtime-variable names, shipped with 7thDroid."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(here, "..", "..", "assets", "7th-heaven", "Resources", "7thHeaven.var")
+
+
+def read_base_variables(path=None):
+    """`Name=spec` lines of 7thHeaven.var as a case-insensitive lookup (lower-cased names)."""
+    table = {}
+    with open(path or base_variables_path(), encoding="utf-8") as f:
+        for line in f:
+            name, separator, value = line.strip().partition("=")
+            if separator and name:
+                table[name.strip().lower()] = value.strip()
+    return table
+
+
 class _Builder:
-    def __init__(self, shop, profile=None, log_file=None):
+    def __init__(self, shop, profile=None, log_file=None, resolve_aliases=False):
+        self.resolve_aliases = resolve_aliases
+        self.aliases = {}
         self.shop = shop
         self.settings = shop.settings
         self.library = shop.load_library()
@@ -363,7 +383,24 @@ class _Builder:
 
     # -- profile ------------------------------------------------------------------------
 
+    def _alias_table(self):
+        """7th Heaven's `rebuildVars`: the base table, then every installed mod's `<Variable>`s.
+
+        A later entry replaces an earlier one, and an alias is looked up once (no recursion).
+        """
+        table = read_base_variables()
+        for installed in self.library.items:
+            info = self.shop.mod_info(installed.mod_id)
+            if info is None:
+                continue
+            for variable in info.variables:
+                if variable["name"]:
+                    table[variable["name"].lower()] = variable["value"]
+        return table
+
     def build(self):
+        if self.resolve_aliases:
+            self.aliases = self._alias_table()
         game_linux = paths.game_folder(self.settings.ff7_exe, self.shop.drive_c)
         if not game_linux:
             raise ProfileError(
@@ -449,6 +486,7 @@ class _Builder:
         ) for program in info.load_programs]
 
         return RuntimeMod(
+            name=item.name or installed.mod.name or installed.mod_id,
             base_folder=location or "",
             extra_folders=extra_folders,
             conditionals=conditionals,
@@ -481,8 +519,9 @@ class _Builder:
                 raise ProfileError("a <Not> has no child condition")
             return Not(self._conditional(child))
         if tag == "runtimevar":
-            return RuntimeVar(var=(element.get("Var") or "").strip(),
-                              values=(element.get("Values") or "").strip())
+            var = (element.get("Var") or "").strip()
+            var = self.aliases.get(var.lower(), var)
+            return RuntimeVar(var=var, values=(element.get("Values") or "").strip())
         raise ProfileError("a <Conditional> has an unknown condition <%s>" % element.tag)
 
 
@@ -504,12 +543,14 @@ def _ffnx_flags(element):
     return flags
 
 
-def build_runtime_profile(shop, profile=None, log_file=None):
+def build_runtime_profile(shop, profile=None, log_file=None, resolve_aliases=False):
     """Build the profile 7th Heaven would write for SHOP's current profile.
 
     With LOG_FILE, AppWrapper writes its detailed startup log there (the debug profile
-    7th Heaven writes when its debug option is on)."""
-    return _Builder(shop, profile, log_file).build()
+    7th Heaven writes when its debug option is on). With RESOLVE_ALIASES, friendly variable
+    names such as `Time` become their `Byte:0x...` specs, as 7th Heaven does before it writes the
+    profile; the native loader needs that, and AppWrapper does it itself while loading."""
+    return _Builder(shop, profile, log_file, resolve_aliases).build()
 
 
 # ---- graph encoding --------------------------------------------------------------------

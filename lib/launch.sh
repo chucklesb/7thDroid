@@ -77,13 +77,18 @@ play_game() {
     debug_args=(--log "$game_folder/log.txt")
     info "AppWrapper debug log: $game_folder/log.txt"
   fi
-  result=$(python "$LIB_DIR/launch.py" prepare "$COMPATDATA" "${prepare_args[@]}" "${debug_args[@]}") \
-    || die "Could not build AppWrapper's runtime profile."
+  # The reason a launch is refused (for example a mod that needs .NET) is on stderr; show it.
+  result=$(python "$LIB_DIR/launch.py" prepare "$COMPATDATA" "${prepare_args[@]}" "${debug_args[@]}" \
+    2>"$STATE_DIR/prepare.err") \
+    || die "Could not prepare the mod loader: $(cat "$STATE_DIR/prepare.err" 2>/dev/null)"
   case $result in
     "mods "*)
       mods=${result#mods }
       step "Loading mods"
-      info "$mods mod(s) from the selected profile." ;;
+      info "$mods mod(s) from the selected profile."
+      while IFS= read -r line; do
+        [ -n "$line" ] && warn "$line"
+      done < <(python "$LIB_DIR/launch.py" warnings "$COMPATDATA" 2>/dev/null) ;;
     vanilla)
       mods=0
       step "Starting without mods"
