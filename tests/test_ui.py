@@ -150,6 +150,37 @@ def gtk_available():
     return probe.returncode == 0
 
 
+HEADING_PROBE = """
+import sys, time
+sys.path.insert(0, sys.argv[1])
+import ui_gtk
+from gi.repository import Gdk, Gtk
+
+css = Gtk.CssProvider()
+css.load_from_data(ui_gtk.CSS.format(**dict(ui_gtk.DARK, **ui_gtk.SIZES)).encode())
+Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+window = Gtk.Window()
+widget = ui_gtk.heading("APPEARANCE")
+window.add(widget)
+window.show_all()
+end = time.monotonic() + 1
+while time.monotonic() < end:
+    Gtk.main_iteration_do(False)
+    time.sleep(0.01)
+print(widget.get_preferred_height()[1], widget.get_layout().get_pixel_size()[1])
+"""
+
+
+@unittest.skipUnless(gtk_available(), "needs GTK 3 for Python and a display (xvfb-run)")
+class HeadingTest(unittest.TestCase):
+    def test_a_section_heading_is_as_tall_as_its_text(self):
+        result = subprocess.run([sys.executable, "-c", HEADING_PROBE, LIB], capture_output=True,
+                                text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        widget, text = result.stdout.split()
+        self.assertEqual(widget, text)
+
+
 @unittest.skipUnless(gtk_available(), "needs GTK 3 for Python and a display (xvfb-run)")
 class WindowTest(unittest.TestCase):
     """The real window, answering each page with its default (SEVENTHDROID_UI_AUTOANSWER)."""

@@ -86,7 +86,7 @@ label {{ color: {text}; }}
 .card {{ background-color: {surface}; border: 1px solid {line}; border-radius: {radius}px; padding: {pad}px; }}
 .note {{ background-color: {surface_variant}; border-radius: {radius}px; padding: {pad_s}px {pad}px; }}
 .section {{ color: {muted}; font-weight: 700; font-size: {section}px; letter-spacing: 2px; }}
-.section-row {{ margin-top: 4px; }}
+.section-row {{ margin: {pad_s}px 0; }}
 .rule, .divider {{ background-color: {line}; min-height: 1px; }}
 .group {{ background-color: {surface}; border: 1px solid {line}; border-radius: {radius}px; }}
 .hero {{ padding: {pad_s}px {pad}px; }}
@@ -171,6 +171,14 @@ def label(text, cls=None, wrap=True, xalign=0.0, selectable=False):
 def styled(widget, *classes):
     for name in classes:
         widget.get_style_context().add_class(name)
+    return widget
+
+
+def heading(text):
+    """A section heading's text. GTK 3 first measures a letter-spaced label at twice its height,
+    so it is measured again once it is on screen."""
+    widget = label(text, "section", wrap=False)
+    widget.connect("map", lambda mapped: GLib.idle_add(mapped.queue_resize))
     return widget
 
 
@@ -492,13 +500,12 @@ class Window:
     def section(self, title, detail=None):
         """An upper-case heading with a rule to the right of it."""
         line = styled(Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=self.px(14)), "section-row")
-        name = label(title.upper(), "section", wrap=False)
-        line.pack_start(name, False, False, 0)
+        line.pack_start(heading(title.upper()), False, False, 0)
         rule = styled(Gtk.Box(), "rule")
         rule.set_valign(Gtk.Align.CENTER)
         line.pack_start(rule, True, True, 0)
         if detail:
-            line.pack_end(label(detail, "section", wrap=False), False, False, 0)
+            line.pack_end(heading(detail), False, False, 0)
         return line
 
     def hero(self, mark, title, detail, ready=True):
