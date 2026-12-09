@@ -46,8 +46,8 @@ from ui_model import friendly_path, human_size, list_folder  # noqa: E402
 
 APP_NAME = "7thDroid"
 
-# DroidDeck's Graphite (dark) and White Red (light) themes
-# (app/src/main/java/com/droiddeck/launcher/ui/Theme.kt).
+# DroidDeck's Graphite (dark) and White (light) surfaces
+# (app/src/main/java/com/droiddeck/launcher/ui/Theme.kt), with the same blue accent in both.
 DARK = {
     "background": "#0A0B0D", "surface": "#121417", "surface_variant": "#1A1D22",
     "line": "#262A31", "line2": "#343A43", "text": "#F2F4F7", "muted": "#9AA3AF",
@@ -57,7 +57,7 @@ DARK = {
 LIGHT = {
     "background": "#F8F8F8", "surface": "#FFFFFF", "surface_variant": "#F0F0F0",
     "line": "#DDDDDD", "line2": "#C8C8C8", "text": "#191919", "muted": "#555555",
-    "primary": "#D62828", "primary2": "#B71C1C", "on_primary": "#FFFFFF",
+    "primary": "#1A9FFF", "primary2": "#1487DB", "on_primary": "#03111F",
     "good": "#248548", "error": "#B3261E",
 }
 
@@ -67,7 +67,7 @@ SIZES = {
     "section": 18, "pad": 20, "pad_s": 12, "radius": 20, "radius_s": 14, "touch": 58, "row": 62,
     "tab": 62, "tab_pad": 24, "tab_bar": 4, "focus": 3, "scroll": 8,
     "switch_w": 76, "switch_h": 42, "knob": 30, "knob_gap": 5, "chip_w": 230, "ring": 52,
-    "ring_line": 6,
+    "ring_line": 6, "check": 46,
 }
 
 # How far a press may wander, at 720p, before it is a drag that scrolls instead of a tap.
@@ -92,9 +92,10 @@ label {{ color: {text}; }}
 .hero {{ padding: {pad_s}px {pad}px; }}
 .hero-title {{ font-weight: 700; font-size: {font_l}px; }}
 .ring {{ border: {ring_line}px solid {good}; border-radius: 999px; min-width: {ring}px; min-height: {ring}px; }}
-.ring label {{ font-weight: 700; font-size: {font_l}px; color: {good}; }}
 .ring.warn {{ border-color: {line2}; }}
-.ring.warn label {{ color: {muted}; }}
+.ring-mark {{ font-weight: 700; font-size: {font_l}px; color: {good}; }}
+.ring-mark.check {{ font-size: {check}px; }}
+.ring-mark.warn {{ color: {muted}; }}
 button {{ background-image: none; box-shadow: none; text-shadow: none; border-radius: {radius_s}px;
           border: 1px solid {line2}; background-color: {surface_variant}; color: {text};
           padding: {pad_s}px {pad}px; min-height: {touch}px; min-width: {touch}px; outline-width: 0; }}
@@ -512,11 +513,18 @@ class Window:
         """The card at the top of a page: a ring, a headline and a line of detail."""
         card = styled(Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=self.px(22)), "group", "hero")
         ring = styled(Gtk.Box(), "ring")
+        symbol = label(mark, "ring-mark", wrap=False, xalign=0.5)
+        if mark == "✓":
+            styled(symbol, "check")
         if not ready:
             styled(ring, "warn")
-        ring.set_valign(Gtk.Align.CENTER)
-        ring.pack_start(label(mark, wrap=False, xalign=0.5), True, True, 0)
-        card.pack_start(ring, False, False, 0)
+            styled(symbol, "warn")
+        # Laid over the ring rather than packed in it, so a large mark doesn't widen the circle.
+        badge = Gtk.Overlay()
+        badge.set_valign(Gtk.Align.CENTER)
+        badge.add(ring)
+        badge.add_overlay(symbol)
+        card.pack_start(badge, False, False, 0)
         texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         texts.set_valign(Gtk.Align.CENTER)
         texts.pack_start(label(title, "hero-title"), False, False, 0)
