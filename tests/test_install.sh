@@ -53,9 +53,26 @@ fixture() {
 
 # A DroidDeck-Proton build, registered by DroidDeck's steam-compatibility as on a device.
 droiddeck_proton() {
-  python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from fake_proton import make_tool; make_tool(sys.argv[2], "DroidDeck-Proton-11-11.9")' \
+  python3 -c 'import os, sys; sys.path.insert(0, sys.argv[1]); from fake_proton import make_tool; make_tool(sys.argv[2], "DroidDeck-Proton-11-11.9"); os.makedirs(os.path.join(sys.argv[2], "DroidDeck-Proton-11-11.9", "files", "bin-arm64"))' \
     "$REPO/tests/stubs" "$STEAM_ROOT/compatibilitytools.d"
   python3 "$DD_BIN/steam-compatibility" "$STEAM_ROOT" > /dev/null
+}
+
+# The same version's x86-64 build, which DroidDeck marks by its Wine layout.
+x86_64_proton() {
+  python3 -c 'import os, sys; sys.path.insert(0, sys.argv[1]); from fake_proton import make_tool; folder = make_tool(sys.argv[2], "DroidDeck-Proton-11-11.9 x86-64"); os.makedirs(os.path.join(folder, "files", "lib", "wine", "x86_64-unix"))' \
+    "$REPO/tests/stubs" "$STEAM_ROOT/compatibilitytools.d"
+  python3 "$DD_BIN/steam-compatibility" "$STEAM_ROOT" > /dev/null
+}
+
+# The tool droiddeck-proton-run would use for PREFIX.
+proton_for() { python3 "$REPO/lib/proton_tool.py" chosen "$DD_BIN" "$STEAM_ROOT" "$1"; }
+
+# The build directory 7thDroid asked DroidDeck to use for PREFIX.
+pinned_dir() {
+  python3 -c 'import json, sys
+games = json.load(open(sys.argv[1]))["games"]
+print(games.get(sys.argv[2], {}).get("dir", ""))' "$T/.local/share/droiddeck-compat/games.json" "$1"
 }
 
 # 7thDroid's prefix for this fixture home
@@ -488,6 +505,48 @@ export STUB_PROTON_EXTRA_FAIL=1
 check "stops" bash -c "! bash '$REPO/7thdroid.sh' --install --yes --version stable >'$T/out.log' 2>&1"
 check "explains how to install it" grep -q 'droiddeck-proton-extra .* droiddeck' "$T/out.log"
 check "no prefix made" test ! -e "$(own_prefix)"
+cleanup
+
+echo "Two DroidDeck-Proton builds of one version: the ARM64 one wins"
+fixture
+x86_64_proton
+steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
+check "installer succeeds" installer
+CD=$(own_prefix)
+check "the newest build search skips x86-64" test "$(python3 "$REPO/lib/proton_tool.py" find "$DD_BIN" "$STEAM_ROOT" | cut -f2)" = "DroidDeck-Proton-11-11.9"
+check "the prefix uses the ARM64 build" test "$(proton_for "${CD##*/}")" = "DroidDeck-Proton-11-11.9"
+check "the log names the ARM64 build" grep -q "Using DroidDeck-Proton-11-11.9$" "$T/.local/state/7thdroid/install.log"
+cleanup
+
+echo "Only the x86-64 DroidDeck-Proton: the ARM64 one is installed"
+fixture no-proton
+x86_64_proton
+steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
+check "installer succeeds" installer
+CD=$(own_prefix)
+check "says why the ARM64 build is needed" grep -q "Only the x86-64 DroidDeck-Proton is installed" "$T/out.log"
+check "the ARM64 build was installed" test -d "$STEAM_ROOT/compatibilitytools.d/DroidDeck-Proton-11-11.9"
+check "DroidDeck registered it" test -f "$STEAM_ROOT/compatibilitytools.d/DroidDeck-Proton-11-11.9/droiddeck-proton-wrap"
+check "the prefix uses it" test "$(proton_for "${CD##*/}")" = "DroidDeck-Proton-11-11.9"
+cleanup
+
+echo "Play moves a prefix pinned to the x86-64 build to the ARM64 one"
+fixture
+steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
+check "installer succeeds" installer
+CD=$(own_prefix) ID=${CD##*/}
+x86_64_proton
+python3 "$REPO/lib/proton_tool.py" request "$DD_BIN" "$ID" "DroidDeck-Proton-11-11.9 x86-64" \
+  && python3 "$DD_BIN/steam-compatibility" "$STEAM_ROOT" > /dev/null
+check "the prefix starts on the x86-64 build" test "$(proton_for "$ID")" = "DroidDeck-Proton-11-11.9 x86-64"
+GAME="$STEAM_ROOT/steamapps/common/FINAL FANTASY VII"
+touch "$GAME/AF3DN.P" "$GAME/FFNx_steam_api.dll"
+printf 'renderer_backend = 0\nenable_steam_achievements = false\n' > "$GAME/FFNx.toml"
+check "play succeeds" play
+check "the log says it switched" grep -q "switching it to DroidDeck-Proton-11-11.9" "$T/.local/state/7thdroid/launch.log"
+check "the prefix now uses the ARM64 build" test "$(proton_for "$ID")" = "DroidDeck-Proton-11-11.9"
+check "the request names the ARM64 build" test "$(pinned_dir "$ID")" = "DroidDeck-Proton-11-11.9"
+check "the game started" grep -q $'^waitforexitandrun\t'"$ID"$'\tff7_en.exe' "$STUB_LOG"
 cleanup
 
 echo "Valve Proton kept as the user's default: only 7thDroid's prefix is pinned"

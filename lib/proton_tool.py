@@ -2,7 +2,8 @@
 """DroidDeck-Proton and the tool droiddeck-proton-run picks, answered by DroidDeck's own code.
 
     proton_tool.py check BIN                    the DroidDeck helpers 7thDroid uses are all there
-    proton_tool.py find BIN STEAM_ROOT          newest DroidDeck-Proton build: "name<TAB>dir"
+    proton_tool.py find BIN STEAM_ROOT          newest ARM64 DroidDeck-Proton build: "name<TAB>dir"
+    proton_tool.py x86-64 BIN STEAM_ROOT        the x86-64 DroidDeck-Proton builds, one dir per line
     proton_tool.py chosen BIN STEAM_ROOT APPID  the tool droiddeck-proton-run uses for APPID
     proton_tool.py request BIN APPID DIR        ask DroidDeck to run APPID with the build in DIR
     proton_tool.py forget BIN APPID             drop that request again
@@ -43,14 +44,32 @@ def compat(bin_dir):
     return runpy.run_path(os.path.join(bin_dir, "steam-compatibility"))
 
 
-def find(bin_dir, steam_root):
+def own_builds(bin_dir, steam_root):
+    """DroidDeck-Proton builds DroidDeck knows, split into the ones 7thDroid can run and x86-64 ones.
+
+    DroidDeck marks a build x86_64 when it has the x86-64 Wine tree and no ARM64 one. 7thDroid only
+    runs 32-bit FF7 under the ARM64 build: the x86-64 one has no 32-bit Vulkan guest thunk in FEX.
+    DroidDeck before 0.8.0 never marked one, and only shipped ARM64 builds.
+    """
     c = compat(bin_dir)
-    builds = [t for t in c["tool_catalog"](steam_root)
-              if not t["valve"] and t["dir"].startswith(c.get("OWN_PROTON", OWN_PROTON))]
+    arm64, x86_64 = [], []
+    for tool in c["tool_catalog"](steam_root):
+        if tool["valve"] or not tool["dir"].startswith(c.get("OWN_PROTON", OWN_PROTON)):
+            continue
+        (x86_64 if tool.get("x86_64") else arm64).append(tool)
+    return c, arm64, x86_64
+
+
+def find(bin_dir, steam_root):
+    c, builds, _ = own_builds(bin_dir, steam_root)
     if not builds:
         return None
     best = max(builds, key=lambda t: (c["build_key"](t["dir"]), t["dir"]))
     return best["name"], best["dir"]
+
+
+def x86_64(bin_dir, steam_root):
+    return [tool["dir"] for tool in own_builds(bin_dir, steam_root)[2]]
 
 
 def chosen(bin_dir, steam_root, appid):
@@ -91,6 +110,10 @@ def main(argv):
         if not found:
             return 1
         print("\t".join(found))
+        return 0
+    if len(argv) == 3 and argv[0] == "x86-64":
+        for directory in x86_64(argv[1], argv[2]):
+            print(directory)
         return 0
     if len(argv) == 4 and argv[0] == "chosen":
         print(chosen(argv[1], argv[2], argv[3]))

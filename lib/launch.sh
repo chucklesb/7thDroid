@@ -38,6 +38,7 @@ play_game() {
 
   appid=$(ff7_steam_appid)
   [ -n "$appid" ] && under_steam && steam=1
+  ensure_play_proton "$PREFIX_ID"
   [ "$vanilla" = 1 ] && mode_args+=(--vanilla)
   [ "$DRY_RUN" = 1 ] && mode_args+=(--dry-run)
 

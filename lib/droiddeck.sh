@@ -144,28 +144,39 @@ droiddeck_proton_folders() {
   done
 }
 
+# The x86-64 DroidDeck-Proton builds, which 7thDroid does not run.
+droiddeck_proton_x86_64() {
+  proton_tool x86-64 "$DROIDDECK_BIN" "$STEAM_ROOT"
+}
+
 # DroidDeck registers (adopts) the tools in compatibilitytools.d and applies per-game choices to
 # Steam's CompatToolMapping. droiddeck-proton-extra runs this itself after an install.
 steam_compatibility() {
   run python "$DROIDDECK_BIN/steam-compatibility" "$STEAM_ROOT" >> "$LOG_FILE" 2>&1
 }
 
-# ensure_droiddeck_proton -> PROTON_NAME, PROTON_DIR. 7th Heaven is only run with DroidDeck-Proton.
+# ensure_droiddeck_proton -> PROTON_NAME, PROTON_DIR. 7th Heaven only runs with the ARM64 build: the
+# x86-64 one has no 32-bit Vulkan guest thunk in FEX, so 32-bit FF7 exits in bgfx::Dxgi::init.
 ensure_droiddeck_proton() {
   step "Checking for DroidDeck-Proton"
-  local found free
+  local found free x86=''
   found=$(droiddeck_proton)
   if [ -z "$found" ] && [ -n "$(droiddeck_proton_folders)" ]; then
     info "DroidDeck-Proton is installed but not registered yet; registering it."
     steam_compatibility
     found=$(droiddeck_proton)
-    # It is on disk: downloading it again would not help, so say what was found instead.
-    [ -n "$found" ] || [ "$DRY_RUN" = 1 ] || die "DroidDeck-Proton is installed ($(droiddeck_proton_folders | paste -sd, -)), but 7thDroid could not use it.
-Please report this with the log: $LOG_FILE"
   fi
   if [ -z "$found" ]; then
-    [ "$DRY_RUN" = 1 ] && { warn "DroidDeck-Proton is not installed (continuing because of --dry-run)."; PROTON_NAME=DroidDeck-Proton PROTON_DIR=DroidDeck-Proton; return; }
-    warn "DroidDeck-Proton is not installed. 7th Heaven needs it."
+    x86=$(droiddeck_proton_x86_64)
+    if [ -n "$x86" ]; then
+      warn "Only the x86-64 DroidDeck-Proton is installed ($(paste -sd, - <<< "$x86")). 32-bit FINAL FANTASY VII cannot start under it: FEX has no 32-bit Vulkan thunk there."
+    elif [ -n "$(droiddeck_proton_folders)" ]; then
+      # It is on disk: downloading it again would not help, so say what was found instead.
+      die "DroidDeck-Proton is installed ($(droiddeck_proton_folders | paste -sd, -)), but 7thDroid could not use it.
+Please report this with the log: $LOG_FILE"
+    fi
+    [ "$DRY_RUN" = 1 ] && { warn "The ARM64 DroidDeck-Proton is not installed (continuing because of --dry-run)."; PROTON_NAME=DroidDeck-Proton PROTON_DIR=DroidDeck-Proton; return; }
+    [ -n "$x86" ] || warn "The ARM64 DroidDeck-Proton is not installed. 7th Heaven needs it."
     free=$(df -Pk "$STEAM_ROOT" 2>/dev/null | awk 'NR == 2 { print $4 * 1024 }')
     info "It is downloaded from github.com/Droid-Deck/DroidDeck-Proton (several hundred MB) and needs about 4 GB free${free:+; $((free / 1073741824)) GB is free}."
     if [ ! -f "$PROTON_EXTRA" ] || ! ask_yn "Install the newest DroidDeck-Proton now?" y \
@@ -207,6 +218,49 @@ pin_proton() {
     die "droiddeck-proton-run would still use ${chosen:-no Proton} for prefix $id, not $PROTON_DIR.
 DroidDeck applies the choice when Steam is closed: close Steam (or restart the DroidDeck session) and run this installer again."
   done
+}
+
+# ensure_play_proton PREFIX_ID - moves an install made with the x86-64 build over to the ARM64 one, on
+# every Play so Update or repair isn't needed. It never asks and never stops the launch: a launch from
+# Steam's 7thDroid entry happens while Steam runs, and Steam applies the request itself.
+ensure_play_proton() {
+  local id=$1 found chosen waited=0
+  found=$(droiddeck_proton)
+  if [ -z "$found" ]; then
+    if [ -n "$(droiddeck_proton_x86_64)" ]; then
+      warn "Only the x86-64 DroidDeck-Proton is installed, and 32-bit FINAL FANTASY VII cannot start under it here. Run Update or repair to install the ARM64 build."
+    elif [ -n "$(droiddeck_proton_folders)" ]; then
+      warn "DroidDeck has not registered its DroidDeck-Proton builds; run Update or repair before playing."
+    else
+      warn "DroidDeck-Proton is not installed, so FINAL FANTASY VII may not start. Run Update or repair."
+    fi
+    return 0
+  fi
+  IFS=$'\t' read -r PROTON_NAME PROTON_DIR <<< "$found"
+  chosen=$(chosen_proton "$id")
+  [ "$chosen" = "$PROTON_NAME" ] && return 0
+  if [ "$DRY_RUN" = 1 ]; then
+    info "Would switch prefix $id from ${chosen:-no Proton} to $PROTON_DIR."
+    return 0
+  fi
+  info "Prefix $id runs with ${chosen:-no Proton}; switching it to $PROTON_DIR."
+  if ! python "$LIB_DIR/proton_tool.py" request "$DROIDDECK_BIN" "$id" "$PROTON_DIR"; then
+    warn "Could not ask DroidDeck to use $PROTON_DIR for prefix $id. See $LOG_FILE."
+    return 0
+  fi
+  steam_compatibility
+  while [ $waited -lt 6 ]; do
+    chosen=$(chosen_proton "$id")
+    [ "$chosen" = "$PROTON_NAME" ] && { ok "Prefix $id runs with $PROTON_DIR."; return 0; }
+    sleep 1
+    waited=$((waited + 1))
+  done
+  if steam_running; then
+    warn "Steam has not switched to $PROTON_DIR yet (it keeps its Proton choices while it runs), so this launch may still use ${chosen:-no Proton}; $PROTON_DIR is used from the next one."
+  else
+    warn "DroidDeck has not switched to $PROTON_DIR yet, so this launch may still use ${chosen:-no Proton}; $PROTON_DIR is used from the next one. See $LOG_FILE."
+  fi
+  return 0
 }
 
 # Is a wineserver running for this compatdata's prefix?

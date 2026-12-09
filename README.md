@@ -58,10 +58,16 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
 
 ## Requirements
 
-- DroidDeck 0.6.9 through 0.7.1, with Steam set up (open it once and let it finish downloading what it needs). 7thDroid uses the DroidDeck-Proton support that arrived in 0.6.7, and its window runs on the GTK 3 for Python that DroidDeck includes from 0.6.9; on an older DroidDeck it asks you to update first. On 0.7.1 it works with DroidDeck's **Run without proot** setting on or off.
-- **Not DroidDeck 0.7.11 or newer yet.** Those builds turn on **Run without proot** and **Zero copy presentation** by default, which break 7thDroid and 7th Heaven. Use 0.7.1, or turn those two settings off, until a later release supports them.
+- DroidDeck 0.6.9 or newer, with Steam set up (open it once and let it finish downloading what it
+  needs). 7thDroid uses the DroidDeck-Proton support that arrived in 0.6.7, and its window runs on
+  the GTK 3 for Python that DroidDeck includes from 0.6.9; on an older DroidDeck it asks you to
+  update first.
+- DroidDeck 0.8.0 runs without proot, and 7thDroid uses its ARM64 DroidDeck-Proton build there. The
+  x86-64 build cannot start 32-bit FINAL FANTASY VII: FEX has no 32-bit Vulkan there, so the game
+  exits in `bgfx::Dxgi::init`. An install made with the x86-64 build switches to the ARM64 one on
+  the next Play.
 - DroidDeck-Proton. If it's missing, 7thDroid offers to install the newest release with DroidDeck's `droiddeck-proton-extra`; that needs about 4 GB free.
-- Steam closed while 7thDroid sets DroidDeck-Proton for its prefix, if that turns out to be needed (it asks).
+- Steam closed while 7thDroid sets DroidDeck-Proton for its prefix, if that turns out to be needed (it asks). Play switches an install to the ARM64 build without asking.
 
 ### Good to know
 

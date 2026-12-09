@@ -35,12 +35,11 @@ CTL="python $DD/tools/droiddeckctl"
 1. `adb devices -l`: the device must be `device` (if not, see the adb skill).
 2. `$CTL access`: `commands: true` is required for `run`; if false, ask the user to turn on
    Setup > Developer > Debugging tools (never toggle it yourself).
-3. `$CTL state`: `appVersion` must be **0.7.1** or older (0.6.9 minimum; 0.7.11 and current
-   development builds are unsupported while "Run without proot" / "Zero copy presentation" are on),
-   `session.phase`, `session.mode`. The stable 0.7.1 normally has debugging tools off, so
-   `guest`/`run`/`prefs` need a build with `agent.commands` on: either enable Setup > Developer >
-   Debugging tools on 0.7.1 itself, or use the debuggable `.dev` package
-   (`export DROIDDECK_PACKAGE=com.droiddeck.launcher.dev`). A `.dev` session's prefs must keep
+3. `$CTL state`: `appVersion` must be **0.6.9 or newer**; 0.8.0 is the current target and is
+   proot-less by design (7thDroid uses the ARM64 DroidDeck-Proton build there). Check
+   `session.phase`, `session.mode`. `guest`/`run`/`prefs` need a debug build with `agent.commands`
+   on: on 0.8.0 enable Setup > Developer > Debugging tools, which the test device already has. A
+   debuggable `.dev` package uses `export DROIDDECK_PACKAGE=com.droiddeck.launcher.dev` and must keep
    `nativeUserland=false`, `zeroCopy.lxqt=false`, `zeroCopy.steam=false`. `$CTL access` reports
    `commands: true` when the current package can be driven.
 4. What's deployed: `adb shell cat /sdcard/Download/7thDroid-dev/.deployed` (version, branch, commit,
@@ -117,6 +116,9 @@ logs or anything else in Downloads.
 
 Only when the user asks: it starts FINAL FANTASY VII from the user's real install.
 
+- Run Play in a tile-like `run` session (`$CTL run /usr/bin/bash <tree>/7thdroid.sh --play --yes`,
+  or the app tile), not inside a desktop session: in an LXQt desktop session the game runs with no
+  visible window and AppWrapper never initializes, so `AppLoader.log` stops at "AppLoader init log".
 - **Play with mods** / **Play without mods** in the app is the path users take
   (`--play`, `--play --vanilla`; `--play --dry-run` needs no permission). In game, `input pad b`
   (Circle) confirms and `input pad a` (Cross) cancels; `input pad y` opens the field menu.
@@ -126,7 +128,8 @@ Only when the user asks: it starts FINAL FANTASY VII from the user's real instal
   `python3 lib/steam_shortcut.py gameid "$HOME/.local/share/7thdroid/7thDroid.sh" 7thDroid`), play
   from the app that opens, then read `launch.log`. The Play tab says "Steam overlay and achievements
   on" when the app sees it is under Steam. Quitting the app ends a Steam session opened this way
-  (DroidDeck's **Return to launcher after a game**). The stable 0.7.1 agent has no `library` command.
+  (DroidDeck's **Return to launcher after a game**). The 0.8.0 agent has the `library` command (0.7.1
+  does not).
 - To end the game from a script, kill the `ff7_en.exe` process in the guest. The app comes back and
   restores `FFNx.toml`; `launch.log` then records exit status 1.
 
