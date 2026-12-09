@@ -264,6 +264,29 @@ class GamePrepareTest(unittest.TestCase):
             self.assertEqual(f.read(), b"end")
         self.assertEqual(launch.game_prepare(self.prefix.shop)["movies"], [])
 
+    def test_ffnx_hext_folder_is_removed_before_a_start(self):
+        hext = os.path.join(self.prefix.game, "hext")
+        self.prefix.touch(hext, "ff7", "en", "FFNx.BATTLE.fullscreen.txt", data=b"6CF6CB = F4")
+        report = launch.game_prepare(self.prefix.shop, dry_run=True)
+        self.assertEqual(report["hext"], "would-remove")
+        self.assertTrue(os.path.isdir(hext))
+        report = launch.game_prepare(self.prefix.shop)
+        self.assertEqual(report["hext"], "removed")
+        self.assertFalse(os.path.exists(hext))
+        self.assertEqual(launch.game_prepare(self.prefix.shop)["hext"], "none")
+
+    def test_ffnx_hext_folder_is_removed_for_a_vanilla_start_too(self):
+        hext = os.path.join(self.prefix.game, "hext")
+        self.prefix.touch(hext, "ff7", "en", "FFNx._GLOBALS.txt", data=b"")
+        self.assertEqual(launch.game_prepare(self.prefix.shop, vanilla=True)["hext"], "removed")
+        self.assertFalse(os.path.exists(hext))
+
+    def test_hext_files_in_mods_are_left_alone(self):
+        mod = os.path.join(self.prefix.game, "mods", "Textures", "hext")
+        self.prefix.touch(mod, "ff7", "en", "x.txt", data=b"")
+        launch.game_prepare(self.prefix.shop)
+        self.assertTrue(os.path.isdir(mod))
+
     def test_missing_workingdir_has_a_clear_error(self):
         import shutil
         shutil.rmtree(os.path.join(self.prefix.top, "ff7"))

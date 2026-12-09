@@ -100,6 +100,26 @@ def create_missing_directories(folder, dry_run=False):
     return created
 
 
+def remove_hext(folder, dry_run=False):
+    """Delete FFNx's `hext` folder from the game folder, as 7th Heaven does at every launch.
+
+    FFNx ships hext patches for the stock game code. A mod that moves that code (Enhanced Stock
+    UI's battle view does) is overwritten by them and the game halts at the end of the first
+    battle. 7th Heaven removes the folder before each launch for this reason.
+    Returns "removed", "would-remove" or "none".
+    """
+    path = os.path.join(folder, "hext")
+    if os.path.islink(path):
+        if not dry_run:
+            os.remove(path)
+        return "would-remove" if dry_run else "removed"
+    if not os.path.isdir(path):
+        return "none"
+    if not dry_run:
+        shutil.rmtree(path)
+    return "would-remove" if dry_run else "removed"
+
+
 def english_installed(folder):
     """7th Heaven's `IsEnglishGameInstalled`: mods only work with the English field archive."""
     return os.path.isfile(os.path.join(folder, "data", "field", "flevel.lgp"))
@@ -368,6 +388,7 @@ def game_prepare(shop, dry_run=False, vanilla=False):
         "directories": create_missing_directories(folder, dry_run),
         "4gb": patch,
         "input": copy_input_config(shop, folder, dry_run),
+        "hext": remove_hext(folder, dry_run),
     }
     report["movies"], report["movies_error"] = copy_movies(folder, dry_run)
     if report["english"] == "missing" and mods:
@@ -510,6 +531,9 @@ def main(argv=None):
             print("4 GB patch: %s" % {"patched": "applied", "already": "already applied",
                                       "dry-run": "would apply",
                                       "not-pe": "not a Windows executable"}[report["4gb"]])
+            if report["hext"] != "none":
+                print("FFNx hext patches: %s" % {"removed": "removed",
+                                                 "would-remove": "would remove"}[report["hext"]])
             print("Input configuration: %s" % {
                 "copied": "copied", "current": "already the selected preset",
                 "dry-run": "would copy", "none": "no selection in 7th Heaven's settings",

@@ -14,8 +14,9 @@ exits.
 
 Each start first prepares the game folder: the 2026 and GOG releases' executables, the 4 GB patch, the
 mod folders, the selected controls preset, and any movies the 2026 release keeps under
-`data/lang-*/movies`. For a 1998 install it also exposes a labelled `FF7DISC1` CD drive, so the game's
-disc check passes without a disc.
+`data/lang-*/movies`. FFNx's `hext` folder is deleted from the game folder, as 7th Heaven does at every
+start: those patches fit the stock game code and break mods that move it. For a 1998 install it also
+exposes a labelled `FF7DISC1` CD drive, so the game's disc check passes without a disc.
 
 The installer assembles a 1998 game from images (`.cue`, `.bin` or `.iso`) or copied folders of the
 Install Disc and play discs, movies included. The stock executables are kept in `7H2.0-BACKUP`, 7th

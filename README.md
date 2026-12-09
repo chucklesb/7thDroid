@@ -85,7 +85,9 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
   as `ff7input.cfg.7thdroid-bak`). For the 2026 Steam and GOG releases it copies the game's executables from
   `ff7/resources/ff7_1.02` into `ff7/workingdir`. Steam copies also get `steam_appid.txt` (3837340 for the
   2026 release, 39140 for the 2013 one). A 1998 install also gets the game's paths, graphics driver, sound
-  and volume registry values.
+  and volume registry values. FFNx's own `hext` folder is deleted from the game folder at every start, as
+  7th Heaven does: its patches target the stock game code and would overwrite mods that move it, such as
+  Enhanced Stock UI's battle view.
 - **FFNx settings:** the **Settings** tab's graphics, controls, speed hack and debug choices are written to
   `FFNx.toml` just before each launch, so they replace what the file had for those keys; everything else in
   it is kept. Graphics API **Auto** means Vulkan, since FFNx's own Auto picks Direct3D 12 and crashes under
