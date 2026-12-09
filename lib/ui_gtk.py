@@ -433,10 +433,16 @@ class Window:
         self.landscape = landscape
         self.relayout(width, changed)
 
+    def column_width(self, width=None):
+        """How wide a page's column is in a window WIDTH wide."""
+        width = width or self.win.get_allocated_width()
+        margin = self.px(32 if self.landscape else 18)
+        return min(width - 2 * margin, self.px(1150))
+
     def relayout(self, width=None, orientation_changed=True):
         width = width or self.win.get_allocated_width()
         margin = self.px(32 if self.landscape else 18)
-        column = min(width - 2 * margin, self.px(1150))
+        column = self.column_width(width)
         # The tabs need the whole header in a narrow window, so the title makes way for them.
         self.title.set_visible(not self.tabs or width >= self.px(820))
         # Side margins, not a width request: long wrapped text would otherwise widen the column.

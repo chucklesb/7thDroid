@@ -24,8 +24,7 @@ import gi  # noqa: E402
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-gi.require_version("GdkPixbuf", "2.0")
-from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 import launch  # noqa: E402
 import ui_gtk  # noqa: E402
@@ -33,6 +32,7 @@ from manager import (catalog, catalog_store, controls, download, game_install, i
                      paths, prefs, workshop)  # noqa: E402
 from manager.model import OptionValue  # noqa: E402
 from ui_gtk import label, styled  # noqa: E402
+import preview_gtk  # noqa: E402
 
 APP_NAME = "7thDroid"
 NOT_SET_UP = "%s isn't set up yet." % APP_NAME
@@ -1839,7 +1839,6 @@ class App(ui_gtk.Window):
 
     def _catalog_info(self, mod, installed):
         rows = [
-            ("Name", mod.name or mod.id),
             ("Author", mod.author or "Unknown"),
             ("Release date", mod.latest.release_date or "Unknown"),
             ("Category", mod.category or "Unknown"),
@@ -1884,16 +1883,10 @@ class App(ui_gtk.Window):
                 donation.set_tooltip_text(mod.donation_link)
                 link_buttons.append(donation)
             content.append(self.buttons(*link_buttons))
-        content.append(self.section("Preview"))
-        image = Gtk.Image()
-        image.set_halign(Gtk.Align.START)
         if mod.latest.preview_image.lower().startswith(("http://", "https://")):
-            content.append(image)
-            self._load_preview(mod.latest.preview_image, image)
-            content.append(self.button("View full screenshot",
-                                       lambda: self.show_catalog_screenshot(mod.id)))
-        else:
-            content.append(label("No preview image.", "muted"))
+            preview = preview_gtk.Preview(self.preview_bounds)
+            content += [self.section("Preview"), preview]
+            self._load_preview(mod.latest.preview_image, preview)
         if installed is not None:
             content.append(self.button("Updates: %s" % (installed.update_type or "Notify"),
                                        lambda: self.show_update_type(mod.id)))
@@ -1951,44 +1944,17 @@ class App(ui_gtk.Window):
                 missing.append(requirement.description or requirement.mod_id)
         return missing
 
-    def show_catalog_screenshot(self, mod_id):
-        mod = self.catalog_cache().mod(mod_id)
-        if mod is None:
-            self.show_catalogs()
-            return
-        content = [label(mod.name or mod.id, "page-title"), self.section("Screenshot")]
-        image = Gtk.Image()
-        image.set_halign(Gtk.Align.CENTER)
-        content.append(image)
-        if mod.latest.preview_image.lower().startswith(("http://", "https://")):
-            self._load_preview(mod.latest.preview_image, image, max_width=1000)
-        else:
-            content.append(label("No preview image.", "muted"))
-        self.page_with_back("Screenshot", content, back_text="← Back to the mod",
-                            back=lambda: self.show_catalog_mod(mod_id))
-        self.on_cancel = lambda: self.show_catalog_mod(mod_id)
+    def preview_bounds(self):
+        """The room a preview picture has: the page's width, and most of the window's height."""
+        return self.column_width(), int(self.win.get_allocated_height() * 0.7)
 
-    def _load_preview(self, url, image, max_width=520):
+    def _load_preview(self, url, preview):
         def worker():
             try:
                 data = catalog_store.fetch_url(url, timeout=20)
             except Exception:
-                return
-            def apply():
-                try:
-                    loader = GdkPixbuf.PixbufLoader()
-                    loader.write(data)
-                    loader.close()
-                    pixbuf = loader.get_pixbuf()
-                except Exception:
-                    return False
-                if pixbuf is not None and image.get_mapped():
-                    width = min(pixbuf.get_width(), max_width)
-                    height = max(1, int(pixbuf.get_height() * width / pixbuf.get_width()))
-                    image.set_from_pixbuf(pixbuf.scale_simple(
-                        width, height, GdkPixbuf.InterpType.BILINEAR))
-                return False
-            GLib.idle_add(apply)
+                data = None
+            GLib.idle_add(preview.show_data, data)
         threading.Thread(target=worker, daemon=True).start()
 
     # ---- downloads --------------------------------------------------------------------------

@@ -30,7 +30,8 @@ and delete a profile. Play loads the current one. The current profile can't be d
 refresh fetches each catalog once and keeps the last good copy when one fails. Search matches names,
 authors, tags, categories and languages. **Filter** narrows by category, game language, installed state
 or update available; **Sort** orders by name, author, release date, category or size. Opening a mod
-shows its details, description, release notes, links, a preview and any requirement warnings.
+shows its details, description, release notes, links, any requirement warnings and, when the mod
+provides one, a preview; animated previews play.
 **Install**/**Update** downloads from its HTTP or Google Drive link with a progress bar and a cancel
 button while the rest of the app stays usable. Mega links are not supported yet.
 
