@@ -1,0 +1,60 @@
+{
+  "patches": [
+    {
+      "file": "FF7Config.exe",
+      "from": "3f643aab7e11228460426e62e1a6ac06b915faf6",
+      "to": "9a04444d25d10c0962a60391f7fe1d0565beb0a1",
+      "patch": "us-FF7Config.exe.bd",
+      "note": "English (US, Europe) 1.00 to English 1.02"
+    },
+    {
+      "file": "FF7Config.exe",
+      "from": "5e48e136b1bdf5b1ca07e2b349979f2a080e12c5",
+      "to": "9a04444d25d10c0962a60391f7fe1d0565beb0a1",
+      "patch": "fr-FF7Config.exe.bd",
+      "note": "French 1.00 to English 1.02 (French discs are converted to English)"
+    },
+    {
+      "file": "FF7Config.exe",
+      "from": "a3816570a1a4f963e3eae3c58783248df92934ff",
+      "to": "9a04444d25d10c0962a60391f7fe1d0565beb0a1",
+      "patch": "de-FF7Config.exe.bd",
+      "note": "German 1.00 to English 1.02 (German discs are converted to English)"
+    },
+    {
+      "file": "FF7Config.exe",
+      "from": "041d0a92664050e6fc7abdfe18267de9653ea778",
+      "to": "9a04444d25d10c0962a60391f7fe1d0565beb0a1",
+      "patch": "es-FF7Config.exe.bd",
+      "note": "Spanish 1.00 to English 1.02 (Spanish discs are converted to English)"
+    },
+    {
+      "file": "ff7.exe",
+      "from": "4eecaf14f30e8b0cc87b88c943f1119b567452d7",
+      "to": "141822081b3f24ea70be35d59449e0ca098881e3",
+      "patch": "us-ff7.exe.bd",
+      "note": "English (US, Europe) 1.00 to English 1.02"
+    },
+    {
+      "file": "ff7.exe",
+      "from": "478e219d2a84d1f065d1ac37bbe99fdc1aa817bf",
+      "to": "141822081b3f24ea70be35d59449e0ca098881e3",
+      "patch": "fr-ff7.exe.bd",
+      "note": "French 1.00 to English 1.02 (French discs are converted to English)"
+    },
+    {
+      "file": "ff7.exe",
+      "from": "37a1cd4c3a16d8f1013952879e4e9c6764b9b588",
+      "to": "141822081b3f24ea70be35d59449e0ca098881e3",
+      "patch": "de-ff7.exe.bd",
+      "note": "German 1.00 to English 1.02 (German discs are converted to English)"
+    },
+    {
+      "file": "ff7.exe",
+      "from": "7af5eeff46aaeb9f12bbdb9d005c7187c938746c",
+      "to": "141822081b3f24ea70be35d59449e0ca098881e3",
+      "patch": "es-ff7.exe.bd",
+      "note": "Spanish 1.00 to English 1.02 (Spanish discs are converted to English)"
+    }
+  ]
+}

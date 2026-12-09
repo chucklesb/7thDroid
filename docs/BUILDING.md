@@ -70,6 +70,19 @@ The native loader is what Play uses unless `SEVENTHDROID_LOADER=legacy` is set. 
 `assets/loader/dinput.dll` (not in git; copy `result/dinput.dll` there for a source checkout), or at the
 path in `SEVENTHDROID_LOADER_DLL`.
 
+## The 1998 patch diffs
+
+`assets/patches` holds the binary diffs that turn a 1998 disc's `ff7.exe` and `FF7Config.exe` into the
+1.02 English files, and `manifest.json`, which lists each diff with the SHA-1 of the file it applies to and
+of the file it makes. To add one, run the developer tool with your own copies of both files:
+
+```bash
+python3 tools/make_patch.py ORIGINAL TARGET ID "what it is"
+```
+
+It writes `assets/patches/ID-<name>.bd`, checks that applying the diff gives back TARGET exactly, and
+updates the manifest. Neither file is stored.
+
 ## The AppImage
 
 ```bash

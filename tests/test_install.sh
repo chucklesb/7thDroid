@@ -439,9 +439,24 @@ echo "1998 CD-ROM assembled from the four discs"
 fixture
 four_discs "$T"
 # A previous install's state must not redirect the patch away from --game-dir.
-mkdir -p "$T/fakecompat/pfx/drive_c/7th Heaven/Resources/FF7_1.02_Eng_Patch" "$T/other"
-printf 'patched exe' > "$T/fakecompat/pfx/drive_c/7th Heaven/Resources/FF7_1.02_Eng_Patch/ff7.exe"
-printf 'patched config' > "$T/fakecompat/pfx/drive_c/7th Heaven/Resources/FF7_1.02_Eng_Patch/FF7Config.exe"
+mkdir -p "$T/fakecompat" "$T/other"
+# the 1.02 patch table is the test's own: the fixture's "stock exe" becomes "patched exe"
+PYTHONPATH="$REPO/lib" python3 - "$T/patches" <<'PY'
+import hashlib, json, os, sys
+from manager import binpatch
+root = sys.argv[1]
+os.makedirs(root)
+entries = []
+for name, old, new in (("ff7.exe", b"stock exe", b"patched exe"),
+                       ("FF7Config.exe", b"stock config", b"patched config")):
+    with open(os.path.join(root, name + ".bd"), "wb") as f:
+        f.write(binpatch.make(old, new))
+    entries.append({"file": name, "from": hashlib.sha1(old).hexdigest(),
+                    "to": hashlib.sha1(new).hexdigest(), "patch": name + ".bd", "note": "test"})
+with open(os.path.join(root, "manifest.json"), "w") as f:
+    json.dump({"patches": entries}, f)
+PY
+export SEVENTHDROID_PATCH_DIR=$T/patches
 printf 'keep' > "$T/other/ff7.exe"
 mkdir -p "$T/.local/share/7thdroid"
 printf 'COMPATDATA=%s\nGAME_DIR=%s\n' "$T/fakecompat" "$T/other" > "$T/.local/share/7thdroid/install.env"
@@ -449,7 +464,9 @@ check "assemble succeeds" logged "$T/out.log" bash "$REPO/7thdroid.sh" --assembl
 check "game assembled" test -f "$T/game/ff7.exe" -a -f "$T/game/data/field/flevel.lgp"
 check "movies copied" test -f "$T/game/data/movies/bike.avi"
 check "patch went to the target" test "$(cat "$T/game/ff7.exe")" = "patched exe"
-check "stock executables kept" test "$(cat "$T/game/"7H2.0-BACKUP/*/patch/ff7.exe)" = "stock exe"
+check "the config was patched too" test "$(cat "$T/game/FF7Config.exe")" = "patched config"
+check "stock executables kept" test "$(cat "$T/game/"7H2.0-BACKUP/*/ff7.exe)" = "stock exe"
+unset SEVENTHDROID_PATCH_DIR
 check "the installed game was not patched" test "$(cat "$T/other/ff7.exe")" = keep
 check "7th Heaven is not installed" test ! -e "$(own_prefix)"
 cleanup

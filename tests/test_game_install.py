@@ -1,5 +1,7 @@
 """Tests for assembling a 1998 PC install from the Install Disc and play discs."""
 
+import hashlib
+import json
 import os
 import shutil
 import sys
@@ -11,7 +13,7 @@ LIB = os.path.join(REPO, "lib")
 sys.path.insert(0, LIB)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from manager import game_install, lgp  # noqa: E402
+from manager import binpatch, game_install, lgp  # noqa: E402
 from test_disc import make_iso  # noqa: E402
 
 
@@ -20,6 +22,22 @@ def write(path, data=b"data"):
     with open(path, "wb") as f:
         f.write(data)
     return path
+
+
+def sha1(data):
+    return hashlib.sha1(data).hexdigest()
+
+
+def patch_folder(root, pairs):
+    """A patch table that turns each (file, original, patched) into its patched bytes."""
+    entries = []
+    for number, (name, original, patched) in enumerate(pairs):
+        patch_name = "%d.bd" % number
+        write(os.path.join(root, patch_name), binpatch.make(original, patched))
+        entries.append({"file": name, "from": sha1(original), "to": sha1(patched),
+                        "patch": patch_name, "note": "test"})
+    write(os.path.join(root, "manifest.json"), json.dumps({"patches": entries}).encode())
+    return root
 
 
 def install_folder(root, language=None):
@@ -44,11 +62,11 @@ class InstallTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             source = install_folder(os.path.join(d, "install"))
             play = play_folder(os.path.join(d, "disc3"))
-            patched = os.path.join(d, "patched")
-            write(os.path.join(patched, "ff7.exe"), b"patched exe")
-            write(os.path.join(patched, "FF7Config.exe"), b"patched config")
+            patches = patch_folder(os.path.join(d, "patches"), [
+                ("ff7.exe", b"stock exe", b"patched exe"),
+                ("FF7Config.exe", b"stock config", b"patched config")])
             target = os.path.join(d, "games", "FINAL FANTASY VII")
-            report = game_install.install_from_discs(target, source, [play], patched)
+            report = game_install.install_from_discs(target, source, [play], patches)
             self.assertEqual(report["patched"], ["ff7.exe", "FF7Config.exe"])
             self.assertIn("bike.avi", report["movies"])
             self.assertIn("ending2.avi", report["movies"])
@@ -63,6 +81,51 @@ class InstallTest(unittest.TestCase):
             self.assertTrue(os.path.isdir(os.path.join(target, "direct", "world")))
             self.assertTrue(os.path.isdir(os.path.join(target, "mods", "Textures")))
             self.assertTrue(os.path.isfile(os.path.join(target, "data", "movies", "bike.avi")))
+
+    def test_an_unknown_executable_is_left_as_it_is(self):
+        with tempfile.TemporaryDirectory() as d:
+            source = install_folder(os.path.join(d, "install"))
+            patches = patch_folder(os.path.join(d, "patches"), [
+                ("ff7.exe", b"another build", b"patched exe")])
+            target = os.path.join(d, "target")
+            report = game_install.install_from_discs(target, source, [], patches)
+            self.assertEqual(report["patched"], [])
+            self.assertEqual(report["unpatched"], ["ff7.exe", "FF7Config.exe"])
+            with open(os.path.join(target, "ff7.exe"), "rb") as f:
+                self.assertEqual(f.read(), b"stock exe")
+
+    def test_patching_an_installed_game_keeps_the_originals_and_is_repeatable(self):
+        with tempfile.TemporaryDirectory() as d:
+            patches = patch_folder(os.path.join(d, "patches"), [
+                ("ff7.exe", b"stock exe", b"patched exe"),
+                ("FF7Config.exe", b"stock config", b"patched config")])
+            game = os.path.join(d, "game")
+            write(os.path.join(game, "ff7.exe"), b"stock exe")
+            write(os.path.join(game, "FF7config.exe"), b"stock config")  # the case differs
+            backup = os.path.join(d, "backup")
+            report = game_install.apply_english_patch(game, patches, backup)
+            self.assertEqual(report["patched"], ["ff7.exe", "FF7Config.exe"])
+            with open(os.path.join(game, "ff7.exe"), "rb") as f:
+                self.assertEqual(f.read(), b"patched exe")
+            with open(os.path.join(game, "FF7config.exe"), "rb") as f:
+                self.assertEqual(f.read(), b"patched config")
+            with open(os.path.join(backup, "ff7.exe"), "rb") as f:
+                self.assertEqual(f.read(), b"stock exe")
+            again = game_install.apply_english_patch(game, patches, backup)
+            self.assertEqual(again, {"patched": [], "current": ["ff7.exe", "FF7Config.exe"],
+                                     "unknown": []})
+
+    def test_a_patch_that_does_not_give_its_hash_changes_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            patches = patch_folder(os.path.join(d, "patches"), [
+                ("ff7.exe", b"stock exe", b"patched exe")])
+            write(os.path.join(patches, "0.bd"), binpatch.make(b"stock exe", b"something else"))
+            game = os.path.join(d, "game")
+            write(os.path.join(game, "ff7.exe"), b"stock exe")
+            with self.assertRaises(game_install.GameInstallError):
+                game_install.apply_english_patch(game, patches)
+            with open(os.path.join(game, "ff7.exe"), "rb") as f:
+                self.assertEqual(f.read(), b"stock exe")
 
     def test_battle_files_in_a_language_folder_are_put_in_place(self):
         with tempfile.TemporaryDirectory() as d:
@@ -93,6 +156,34 @@ class InstallTest(unittest.TestCase):
             self.assertEqual(report["language"], "fr")
             self.assertGreaterEqual(report["converted"], 1)
             self.assertTrue(os.path.isfile(os.path.join(target, "data", "field", "flevel.lgp")))
+
+    def test_disc_names_in_mixed_case_are_found(self):
+        # The German disc spells GCHOCOBO.lgp and KERNEL2.bin in mixed case.
+        with tempfile.TemporaryDirectory() as d:
+            source = install_folder(os.path.join(d, "install"), language="g")
+            minigame = os.path.join(source, "data", "minigame")
+            write(os.path.join(minigame, "GCHOCOBO.lgp"), b"german chocobo")
+            os.rename(os.path.join(source, "data", "kernel", "kernel2.bin"),
+                      os.path.join(source, "data", "kernel", "KERNEL2.bin"))
+            target = os.path.join(d, "target")
+            report = game_install.install_from_discs(target, source, [])
+            self.assertEqual(report["language"], "de")
+            with open(os.path.join(target, "data", "minigame", "chocobo.lgp"), "rb") as f:
+                self.assertEqual(f.read(), b"german chocobo")
+
+    def test_language_is_found_when_its_field_archive_is_capitalised(self):
+        # The Spanish disc spells Sflevel.lgp and SCHOCOBO.lgp with a capital.
+        with tempfile.TemporaryDirectory() as d:
+            source = install_folder(os.path.join(d, "install"), language="s")
+            os.rename(os.path.join(source, "data", "field", "sflevel.lgp"),
+                      os.path.join(source, "data", "field", "Sflevel.lgp"))
+            write(os.path.join(source, "data", "minigame", "SCHOCOBO.lgp"), b"spanish chocobo")
+            target = os.path.join(d, "target")
+            report = game_install.install_from_discs(target, source, [])
+            self.assertEqual(report["language"], "es")
+            self.assertTrue(os.path.isfile(os.path.join(target, "data", "field", "flevel.lgp")))
+            with open(os.path.join(target, "data", "minigame", "chocobo.lgp"), "rb") as f:
+                self.assertEqual(f.read(), b"spanish chocobo")
 
     def test_condor_graphics_can_be_added_after_assembly(self):
         with tempfile.TemporaryDirectory() as d:

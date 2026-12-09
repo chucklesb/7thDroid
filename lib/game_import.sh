@@ -63,8 +63,11 @@ print("Stock executables: " + r["backup"])'
   ok "FINAL FANTASY VII (1998) assembled."
 }
 
+# apply_1998_patch GAME COMPATDATA - the 1.02 English executables from the diffs in assets/patches. A
+# game assembled from discs has them already; a 1998 folder that was installed some other way gets
+# them here. The originals go to 7H2.0-BACKUP.
 apply_1998_patch() {
-  local game=$1 compat=$2 patched resources
+  local game=$1 compat=$2 resources result
   [ "$DRY_RUN" != 1 ] || return 0
   # The discs were assembled before 7th Heaven's translated Fort Condor graphics were there.
   resources="$compat/pfx/drive_c/7th Heaven/Resources/Languages"
@@ -72,11 +75,16 @@ apply_1998_patch() {
     python "$LIB_DIR/manager/game_install.py" condor --target "$game" --resources "$resources" >/dev/null \
       || warn "Could not add the English Fort Condor graphics."
   fi
-  patched="$compat/pfx/drive_c/7th Heaven/Resources/FF7_1.02_Eng_Patch"
-  [ -d "$patched" ] || return 0
-  step "Applying 7th Heaven's 1.02 English files"
-  python "$LIB_DIR/manager/game_install.py" patch --target "$game" --patched "$patched" >/dev/null \
-    || warn "Could not apply the 1.02 English files."
+  result=$(python "$LIB_DIR/manager/game_install.py" patch --target "$game") \
+    || { warn "Could not apply the 1.02 English files."; return 0; }
+  python3 -I -c '
+import json, sys
+r = json.loads(sys.argv[1])
+if r["patched"]:
+    print("Patched to 1.02: " + ", ".join(r["patched"]))
+if r["unknown"]:
+    print("Not a build 7thDroid has a 1.02 patch for, left as it is: " + ", ".join(r["unknown"]))
+' "$result" | while IFS= read -r line; do info "$line"; done
 }
 
 # A folder holding a 1998 disc: its root has the installer, or a play disc's FF7 folder.

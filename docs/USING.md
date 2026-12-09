@@ -19,9 +19,12 @@ start: those patches fit the stock game code and break mods that move it. For a 
 exposes a labelled `FF7DISC1` CD drive, so the game's disc check passes without a disc.
 
 The installer assembles a 1998 game from images (`.cue`, `.bin` or `.iso`) or copied folders of the
-Install Disc and play discs, movies included. The stock executables are kept in `7H2.0-BACKUP`, 7th
-Heaven's patched 1.02 files are applied, and French, German and Spanish discs are converted to English
-file names, so the English executable and mods work with them.
+Install Disc and play discs, movies included. The stock executables are kept in `7H2.0-BACKUP`, and
+7thDroid turns them into the 1.02 English `ff7.exe` and `FF7Config.exe` with small binary diffs
+(`assets/patches`; see [LOADER.md](LOADER.md)). A diff applies only to the exact original file it was made
+from and is checked afterwards, so a modified or unknown executable is left as it is. French, German and
+Spanish discs are converted to English file names, so the English executable and mods work with them.
+The patch table knows the English (US and Europe), French, German and Spanish originals.
 
 **Installed mods** shows the current profile and everything in it: each mod's version, load order,
 category, whether it is active, and mods whose files are missing. Open a mod to **Enable** or

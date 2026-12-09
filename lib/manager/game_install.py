@@ -2,12 +2,13 @@
 
 The Install Disc holds the game files and core data; the three play discs hold the movies.
 This is the deterministic part of 7th Heaven's Game Converter: assemble a clean install in a
-moddable folder, keep the stock executables in `7H2.0-BACKUP`, and put 7th Heaven's patched
-1.02 English executable and config in place.
+moddable folder, keep the stock executables in `7H2.0-BACKUP`, and turn them into the 1.02
+English executable and config with the binary diffs in `assets/patches` (see `binpatch`).
 """
 
 import argparse
 import glob
+import hashlib
 import json
 import os
 import shutil
@@ -15,10 +16,10 @@ import sys
 import time
 
 if __package__:
-    from . import disc, lgp, movies
+    from . import binpatch, disc, lgp, movies
 else:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from manager import disc, lgp, movies
+    from manager import binpatch, disc, lgp, movies
 
 
 class GameInstallError(Exception):
@@ -80,6 +81,17 @@ def _ci_file(folder, name):
         if entry.casefold() == wanted and os.path.isfile(os.path.join(folder, entry)):
             return os.path.join(folder, entry)
     return None
+
+
+def _ci_relative(root, relative):
+    """The file at RELATIVE (a path with `/`) under ROOT, matching every part without regard to case."""
+    folder = root
+    parts = relative.split("/")
+    for part in parts[:-1]:
+        folder = _ci_dir(folder, part)
+        if folder is None:
+            return None
+    return _ci_file(folder, parts[-1])
 
 
 def _ci_dir(folder, name):
@@ -226,7 +238,8 @@ def find_discs(path):
 def detect_language(folder):
     """fr, de or es from the language field archives, or an empty string."""
     for language, marker in LANGUAGE_MARKERS.items():
-        if os.path.isfile(os.path.join(folder, *marker.split("/"))):
+        found = _ci_relative(folder, marker)
+        if found and os.path.isfile(found):
             return language
     return ""
 
@@ -330,10 +343,12 @@ def convert_to_english(target, language=None, backup=None, progress=None, resour
     ]
     converted = []
     for folder, source_name, target_name in copies:
-        source = os.path.join(data, folder, source_name)
-        destination = os.path.join(data, folder, target_name)
-        if not os.path.isfile(source):
+        # the discs spell names in mixed case (`GCHOCOBO.lgp`); the files are found without regard to it
+        source = _ci_file(os.path.join(data, folder), source_name)
+        if source is None:
             continue
+        destination = _ci_file(os.path.join(data, folder), target_name) \
+            or os.path.join(data, folder, target_name)
         if os.path.isfile(destination):
             shutil.copy2(destination, os.path.join(backup, target_name))
         shutil.copy2(source, destination)
@@ -350,10 +365,11 @@ def convert_to_english(target, language=None, backup=None, progress=None, resour
     ]
     condor_trans = os.path.join(resources_dir, "Condor_Tran") if resources_dir else ""
     for folder, source_name, target_name, rename in repacks:
-        source = os.path.join(data, folder, source_name)
-        destination = os.path.join(data, folder, target_name)
-        if not os.path.isfile(source):
+        source = _ci_file(os.path.join(data, folder), source_name)
+        if source is None:
             continue
+        destination = _ci_file(os.path.join(data, folder), target_name) \
+            or os.path.join(data, folder, target_name)
         if os.path.isfile(destination):
             shutil.copy2(destination, os.path.join(backup, target_name))
         overlay = None
@@ -376,30 +392,86 @@ def translate_condor(target, resources_dir):
         return False
     prefix = LANGUAGE_PARTS[language][0]
     folder = os.path.join(target, "data", "minigame")
-    return _convert_lgp(os.path.join(folder, prefix + "condor.lgp"),
-                        os.path.join(folder, "condor.lgp"),
+    source = _ci_file(folder, prefix + "condor.lgp")
+    if source is None:
+        return False
+    return _convert_lgp(source,
+                        _ci_file(folder, "condor.lgp") or os.path.join(folder, "condor.lgp"),
                         lambda name: _rename_condor(name, prefix),
                         overlay=lgp.entries_from_folder(textures))
 
 
-def apply_english_patch(target, patched_dir):
-    """Copy 7th Heaven's patched 1.02 English executables into TARGET, keeping the old ones."""
-    if not patched_dir or not os.path.isdir(patched_dir):
-        return []
+# SEVENTHDROID_PATCH_DIR lets tests use their own table; the real one is in assets/patches.
+PATCH_DIR = os.environ.get("SEVENTHDROID_PATCH_DIR") or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "assets", "patches")
+PATCHED_FILES = ("ff7.exe", "FF7Config.exe")
+
+
+def load_patches(patch_dir=None):
+    """The patch table: dicts with `file`, `from` and `to` (SHA-1 hex), `patch` (a path) and `note`."""
+    patch_dir = patch_dir or PATCH_DIR
+    try:
+        with open(os.path.join(patch_dir, "manifest.json"), encoding="utf-8") as f:
+            entries = json.load(f)["patches"]
+    except (OSError, ValueError, KeyError) as e:
+        raise GameInstallError("The 1.02 patch table is missing or damaged (%s)." % e) from e
+    for entry in entries:
+        entry["patch"] = os.path.join(patch_dir, entry["patch"])
+    return entries
+
+
+def _file_sha1(path):
+    digest = hashlib.sha1()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def apply_english_patch(target, patch_dir=None, backup=None):
+    """Turn TARGET's original `ff7.exe` and `FF7Config.exe` into the 1.02 English files.
+
+    Each file is matched by its SHA-1 against the patch table, patched in memory and written only
+    when the result has the expected SHA-1. A file already at 1.02 is left alone, and so is one
+    that no patch knows (another language, or a file that was modified); both are reported. BACKUP,
+    a folder, receives the originals that were replaced.
+
+    Returns {"patched": [...], "current": [...], "unknown": [...]} of file names.
+    """
     target = os.path.abspath(os.fspath(target))
-    backup = os.path.join(target, "7H2.0-BACKUP", time.strftime("%Y%m%d%H%M%S"), "patch")
-    os.makedirs(backup, exist_ok=True)
-    patched = []
-    for name in ("ff7.exe", "FF7Config.exe"):
-        source = _ci_file(patched_dir, name)
-        if source is None:
+    entries = load_patches(patch_dir)
+    report = {"patched": [], "current": [], "unknown": []}
+    for name in PATCHED_FILES:
+        path = _ci_file(target, name)
+        if path is None:
             continue
-        destination = os.path.join(target, name)
-        if os.path.isfile(destination):
-            shutil.copy2(destination, os.path.join(backup, name))
-        shutil.copy2(source, destination)
-        patched.append(name)
-    return patched
+        sha = _file_sha1(path)
+        if any(entry["file"] == name and entry["to"] == sha for entry in entries):
+            report["current"].append(name)
+            continue
+        entry = next((e for e in entries if e["file"] == name and e["from"] == sha), None)
+        if entry is None:
+            report["unknown"].append(name)
+            continue
+        with open(path, "rb") as f:
+            original = f.read()
+        with open(entry["patch"], "rb") as f:
+            diff = f.read()
+        try:
+            result = binpatch.apply(original, diff)
+        except binpatch.PatchError as e:
+            raise GameInstallError("Could not patch %s: %s." % (name, e)) from e
+        if hashlib.sha1(result).hexdigest() != entry["to"]:
+            raise GameInstallError("Could not patch %s: the result is not the 1.02 file." % name)
+        if backup:
+            os.makedirs(backup, exist_ok=True)
+            shutil.copy2(path, os.path.join(backup, os.path.basename(path)))
+        temporary = path + ".7thdroid"
+        with open(temporary, "wb") as f:
+            f.write(result)
+        os.replace(temporary, path)
+        report["patched"].append(name)
+    return report
 
 
 def _copy_from_source(source, destination, files, wanted, progress=None):
@@ -459,7 +531,7 @@ def _fill_language_files(target):
         if parts[1] not in ("battle", "kernel"):
             continue
         destination = os.path.join(target, *parts)
-        if os.path.isfile(destination):
+        if _ci_relative(target, relative):
             continue
         for language in _language_folders(target):
             candidate = os.path.join(language, *parts[1:])
@@ -482,7 +554,7 @@ def _copy_movies(target, play_sources, progress=None):
     return copied, movies.missing(movies.movie_folder(target))
 
 
-def install_from_discs(target, install_source, play_sources, patched_dir=None, progress=None,
+def install_from_discs(target, install_source, play_sources, patch_dir=None, progress=None,
                        resources_dir=None):
     """Assemble a 1998 English install in TARGET from the Install Disc and play discs."""
     target = os.path.abspath(os.fspath(target))
@@ -518,13 +590,7 @@ def install_from_discs(target, install_source, play_sources, patched_dir=None, p
             source = _ci_file(target, name)
             if source:
                 shutil.copy2(source, os.path.join(backup, name))
-        patched = []
-        if patched_dir:
-            for name in ("ff7.exe", "FF7Config.exe"):
-                source = _ci_file(patched_dir, name)
-                if source:
-                    shutil.copy2(source, os.path.join(target, name))
-                    patched.append(name)
+        patch_report = apply_english_patch(target, patch_dir)
         copied_movies, missing_movies = _copy_movies(target, play_sources, progress)
         cache = []
         for pattern in ("S*D.P", "T*D.P"):
@@ -536,14 +602,15 @@ def install_from_discs(target, install_source, play_sources, patched_dir=None, p
             os.makedirs(os.path.join(target, "direct", name), exist_ok=True)
         os.makedirs(os.path.join(target, "music", "vgmstream"), exist_ok=True)
         missing_required = [name for name in REQUIRED_FILES
-                            if not os.path.isfile(os.path.join(target, *name.split("/")))]
+                            if _ci_relative(target, name) is None]
         if missing_required:
             raise GameInstallError(
                 "The install is missing required game data: %s" % ", ".join(missing_required))
         return {
             "target": target,
             "backup": backup,
-            "patched": patched,
+            "patched": patch_report["patched"],
+            "unpatched": patch_report["unknown"],
             "files": copied + data_copied,
             "bytes": total + data_bytes,
             "movies": copied_movies,
@@ -568,11 +635,11 @@ def main(argv=None):
     install.add_argument("--target", required=True)
     install.add_argument("--install", required=True)
     install.add_argument("--play", action="append", default=[])
-    install.add_argument("--patched")
+    install.add_argument("--patches", help="the folder with the patch table (default assets/patches)")
     install.add_argument("--resources")
     patch = sub.add_parser("patch")
     patch.add_argument("--target", required=True)
-    patch.add_argument("--patched", required=True)
+    patch.add_argument("--patches")
     condor = sub.add_parser("condor")
     condor.add_argument("--target", required=True)
     condor.add_argument("--resources", required=True)
@@ -583,12 +650,14 @@ def main(argv=None):
         return 0
     if args.command == "install":
         report = install_from_discs(
-            args.target, args.install, args.play, patched_dir=args.patched,
+            args.target, args.install, args.play, patch_dir=args.patches,
             resources_dir=args.resources)
         print(json.dumps(report, indent=2))
         return 0
     if args.command == "patch":
-        print(json.dumps(apply_english_patch(args.target, args.patched), indent=2))
+        backup = os.path.join(os.path.abspath(args.target), "7H2.0-BACKUP",
+                              time.strftime("%Y%m%d%H%M%S"), "patch")
+        print(json.dumps(apply_english_patch(args.target, args.patches, backup), indent=2))
         return 0
     if args.command == "condor":
         print(json.dumps(translate_condor(args.target, args.resources)))
