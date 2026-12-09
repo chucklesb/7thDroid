@@ -33,7 +33,9 @@ mkdir -p "$pfx/drive_c/windows/system32" "$pfx/drive_c/windows/syswow64" "$pfx/d
 case ${program##*/} in
   windowsdesktop-runtime-*-win-x64.exe) v=${program##*runtime-}; mkdir -p "$pfx/drive_c/Program Files/dotnet/x64/shared/Microsoft.WindowsDesktop.App/${v%%-win*}.14" ;;
   windowsdesktop-runtime-*-win-x86.exe) v=${program##*runtime-}; mkdir -p "$pfx/drive_c/Program Files (x86)/dotnet/shared/Microsoft.WindowsDesktop.App/${v%%-win*}.14" ;;
-  *7thHeaven*.exe) mkdir -p "$pfx/drive_c/7th Heaven" && touch "$pfx/drive_c/7th Heaven/7th Heaven.exe" ;;
+  *7thHeaven*.exe)
+    menu="$pfx/drive_c/users/steamuser/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/7th Heaven"
+    mkdir -p "$pfx/drive_c/7th Heaven" "$menu" && touch "$pfx/drive_c/7th Heaven/"{AppWrapper.dll,"7th Heaven.exe","7th Heaven.dll",TurBoLog.exe} "$menu/7th Heaven.lnk" ;;
   setup_final_fantasy_vii*.exe)
     dir=$(printf '%s\n' "$@" | sed -n 's|^/DIR=Z:||p' | sed 's|\\|/|g')
     mkdir -p "$dir" && touch "$dir/FFVII.exe" ;;

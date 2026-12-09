@@ -39,32 +39,45 @@ if exes:
   ok "7th Heaven $SEVENTH_TAG ($SEVENTH_CHANNEL)"
 }
 
-seventh_exe() { printf '%s\n' "$1/pfx/drive_c/7th Heaven/7th Heaven.exe"; }
+# The file that says 7th Heaven's parts are in a prefix: 7thDroid keeps AppWrapper and the resources only.
+seventh_wrapper() { printf '%s\n' "$1/pfx/drive_c/7th Heaven/AppWrapper.dll"; }
 
 # ask_seventh_install COMPATDATA -> SEVENTH_RUN: 1 to run 7th Heaven's installer, 0 to keep what is there.
 # --update (Manage > Update or repair) runs it without asking.
 ask_seventh_install() {
   SEVENTH_RUN=1
-  if [ -f "$(seventh_exe "$1")" ] && [ "$UPDATE_SEVENTH" != 1 ] \
+  if [ -f "$(seventh_wrapper "$1")" ] && [ "$UPDATE_SEVENTH" != 1 ] \
      && ! ask_yn "7th Heaven is already installed in this prefix. Run its installer again (update or repair)?" y; then
     SEVENTH_RUN=0
   fi
   return 0
 }
 
+# 7th Heaven's own programs and the Start Menu shortcuts to them, which DroidDeck lists among the desktop's
+# programs. A launch loads AppProxy and AppWrapper, which need neither.
+remove_seventh_front_end() {
+  local dir="$1/pfx/drive_c/7th Heaven" name
+  for name in "7th Heaven" TurBoLog; do
+    run rm -f -- "$dir/$name.exe" "$dir/$name.dll" "$dir/$name.deps.json" "$dir/$name.runtimeconfig.json"
+  done
+  run rm -rf -- "$1/pfx/drive_c/users/steamuser/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/7th Heaven"
+}
+
 install_seventh_heaven() {
-  local compatdata=$1 exe
-  exe=$(seventh_exe "$compatdata")
+  local compatdata=$1 wrapper
+  wrapper=$(seventh_wrapper "$compatdata")
   if [ "$SEVENTH_RUN" != 1 ]; then
     info "Keeping the 7th Heaven already installed."
+    remove_seventh_front_end "$compatdata"
     return 0
   fi
   SEVENTH_INSTALLER=$(download "$SEVENTH_URL" "$SEVENTH_FILE")
   info "Copying its files to $SEVENTH_DIR_WIN."
   fex_run "$compatdata" "$SEVENTH_INSTALLER" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- \
     /DIR="$SEVENTH_DIR_WIN" /LOG="C:\\$APP_ID-7thHeaven-install.log" || warn "The 7th Heaven installer reported an error."
-  [ "$DRY_RUN" = 1 ] || [ -f "$exe" ] \
+  [ "$DRY_RUN" = 1 ] || [ -f "$wrapper" ] \
     || die "7th Heaven did not install. Its log is $compatdata/pfx/drive_c/$APP_ID-7thHeaven-install.log"
+  remove_seventh_front_end "$compatdata"
   ok "7th Heaven installed."
 }
 

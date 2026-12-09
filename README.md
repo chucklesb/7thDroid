@@ -40,6 +40,8 @@ files, but never opens 7th Heaven's window.
    - It turns off WinForms/WPF hardware acceleration, without which .NET windows lose their controls.
    - It makes Wine prefer 7th Heaven's `dinput.dll`. Without that, mods silently don't load.
 3. **Installs 7th Heaven** silently into `C:\7th Heaven` in that prefix, then points it at your game.
+   - 7thDroid uses only its AppWrapper and resources. 7th Heaven is never started: its own program and
+     Start Menu shortcuts are removed after the install.
    - You choose the build: the newest stable release, or the canary (development) build.
 4. **For a Steam copy of FF7, adds 7thDroid to Steam** as a non-Steam game. A game played from that
    entry has Steam's overlay and achievements. If Steam is running during the install, add it later

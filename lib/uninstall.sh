@@ -23,7 +23,7 @@ uninstall() {
     info "An older $APP_NAME installed into $COMPATDATA. That prefix is not removed; delete it yourself if you no longer need it."
   fi
   BACKUP_FILE=''
-  if [ -f "$(seventh_exe "$prefix")" ]; then
+  if [ -f "$(seventh_wrapper "$prefix")" ]; then
     COMPATDATA=$prefix ask_backup
   fi
   ask_yn "Remove 7thDroid's install, its mods, and any game saves made with it?

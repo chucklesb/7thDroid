@@ -3,7 +3,7 @@
 # run the game's executable directly.
 
 installed() {
-  load_state 2>/dev/null && [ -f "$COMPATDATA/pfx/drive_c/7th Heaven/7th Heaven.exe" ]
+  load_state 2>/dev/null && [ -f "$(seventh_wrapper "$COMPATDATA")" ]
 }
 
 # Steam sets these for everything it starts, non-Steam games included. Achievements and the overlay

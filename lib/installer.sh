@@ -68,7 +68,7 @@ run_install() {
   ask_seventh_install "$COMPATDATA"
   # An install that is about to change can be backed up first; a fresh one can get a backup restored.
   BACKUP_WANT=0 restore_file=''
-  if [ -f "$STATE_FILE" ] && [ -f "$(seventh_exe "$COMPATDATA")" ]; then
+  if [ -f "$STATE_FILE" ] && [ -f "$(seventh_wrapper "$COMPATDATA")" ]; then
     ask_backup
   elif [ "$NO_BACKUP" != 1 ] && [ "$ASSUME_YES" != 1 ]; then
     # checked now, so a damaged backup is found before the install rather than after it

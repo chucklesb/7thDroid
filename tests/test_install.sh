@@ -192,6 +192,8 @@ check "FF7Exe is the game's FFVII.exe" grep -qF "<FF7Exe>Z:${T//\//\\}\\sd\\stea
 check "version SteamReRelease" grep -q '<FF7InstalledVersion>SteamReRelease</FF7InstalledVersion>' <(settings "$CD")
 check "timeout.exe" test -f "$CD/pfx/drive_c/windows/system32/timeout.exe"
 APP=$T/.local/share/7thdroid/7thDroid.sh
+check "no Start Menu shortcuts to 7th Heaven" test ! -e "$CD/pfx/drive_c/users/steamuser/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/7th Heaven"
+check "7th Heaven's own programs are removed" test ! -e "$CD/pfx/drive_c/7th Heaven/7th Heaven.exe" -a ! -e "$CD/pfx/drive_c/7th Heaven/7th Heaven.dll" -a ! -e "$CD/pfx/drive_c/7th Heaven/TurBoLog.exe" -a -f "$CD/pfx/drive_c/7th Heaven/AppWrapper.dll"
 check "no app tile or KDE entry" test ! -e "$T/opt/droiddeck-apps/7thheaven" -a ! -e "$T/.local/share/applications/7th-heaven.desktop"
 check "Steam launcher written" test -x "$APP"
 check "it runs the copied tree" grep -qF "tree=$T/.local/share/7thdroid/7thdroid" "$APP"
@@ -243,7 +245,7 @@ rerelease_files "$T/Games/Heroic/FINAL FANTASY VII"
 check "installer succeeds" installer
 check "detected as Heroic Flatpak" grep -q "GOG via Heroic (Flatpak)" "$T/out.log"
 ID=$(python3 "$REPO/lib/steam_shortcut.py" appid "$T/.local/share/7thdroid/7th Heaven.sh" "7th Heaven")
-check "dedicated prefix named after the shortcut id" test -f "$STEAM_ROOT/steamapps/compatdata/$ID/pfx/drive_c/7th Heaven/7th Heaven.exe"
+check "dedicated prefix named after the shortcut id" test -f "$STEAM_ROOT/steamapps/compatdata/$ID/pfx/drive_c/7th Heaven/AppWrapper.dll"
 check "first run used --prefix" grep -q $'run\t'"$ID"$'\twindowsdesktop-runtime-10.0-win-x64.exe' "$STUB_LOG"
 check "version GOG" grep -q '<FF7InstalledVersion>GOG</FF7InstalledVersion>' <(settings "$STEAM_ROOT/steamapps/compatdata/$ID")
 check "play dry run" play --dry-run
@@ -475,7 +477,7 @@ fixture no-proton
 steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
 check "installer succeeds" installer
 check "DroidDeck-Proton installed and registered" test -f "$STEAM_ROOT/compatibilitytools.d/DroidDeck-Proton-11-11.9/droiddeck-proton-wrap"
-check "7th Heaven installed" test -f "$(own_prefix)/pfx/drive_c/7th Heaven/7th Heaven.exe"
+check "7th Heaven installed" test -f "$(own_prefix)/pfx/drive_c/7th Heaven/AppWrapper.dll"
 check "DroidDeck made it the default, so no per-game pin" test ! -e "$T/.local/share/droiddeck-compat/games.json"
 cleanup
 
@@ -676,7 +678,7 @@ ARGS=(--uninstall)
 windowed 7thdroid.sh yes yes
 check "uninstall stops" test $? -ne 0
 check "says so" grep -q 'The backup failed, so nothing was removed' "$T/out.log"
-check "nothing removed" test -f "$(own_prefix)/pfx/drive_c/7th Heaven/7th Heaven.exe"
+check "nothing removed" test -f "$(own_prefix)/pfx/drive_c/7th Heaven/AppWrapper.dll"
 cleanup
 
 echo "A backup that doesn't read back is removed"
@@ -705,7 +707,7 @@ ARGS=(--uninstall)
 (PATH=$T/shim:$PATH windowed 7thdroid.sh yes yes)
 check "an uninstall that asked for a backup stops" test $? -ne 0
 check "says so" grep -q 'The backup failed, so nothing was removed' "$T/out.log"
-check "nothing removed" test -f "$(own_prefix)/pfx/drive_c/7th Heaven/7th Heaven.exe"
+check "nothing removed" test -f "$(own_prefix)/pfx/drive_c/7th Heaven/AppWrapper.dll"
 cleanup
 
 echo "Save logs: every log, redacted"
@@ -833,7 +835,7 @@ check "starts without them" grep -q 'Starting without mods' "$T/play.log"
 check "and loads no mod" bash -c "! grep -q 'mod(s) from the selected profile' '$T/play.log'"
 ARGS=(--uninstall)
 windowed 7thdroid.sh cancel cancel
-check "declining keeps everything" test -f "$CD/pfx/drive_c/7th Heaven/7th Heaven.exe"
+check "declining keeps everything" test -f "$CD/pfx/drive_c/7th Heaven/AppWrapper.dll"
 check "the uninstall warning" grep -qF "WARNING: THIS WILL PERMANENTLY DELETE ANY FF7 SAVES IN 7THDROID'S PREFIX." "$T/ui.log"
 before=$(other_prefixes)
 check "uninstall, backing up first" windowed 7thdroid.sh yes yes yes
