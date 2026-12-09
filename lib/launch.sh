@@ -1,9 +1,9 @@
 # shellcheck shell=bash
-# Starting FINAL FANTASY VII: prepare the game folder and AppWrapper, apply 7thDroid's settings and
+# Starting FINAL FANTASY VII: prepare the game folder and the mod loader, apply 7thDroid's settings and
 # run the game's executable directly.
 
 installed() {
-  load_state 2>/dev/null && [ -f "$(seventh_wrapper "$COMPATDATA")" ]
+  load_state 2>/dev/null && [ -f "$(seventh_installed_marker "$COMPATDATA")" ]
 }
 
 # Steam sets these for everything it starts, non-Steam games included. Achievements and the overlay
@@ -34,7 +34,7 @@ ffnx_installed() {
 # play_game [VANILLA] - VANILLA=1 starts the game without any mods, whatever the profile says.
 play_game() {
   local vanilla=${1:-0} steam=0 game_exe game_folder toml backup flags result mods appid status
-  local options=() mode_args=() prepare_args=() debug_args=()
+  local options=() mode_args=() prepare_args=() debug_args=() game_env=()
 
   appid=$(ff7_steam_appid)
   [ -n "$appid" ] && under_steam && steam=1
@@ -75,7 +75,7 @@ play_game() {
   prepare_args=("${mode_args[@]}")
   if [ "${SEVENTHDROID_RUNTIME_DEBUG:-0}" = 1 ]; then
     debug_args=(--log "$game_folder/log.txt")
-    info "AppWrapper debug log: $game_folder/log.txt"
+    info "Loader debug log: $game_folder/log.txt"
   fi
   # The reason a launch is refused (for example a mod that needs .NET) is on stderr; show it.
   result=$(python "$LIB_DIR/launch.py" prepare "$COMPATDATA" "${prepare_args[@]}" "${debug_args[@]}" \
@@ -116,14 +116,18 @@ play_game() {
     options=(--options "SteamAppId=$appid %command%")
   fi
   check_compatdata "$COMPATDATA"
+  # Wine loads the loader's dinput.dll from the game folder before its own. Only the legacy loader
+  # needs the .NET runtime's location.
+  game_env=("WINEDLLOVERRIDES=dinput=n,b${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}")
+  if ! native_loader; then
+    game_env+=("DOTNET_ROOT=C:\\Program Files (x86)\\dotnet"
+               "DOTNET_ROOT_X86=C:\\Program Files (x86)\\dotnet"
+               "DOTNET_ROOT(x86)=C:\\Program Files (x86)\\dotnet")
+  fi
   if [ "$DRY_RUN" = 1 ]; then
     (
       cd "$game_folder" || exit 1
-      run env "WINEDLLOVERRIDES=dinput=n,b${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}" \
-        "DOTNET_ROOT=C:\\Program Files (x86)\\dotnet" \
-        "DOTNET_ROOT_X86=C:\\Program Files (x86)\\dotnet" \
-        "DOTNET_ROOT(x86)=C:\\Program Files (x86)\\dotnet" \
-        "$PROTON_RUN" --prefix "$PREFIX_ID" "${options[@]}" "$game_exe"
+      run env "${game_env[@]}" "$PROTON_RUN" --prefix "$PREFIX_ID" "${options[@]}" "$game_exe"
     )
     ok "Dry run: FINAL FANTASY VII was not started."
     return 0
@@ -133,17 +137,19 @@ play_game() {
   # the task's stdout pipe, or tee never sees EOF and the app's task never finishes.
   (
     cd "$game_folder" || exit 1
-    run env "WINEDLLOVERRIDES=dinput=n,b${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}" \
-      "DOTNET_ROOT=C:\\Program Files (x86)\\dotnet" \
-      "DOTNET_ROOT_X86=C:\\Program Files (x86)\\dotnet" \
-      "DOTNET_ROOT(x86)=C:\\Program Files (x86)\\dotnet" \
-      "$PROTON_RUN" --prefix "$PREFIX_ID" "${options[@]}" "$game_exe" >>"$LOG_FILE" 2>&1
+    run env "${game_env[@]}" "$PROTON_RUN" --prefix "$PREFIX_ID" "${options[@]}" "$game_exe" >>"$LOG_FILE" 2>&1
   )
   status=$?
   [ "$status" -eq 0 ] || warn "FINAL FANTASY VII exited with status $status."
 
   [ -f "$backup" ] && run mv -f -- "$backup" "$toml"
+  # The native loader writes startup complete to AppLoader.log once its hooks are in. Without the line
+  # the game ran, but the mods may not have been loaded; the log says why.
+  if native_loader && [ "$mods" != 0 ] \
+     && ! python "$LIB_DIR/launch.py" check-log "$game_folder" 2>"$STATE_DIR/check-log.err"; then
+    warn "$(cat "$STATE_DIR/check-log.err" 2>/dev/null)"
+  fi
   python "$LIB_DIR/launch.py" cleanup "$game_folder" \
-    || warn "Could not remove AppWrapper's files from the game folder."
+    || warn "Could not remove the mod loader's files from the game folder."
   ok "FINAL FANTASY VII has exited."
 }

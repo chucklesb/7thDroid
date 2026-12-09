@@ -10,6 +10,9 @@ DD_BIN=$DROIDDECK_SRC/tools/linuxfs/overlay/usr/local/bin
 FAILED=0 PASSED=0
 # No real window: only "windowed" runs get one, the stub.
 unset DISPLAY WAYLAND_DISPLAY SEVENTHDROID_UI
+# The native loader is the default. Most of the runs below check 7th Heaven's AppWrapper and its .NET
+# runtime, so they select the legacy loader; the native loader's runs set SEVENTHDROID_LOADER=native.
+export SEVENTHDROID_LOADER=legacy
 
 pass() { PASSED=$((PASSED + 1)); printf '  ok   %s\n' "$1"; }
 fail() { FAILED=$((FAILED + 1)); printf '  FAIL %s\n' "$1"; }
@@ -235,6 +238,50 @@ check "no 7th Heaven installer on the second run either" bash -c "! grep -q 7thH
 check "the AppWrapper is still there" test -f "$CD/pfx/drive_c/7th Heaven/AppWrapper.dll"
 cleanup
 
+echo "Native loader: a fresh install needs no .NET and no AppWrapper"
+fixture
+steam_game "$STEAM_ROOT" 3837340 "FINAL FANTASY VII" FFVII.exe
+check "installer succeeds" env SEVENTHDROID_LOADER=native bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable --no-copy-game > '$T/out.log' 2>&1"
+CD=$(own_prefix)
+check "status says installed" test "$(status | field installed)" = True
+check "settings written" test -f "$CD/pfx/drive_c/7th Heaven/7thWorkshop/settings.xml"
+check "controls presets copied" test -f "$CD/pfx/drive_c/7th Heaven/Resources/Controls/[Default] Steam KB+PlayStation (Stock).cfg"
+check "language files copied" test -f "$CD/pfx/drive_c/7th Heaven/Resources/Languages/7H_GameDriver_UI.de.xml"
+check "no AppWrapper files" bash -c "ls '$CD/pfx/drive_c/7th Heaven' | grep -qE 'App(Wrapper|Proxy|Loader)|nethost|SharpCompress' && exit 1 || exit 0"
+check "no .NET runtime" test ! -e "$CD/pfx/drive_c/Program Files (x86)/dotnet"
+check "no .NET runtime step" bash -c "! grep -q 'Runtime' '$T/out.log'"
+check "the prefix was still made" test -f "$CD/pfx/user.reg"
+check "dinput override in user.reg" grep -q '"dinput"="native,builtin"' "$CD/pfx/user.reg"
+check "no .NET registry keys" bash -c "! grep -qi dotnet '$CD/pfx/system.reg'"
+RE="$STEAM_ROOT/steamapps/common/FINAL FANTASY VII/ff7"
+mkdir -p "$RE/workingdir/data/field" "$RE/resources/ff7_1.02"
+touch "$RE/workingdir/data/field/flevel.lgp"
+printf 'stub' > "$RE/resources/ff7_1.02/ff7_en"
+printf 'stub' > "$RE/resources/ff7_1.02/ff7_ja"
+check "play: the dry run sets the dinput override" bash -c "SEVENTHDROID_LOADER=native bash '$REPO/7thdroid.sh' --play --dry-run --yes > '$T/play.log' 2>&1 && grep -q 'WINEDLLOVERRIDES=dinput=n.,b' '$T/play.log'"
+check "play: and no .NET location" bash -c "! grep -q DOTNET_ROOT '$T/play.log'"
+check "legacy play still passes it" bash -c "SEVENTHDROID_LOADER=legacy bash '$REPO/7thdroid.sh' --play --dry-run --yes > '$T/play.log' 2>&1 && grep -q DOTNET_ROOT '$T/play.log'"
+cleanup
+
+echo "Native loader: an update removes the legacy loader's files and keeps .NET"
+fixture
+steam_game "$STEAM_ROOT" 3837340 "FINAL FANTASY VII" FFVII.exe
+check "legacy install succeeds" installer
+CD=$(own_prefix)
+check "it has AppWrapper and .NET" test -f "$CD/pfx/drive_c/7th Heaven/AppWrapper.dll" -a -d "$CD/pfx/drive_c/Program Files (x86)/dotnet/shared"
+GAME=$STEAM_ROOT/steamapps/common/FINAL\ FANTASY\ VII
+touch "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII/AppWrapper.dll"
+check "update to the native loader" env SEVENTHDROID_LOADER=native bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable --no-copy-game > '$T/out.log' 2>&1"
+check "AppWrapper removed from the install folder" test ! -e "$CD/pfx/drive_c/7th Heaven/AppWrapper.dll" -a ! -e "$CD/pfx/drive_c/7th Heaven/AppLoader.dll" -a ! -e "$CD/pfx/drive_c/7th Heaven/nethost.dll"
+check "and from the game folder" test ! -e "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII/AppWrapper.dll"
+check ".NET kept" test -d "$CD/pfx/drive_c/Program Files (x86)/dotnet/shared"
+check "the output says what was removed" grep -q "Removed 7th Heaven's AppWrapper files" "$T/out.log"
+check "and that .NET stays" grep -q "left in place" "$T/out.log"
+check "controls kept" test -f "$CD/pfx/drive_c/7th Heaven/Resources/Controls/[Default] Steam KB+PlayStation (Stock).cfg"
+check "status still says installed" test "$(status | field installed)" = True
+check "a second native update says nothing about removing" bash -c "SEVENTHDROID_LOADER=native bash '$REPO/7thdroid.sh' --install --yes --version stable --no-copy-game > '$T/out2.log' 2>&1 && ! grep -q Removed '$T/out2.log'"
+cleanup
+
 echo "Steam 2013 release"
 fixture
 steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
@@ -359,6 +406,7 @@ fixture
 mkdir -p "$T/cd1/FF7" "$T/cd2/FF7"
 echo stub > "$T/cd1/SETUP.EXE"
 check "installer succeeds" installer --source "$T/cd1" --source "$T/cd2"
+check "7th Heaven's installer did not run for the 1998 release" bash -c "! grep -q 7thHeaven '$STUB_LOG'"
 ID=$(python3 "$REPO/lib/steam_shortcut.py" appid "$T/.local/share/7thdroid/7th Heaven.sh" "7th Heaven")
 PFX=$STEAM_ROOT/steamapps/compatdata/$ID/pfx
 check "disc 2 mapped to e: through a link folder" test "$(readlink "$PFX/dosdevices/e:")" = "$T/.local/share/7thdroid/cd/drive2"

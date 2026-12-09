@@ -11,10 +11,13 @@ AppWrapper and `.7thWrapperProfile`).
     python3 lib/launch.py flags COMPATDATA
     python3 lib/launch.py exe COMPATDATA
     python3 lib/launch.py warnings COMPATDATA
+    python3 lib/launch.py check-log GAME_FOLDER
     python3 lib/launch.py cleanup GAME_FOLDER
 
 `prepare` prints `mods N` when N active mods were written, or `vanilla` when the game should
-start without a loader. `warnings` prints one line per problem the active mods will have. `game-prepare` is 7th Heaven's first-Play preparation: the 2026/GOG
+start without a loader. `warnings` prints one line per problem the active mods will have.
+`check-log` runs after the game exits and says on stderr (exit 1) when the native loader's log does
+not show a clean start. `game-prepare` is 7th Heaven's first-Play preparation: the 2026/GOG
 workingdir executables, `direct` folders, the 4 GB patch, the control file and Steam app ids.
 """
 
@@ -535,6 +538,36 @@ def mod_ffnx_flags(shop, profile=None):
     return flags
 
 
+LOADER_LOG = "AppLoader.log"
+STARTUP_DONE = "startup complete"
+
+
+def loader_log_problem(folder):
+    """Why the native loader's log shows no clean start, or None when it does.
+
+    The loader writes `startup complete: N mods` once its hooks are in, and appends what went
+    wrong (skipped mods, failed libraries or patches) to that line. A log without the line means the
+    loader refused the game's executable or stopped early; the game still ran, without the mods.
+    """
+    path = os.path.join(folder, LOADER_LOG)
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = [line.strip() for line in f if line.strip()]
+    except OSError:
+        return ("The mod loader left no %s in the game folder, so it probably did not start and the "
+                "mods were not loaded." % LOADER_LOG)
+    for line in reversed(lines):
+        if STARTUP_DONE in line:
+            text = line[line.index(STARTUP_DONE):]
+            if text.count(",") or " skipped" in text or " failed" in text:
+                return "The mod loader reports problems: %s. See %s in the game folder." % (
+                    text, LOADER_LOG)
+            return None
+    last = lines[-1] if lines else "it is empty"
+    return ("The mod loader did not finish starting, so the mods were probably not loaded (%s: %s)."
+            % (LOADER_LOG, last))
+
+
 def cleanup(folder):
     delete_wrapper_dlls(folder)
     delete_profile(folder)
@@ -550,7 +583,7 @@ def main(argv=None):
     prepare_parser.add_argument("compatdata")
     prepare_parser.add_argument("--dry-run", action="store_true")
     prepare_parser.add_argument("--vanilla", action="store_true")
-    prepare_parser.add_argument("--log", help="write AppWrapper's detailed startup log here")
+    prepare_parser.add_argument("--log", help="write the loader's detailed startup log here")
     game_parser = sub.add_parser("game-prepare")
     game_parser.add_argument("compatdata")
     game_parser.add_argument("--dry-run", action="store_true")
@@ -559,10 +592,18 @@ def main(argv=None):
     warnings_parser.add_argument("compatdata")
     clean = sub.add_parser("cleanup")
     clean.add_argument("folder")
+    check = sub.add_parser("check-log")
+    check.add_argument("folder")
     args = parser.parse_args(argv)
 
     if args.command == "cleanup":
         cleanup(args.folder)
+        return 0
+    if args.command == "check-log":
+        problem = loader_log_problem(args.folder)
+        if problem:
+            print(problem, file=sys.stderr)
+            return 1
         return 0
     try:
         shop = _shop(args.compatdata)

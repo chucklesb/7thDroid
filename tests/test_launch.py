@@ -149,5 +149,56 @@ class LaunchTests(unittest.TestCase):
         })
 
 
+class LoaderLogTests(unittest.TestCase):
+    """What the post-exit check makes of the native loader's AppLoader.log."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="7thdroid-log-")
+        self.addCleanup(self.temporary.cleanup)
+        self.folder = self.temporary.name
+
+    def log(self, *lines):
+        with open(os.path.join(self.folder, "AppLoader.log"), "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+
+    def test_a_clean_start_has_no_problem(self):
+        self.log("2026-12-09 01:12:11.100 INFO  AppLoader init log",
+                 "2026-12-09 01:12:11.175 INFO  startup complete: 4 mods")
+        self.assertIsNone(launch.loader_log_problem(self.folder))
+        self.assertEqual(launch.main(["check-log", self.folder]), 0)
+
+    def test_one_mod_is_singular(self):
+        self.log("2026-12-09 01:12:11.175 INFO  startup complete: 1 mod")
+        self.assertIsNone(launch.loader_log_problem(self.folder))
+
+    def test_no_log_means_the_loader_did_not_start(self):
+        problem = launch.loader_log_problem(self.folder)
+        self.assertIn("left no AppLoader.log", problem)
+        self.assertEqual(launch.main(["check-log", self.folder]), 1)
+
+    def test_a_refused_executable_shows_the_last_line(self):
+        self.log("2026-12-09 01:12:11.100 INFO  AppLoader init log",
+                 "2026-12-09 01:12:11.101 ERROR entry hook refused: the word at 0x401004 is 0x98e4b805")
+        problem = launch.loader_log_problem(self.folder)
+        self.assertIn("did not finish starting", problem)
+        self.assertIn("entry hook refused", problem)
+
+    def test_an_empty_log(self):
+        self.log()
+        self.assertIn("did not finish starting", launch.loader_log_problem(self.folder))
+
+    def test_skipped_mods_and_failures_are_reported(self):
+        for tail in (", 1 skipped", ", 2 libraries failed", ", 1 patches failed"):
+            self.log("2026-12-09 01:12:11.175 INFO  startup complete: 3 mods" + tail)
+            problem = launch.loader_log_problem(self.folder)
+            self.assertIn("reports problems", problem)
+            self.assertIn("3 mods" + tail, problem)
+
+    def test_the_last_startup_line_counts(self):
+        self.log("2026-12-09 01:12:11.175 INFO  startup complete: 3 mods, 1 skipped",
+                 "2026-12-09 01:12:12.000 INFO  startup complete: 3 mods")
+        self.assertIsNone(launch.loader_log_problem(self.folder))
+
+
 if __name__ == "__main__":
     unittest.main()

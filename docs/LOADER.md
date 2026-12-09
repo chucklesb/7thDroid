@@ -23,7 +23,9 @@ to start with it active and names the mod and the file; the mod's page says so t
 Before the game starts, Play copies `dinput.dll` into the game folder and writes `.7thdroid-profile`
 next to it. The game runs with `WINEDLLOVERRIDES=dinput=n,b`, which makes Wine load the copy in the
 game folder first. The DLL forwards `DirectInputCreateA` to the system `dinput.dll`, so the game's input
-keeps working. After the game exits, Play removes both files.
+keeps working. After the game exits, Play removes both files, and warns when `AppLoader.log` does
+not end its start-up with `startup complete` (the loader refused the executable or stopped early, so the
+mods were not loaded) or reports skipped mods or failed libraries or patches.
 
 ## What it does
 

@@ -13,9 +13,9 @@
 A mod manager for FINAL FANTASY VII on [DroidDeck](https://github.com/Droid-Deck/DroidDeck), the Android app
 that runs Steam and Windows games with Valve's ARM64 Proton and FEX.
 
-7thDroid is its own front end for [7th Heaven](https://github.com/tsunamods-codes/7th-Heaven) mods. It installs
-7th Heaven's AppWrapper for the parts that load mods into the game, and uses its library, profiles and settings
-files, but never opens 7th Heaven's window.
+7thDroid is its own front end for [7th Heaven](https://github.com/tsunamods-codes/7th-Heaven) mods. It loads
+mods into the game with its own mod loader (a single `dinput.dll`, see [docs/LOADER.md](docs/LOADER.md)), and uses
+7th Heaven's library, profiles and settings files and its controls presets, but never opens 7th Heaven's window.
 
 7thDroid grew out of [7thDeck](https://github.com/dotaxis/7thDeck), which is now deprecated in favour of
 [MateriaForge](https://github.com/dotaxis/MateriaForge-rs). It is a new project, written only for DroidDeck.
@@ -36,13 +36,13 @@ files, but never opens 7th Heaven's window.
    - For an installed Steam or GOG game, or a game folder you name, it offers to copy the game (3–4 GB) into the prefix and use the copy (`C:\FINAL FANTASY VII`), so the original game files are never changed. Without the copy, the game files stay where they are, and the game is reached through Wine's `Z:` drive, which is the whole Linux file system.
    - No other prefix is touched, including the one Steam made for FF7, so vanilla FF7 from Steam keeps working as before.
    - If DroidDeck-Proton isn't your default Proton, 7thDroid sets it for its own prefix only, the same way picking a game's Proton in the DroidDeck app does.
-   - It installs the x86 .NET 10 runtime that AppWrapper needs, unpacked from Microsoft's zip.
    - It makes Wine prefer 7th Heaven's `dinput.dll`. Without that, mods silently don't load.
-3. **Installs 7th Heaven's AppWrapper** into `C:\7th Heaven` in that prefix, from the 4.6.1 files
-   bundled with 7thDroid, then points it at your game.
-   - 7thDroid uses only its AppWrapper and resources. 7th Heaven is never started: its own program and
-     Start Menu shortcuts are not installed.
-   - You choose the build: the bundled stable AppWrapper, or the canary build, which still runs 7th Heaven's
+3. **Sets up `C:\7th Heaven`** in that prefix with 7th Heaven's controls presets and language files, from the
+   4.6.1 files bundled with 7thDroid, then points its settings at your game.
+   - 7th Heaven is never started: its own program and Start Menu shortcuts are not installed, and no .NET
+     runtime is needed. An install made by an earlier 7thDroid is updated by removing the AppWrapper files it
+     copied; the .NET runtime it unpacked stays in the prefix and is no longer used.
+   - You choose the build: the bundled stable files, or the canary build, which still runs 7th Heaven's
      installer and the Desktop runtimes it downloads.
 4. **For a Steam copy of FF7, adds 7thDroid to Steam** as a non-Steam game. A game played from that
    entry has Steam's overlay and achievements. If Steam is running during the install, add it later
@@ -220,6 +220,7 @@ bumps.
 
 GPL-3.0. See [LICENSE](LICENSE).
 
-7thDroid bundles 7th Heaven's AppWrapper files in `assets/7th-heaven/`, which are distributed under the
+7thDroid bundles 7th Heaven's controls presets, language files and variable table (and, for the legacy
+loader, its AppWrapper files) in `assets/7th-heaven/`, which are distributed under the
 Microsoft Public License (MS-PL); see `assets/7th-heaven/LICENSE.txt`. They are a separate component and
 not part of 7thDroid's GPL-3.0 code.

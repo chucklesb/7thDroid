@@ -2,8 +2,9 @@
 
 7thDroid is a set of Bash and Python files, and the release artifact is an AppImage that runs on
 DroidDeck's own Python 3 and GTK 3. It bundles no Linux interpreter, libraries or programs. The only
-binaries are 7th Heaven's Windows AppWrapper files under `assets/7th-heaven/` (MS-PL; see the license
-there) and the small `assets/timeout.exe`.
+binaries are 7th Heaven's Windows files under `assets/7th-heaven/` (MS-PL; see the license there),
+the small `assets/timeout.exe`, and the mod loader, which is built with Nix (see below) and is not
+committed.
 
 ## Requirements
 
@@ -39,7 +40,7 @@ DROIDDECK_SRC=../DroidDeck xvfb-run -a python3 -m unittest discover -s tests
 
 `tests/test_install.sh` is the end-to-end suite: it runs the installer, Play, backups, restores,
 Steam entries, GOG paths and the 1998 assembly against fixture trees. The Python suites cover the
-manager core, catalogs, downloads, AppWrapper's runtime profile, FFNx, the 1998 installer, LGP
+manager core, catalogs, downloads, the loader's profile, FFNx, the 1998 installer and its binary diffs, LGP
 archives and disc readers.
 
 ## The mod loader

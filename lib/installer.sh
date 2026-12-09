@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# The install task: finding FF7, preparing 7th Heaven's prefix, installing and configuring 7th Heaven,
+# The install task: finding FF7, preparing 7thDroid's prefix, installing and configuring 7th Heaven's files,
 # its launcher and its Steam entry. Running it again updates or repairs the install.
 
 # The README's warning, before anything is done: a window to confirm, or only text with --yes.
@@ -68,7 +68,7 @@ run_install() {
   ask_seventh_install "$COMPATDATA"
   # An install that is about to change can be backed up first; a fresh one can get a backup restored.
   BACKUP_WANT=0 restore_file=''
-  if [ -f "$STATE_FILE" ] && [ -f "$(seventh_wrapper "$COMPATDATA")" ]; then
+  if [ -f "$STATE_FILE" ] && [ -f "$(seventh_installed_marker "$COMPATDATA")" ]; then
     ask_backup
   elif [ "$NO_BACKUP" != 1 ] && [ "$ASSUME_YES" != 1 ]; then
     # checked now, so a damaged backup is found before the install rather than after it
@@ -94,8 +94,12 @@ run_install() {
   check_compatdata "$COMPATDATA"
 
   step "Preparing the prefix"
-  info "AppWrapper needs the .NET $DOTNET_CHANNEL Runtime (x86)"
-  install_dotnet "$COMPATDATA"
+  if native_loader; then
+    ensure_prefix "$COMPATDATA"
+  else
+    info "AppWrapper needs the .NET $DOTNET_CHANNEL Runtime (x86)"
+    install_dotnet "$COMPATDATA"
+  fi
   [ "$DRY_RUN" = 1 ] || [ -f "$COMPATDATA/pfx/user.reg" ] || die "The prefix was not created. See $LOG_FILE."
   [ "$SOURCE_KIND" = cd ] && map_cd_drives "$COMPATDATA"
   apply_registry "$COMPATDATA"

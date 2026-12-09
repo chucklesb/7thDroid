@@ -1,9 +1,11 @@
 # shellcheck shell=bash
-# Preparing the Proton prefix: the .NET runtime, registry fixes and the small files FF7 expects.
+# Preparing the Proton prefix: creating it, registry fixes and the small files FF7 expects, plus the
+# .NET runtime for the legacy loader.
 
-# AppLoader runs inside 32-bit FF7 and starts the host from AppProxy.runtimeconfig.json, which asks
-# for Microsoft.NETCore.App 10.0. Only the x86 base runtime is needed; Microsoft serves it as a zip,
-# which unpacks without the installer (whose x64 Desktop MSIs hang under the ARM64 Proton).
+# The legacy loader's AppLoader runs inside 32-bit FF7 and starts the host from
+# AppProxy.runtimeconfig.json, which asks for Microsoft.NETCore.App 10.0. Only the x86 base runtime is
+# needed; Microsoft serves it as a zip, which unpacks without the installer (whose x64 Desktop MSIs
+# hang under the ARM64 Proton). The native loader needs no .NET.
 DOTNET_CHANNEL=10.0
 DOTNET_DOWNLOAD=${DOTNET_DOWNLOAD:-https://aka.ms/dotnet/$DOTNET_CHANNEL}
 DOTNET_RUNTIME_ZIP=dotnet-runtime-$DOTNET_CHANNEL-win-x86.zip
@@ -35,6 +37,13 @@ init_prefix() {
   done
 }
 
+# ensure_prefix COMPATDATA - make sure the prefix exists (the legacy path's .NET install makes it too).
+ensure_prefix() {
+  [ "$DRY_RUN" = 1 ] && return 0
+  [ -f "$1/pfx/user.reg" ] || init_prefix "$1"
+  [ -f "$1/pfx/user.reg" ] || die "The prefix was not created. See $LOG_FILE."
+}
+
 # install_dotnet COMPATDATA - the x86 .NET base runtime of DOTNET_CHANNEL, unpacked from its zip
 install_dotnet() {
   local compatdata=$1 root=$1/pfx/drive_c/Program\ Files\ \(x86\)/dotnet archive
@@ -63,10 +72,13 @@ apply_registry() {
   user_ops=(
     'Software\Wine\DllOverrides' dinput 'str:native,builtin'
   )
-  system_ops=(
-    'Software\dotnet\Setup\InstalledVersions\x86' InstallLocation "str:C:\\Program Files (x86)\\dotnet\\"
-    'Software\WOW6432Node\dotnet\Setup\InstalledVersions\x86' InstallLocation "str:C:\\Program Files (x86)\\dotnet\\"
-  )
+  system_ops=()
+  if ! native_loader; then
+    system_ops+=(
+      'Software\dotnet\Setup\InstalledVersions\x86' InstallLocation "str:C:\\Program Files (x86)\\dotnet\\"
+      'Software\WOW6432Node\dotnet\Setup\InstalledVersions\x86' InstallLocation "str:C:\\Program Files (x86)\\dotnet\\"
+    )
+  fi
   for drive in "${CD_DRIVES[@]}"; do
     system_ops+=('Software\Wine\Drives' "$drive" str:cdrom)
   done
@@ -88,8 +100,10 @@ registry_with_reg_exe() {
   {
     printf 'Windows Registry Editor Version 5.00\r\n\r\n'
     printf '[HKEY_CURRENT_USER\\Software\\Wine\\DllOverrides]\r\n"dinput"="native,builtin"\r\n\r\n'
-    printf '[HKEY_LOCAL_MACHINE\\SOFTWARE\\dotnet\\Setup\\InstalledVersions\\x86]\r\n"InstallLocation"="C:\\\\Program Files (x86)\\\\dotnet\\\\"\r\n\r\n'
-    printf '[HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\dotnet\\Setup\\InstalledVersions\\x86]\r\n"InstallLocation"="C:\\\\Program Files (x86)\\\\dotnet\\\\"\r\n\r\n'
+    if ! native_loader; then
+      printf '[HKEY_LOCAL_MACHINE\\SOFTWARE\\dotnet\\Setup\\InstalledVersions\\x86]\r\n"InstallLocation"="C:\\\\Program Files (x86)\\\\dotnet\\\\"\r\n\r\n'
+      printf '[HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\dotnet\\Setup\\InstalledVersions\\x86]\r\n"InstallLocation"="C:\\\\Program Files (x86)\\\\dotnet\\\\"\r\n\r\n'
+    fi
     if [ ${#CD_DRIVES[@]} -gt 0 ]; then
       printf '[HKEY_LOCAL_MACHINE\\Software\\Wine\\Drives]\r\n'
       for drive in "${CD_DRIVES[@]}"; do printf '"%s"="cdrom"\r\n' "$drive"; done
