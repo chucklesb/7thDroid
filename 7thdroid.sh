@@ -46,7 +46,7 @@ EOF
 }
 
 TASK=''
-SEVENTH_CHANNEL='' SOURCES=() GAME_DIR='' UPDATE_SEVENTH=0
+SEVENTH_CHANNEL='' SOURCES=() GAME_DIR=''
 RUNTIME_DEBUG=${SEVENTHDROID_RUNTIME_DEBUG:-0}
 WANT_GAME_COPY='' WANT_MODS='' NO_BACKUP=0 RESTORE_FILE='' VANILLA=0
 CD_DISCS=() CD_DRIVES=() ASSEMBLED_1998=''
@@ -75,7 +75,6 @@ while [ $# -gt 0 ]; do
     --copy-game) WANT_GAME_COPY=1 ;;
     --no-copy-game) WANT_GAME_COPY=0 ;;
     --runtime-debug) RUNTIME_DEBUG=1 ;;
-    --update) UPDATE_SEVENTH=1 ;;
     --yes) ASSUME_YES=1 ;;
     --dry-run) DRY_RUN=1 ;;
     -h|--help) usage; exit 0 ;;
@@ -84,8 +83,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 case $SEVENTH_CHANNEL in
-  ''|stable|latest|canary) ;;
-  *) die "Unknown 7th Heaven version '$SEVENTH_CHANNEL' (use stable or canary)." ;;
+  ''|stable|latest) ;;
+  *) die "Unknown 7th Heaven version '$SEVENTH_CHANNEL' (only stable is available)." ;;
 esac
 export SEVENTHDROID_RUNTIME_DEBUG=$RUNTIME_DEBUG
 

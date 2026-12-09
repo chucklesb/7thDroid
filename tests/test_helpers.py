@@ -162,11 +162,11 @@ class FfnxTest(unittest.TestCase):
     def tearDown(self):
         self.dir.cleanup()
 
-    def set_exe(self, exe, version="SteamReRelease", channel="Stable"):
+    def set_exe(self, exe, version="SteamReRelease"):
         with open(self.settings, "w", encoding="utf-8-sig") as f:
             f.write('<?xml version="1.0" encoding="utf-8"?>\n<Settings xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">\n'
                     '  <FF7Exe>%s</FF7Exe>\n  <FF7InstalledVersion>%s</FF7InstalledVersion>\n'
-                    '  <FFNxUpdateChannel>%s</FFNxUpdateChannel>\n</Settings>\n' % (exe, version, channel))
+                    '</Settings>\n' % (exe, version))
 
     def tool(self, *args):
         return subprocess.run([sys.executable, "-I", os.path.join(LIB, "ffnx.py")] + list(args),
@@ -241,7 +241,7 @@ class FfnxTest(unittest.TestCase):
         self.assertEqual(self.run_tool("0"), 1)
 
     def test_driver_states(self):
-        self.assertEqual(self.driver(), [self.game, "none", "Stable", "FFNx-Steam"])
+        self.assertEqual(self.driver(), [self.game, "none", "FFNx-Steam"])
         self.touch("AF3DN.P", "steam_api.dll")
         self.assertEqual(self.driver()[1], "old")
         self.touch("FFNx_steam_api.dll")
@@ -282,10 +282,10 @@ class FfnxTest(unittest.TestCase):
         self.assertEqual(self.run_tool("1"), 0)
         self.assertIn("enable_steam_achievements = true", self.read())
 
-    def test_driver_for_1998_and_canary(self):
-        self.set_exe(r"C:\FINAL FANTASY VII\ff7\workingdir\ff7.exe", "Original98", "Canary")
+    def test_driver_for_1998(self):
+        self.set_exe(r"C:\FINAL FANTASY VII\ff7\workingdir\ff7.exe", "Original98")
         self.touch("AF3DN.P")
-        self.assertEqual(self.driver()[1:], ["none", "Canary", "FFNx-FF7_1998"])
+        self.assertEqual(self.driver()[1:], ["none", "FFNx-FF7_1998"])
         self.touch("FFNx.dll")
         self.assertEqual(self.driver()[1], "old")
 

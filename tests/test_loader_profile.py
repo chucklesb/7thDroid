@@ -1,4 +1,4 @@
-"""Tests for the native loader's profile, alias resolution and the unsupported-mod rules."""
+"""Tests for the loader's profile, alias resolution and the unsupported-mod rules."""
 
 import os
 import sys
@@ -12,7 +12,7 @@ sys.path.insert(0, LIB)
 sys.path.insert(0, os.path.join(REPO, "tests"))
 
 import launch  # noqa: E402
-from manager import loader, loader_profile, runtime, workshop  # noqa: E402
+from manager import loader_profile, runtime, workshop  # noqa: E402
 from manager.runtime import And, ConditionalFolder, Not, Or, ProfileError, RuntimeVar  # noqa: E402
 from runtime_fixtures import golden_profile, make_prefix  # noqa: E402
 
@@ -20,7 +20,7 @@ FOLDER_MOD = "d6f7c2a4-6f3b-4e58-9d1a-2b3c4d5e6f70"
 
 
 def loader_view(profile):
-    """What the native profile keeps: the legacy-only fields are dropped."""
+    """What the profile file keeps: the fields the loader does not use are dropped."""
     text = runtime.canonical_text(profile).split("\n")
     kept = []
     skip = False
@@ -34,8 +34,6 @@ def loader_view(profile):
         if skip and line.startswith("        "):
             continue
         skip = False
-        if stripped.startswith("monitor_vars:"):
-            continue
         kept.append(line)
     return "\n".join(kept)
 
@@ -191,7 +189,6 @@ class ShopTests(unittest.TestCase):
         self.drive_c = os.path.join(self.compatdata, "pfx", "drive_c")
         self.mod_xml = os.path.join(self.drive_c, "7thdroid-m2-mods", "M2 Golden Folder",
                                     "mod.xml")
-        self.native = mock.patch.dict(os.environ, {"SEVENTHDROID_LOADER": "native"})
 
     def shop(self):
         return workshop.Workshop(self.compatdata).load()
@@ -203,19 +200,16 @@ class ShopTests(unittest.TestCase):
         with open(self.mod_xml, "w", encoding="utf-8") as f:
             f.write(text.replace(old, new, 1))
 
-    # -- both builders agree -----------------------------------------------------------
+    # -- the profile file --------------------------------------------------------------
 
-    def test_builders_agree_without_aliases(self):
-        shop = self.shop()
-        legacy = runtime.build_runtime_profile(shop)
-        native = runtime.build_runtime_profile(shop, resolve_aliases=True)
-        self.assertEqual(runtime.canonical_text(native), runtime.canonical_text(legacy))
-        reread = loader_profile.loads(loader_profile.dumps(native))
-        self.assertEqual(loader_view(reread), loader_view(self.golden))
-
-    def test_native_profile_keeps_mods_folders_and_conditions(self):
+    def test_the_file_keeps_what_the_loader_uses(self):
         reread = loader_profile.loads(loader_profile.dumps(
-            runtime.build_runtime_profile(self.shop(), resolve_aliases=True)))
+            runtime.build_runtime_profile(self.shop())))
+        self.assertEqual(loader_view(reread), loader_view(golden_profile()))
+
+    def test_the_file_keeps_mods_folders_and_conditions(self):
+        reread = loader_profile.loads(loader_profile.dumps(
+            runtime.build_runtime_profile(self.shop())))
         self.assertEqual(len(reread.mods), 2)
         folder = reread.mods[0]
         self.assertEqual(folder.extra_folders, ["always"])
@@ -236,9 +230,9 @@ class ShopTests(unittest.TestCase):
                       '<Variable Name="Time">byte:0xDC08EB</Variable>\n'
                       '  <Variable Name="Mine">Int:0xDC091C:0x1</Variable>')
 
-    def test_aliases_are_resolved_for_the_native_loader(self):
+    def test_aliases_are_resolved(self):
         self.alias_mod()
-        profile = runtime.build_runtime_profile(self.shop(), resolve_aliases=True)
+        profile = runtime.build_runtime_profile(self.shop())
         condition = profile.mods[0].conditionals[0].conditions[""]
         self.assertEqual([(c.var, c.values) for c in condition.children], [
             ("byte:0xDC08EB", "1"),          # the mod's own entry replaces the base Time
@@ -247,19 +241,12 @@ class ShopTests(unittest.TestCase):
             ("Unknown", "4"),                # not an alias: kept as written
         ])
 
-    def test_aliases_stay_untouched_for_the_legacy_profile(self):
-        self.alias_mod()
-        profile = runtime.build_runtime_profile(self.shop())
-        condition = profile.mods[0].conditionals[0].conditions[""]
-        self.assertEqual([c.var for c in condition.children],
-                         ["Time", "fieldid", "Mine", "Unknown"])
-
     def test_aliases_come_from_every_installed_mod(self):
         self.alias_mod()
         other = os.path.join(self.drive_c, "7thdroid-m2-mods", "M2 Golden Folder", "mod.xml")
         profile = self.shop().load_profile()
         profile.items[0].active = False   # defining mod no longer active, still installed
-        profile = runtime.build_runtime_profile(self.shop(), profile, resolve_aliases=True)
+        profile = runtime.build_runtime_profile(self.shop(), profile)
         self.assertEqual(len(profile.mods), 1)
         self.assertTrue(os.path.isfile(other))
 
@@ -276,55 +263,37 @@ class ShopTests(unittest.TestCase):
 
     def test_launch_refuses_an_assembly_mod_naming_it(self):
         self.declare_assembly()
-        with mock.patch.dict(os.environ, {"SEVENTHDROID_LOADER": "native"}):
-            with self.assertRaises(launch.LaunchError) as caught:
-                launch.prepare(self.shop())
+        with self.assertRaises(launch.LaunchError) as caught:
+            launch.prepare(self.shop())
         self.assertIn("M2 Golden Folder", str(caught.exception))
         self.assertIn("Code.dll", str(caught.exception))
         self.assertFalse(os.path.exists(os.path.join(
             self.drive_c, "7thdroid-m2-game", ".7thdroid-profile")))
 
-    def test_launch_with_the_legacy_loader_still_accepts_it(self):
-        self.declare_assembly()
-        with mock.patch.dict(os.environ, {"SEVENTHDROID_LOADER": "legacy"}):
-            profile, _ = launch.prepare(self.shop())
-        self.assertEqual(profile.mods[0].load_assemblies, ["Code.dll"])
-
     def test_assembly_in_an_inactive_folder_is_not_refused(self):
         self.edit_mod("</ModInfo>", '  <ModFolder Folder="never">'
                       "<ActiveWhen><GameLanguage>fr</GameLanguage></ActiveWhen></ModFolder>\n"
                       "  <LoadAssembly>never\\Code.dll</LoadAssembly>\n</ModInfo>")
-        with mock.patch.dict(os.environ, {"SEVENTHDROID_LOADER": "native"}):
-            profile, _ = launch.prepare(self.shop(), dry_run=True)
+        profile, _ = launch.prepare(self.shop(), dry_run=True)
         self.assertEqual(profile.mods[0].load_assemblies, [])
 
     def test_activation_is_refused(self):
         self.declare_assembly()
-        with self.native:
-            shop = self.shop()
-            shop.set_mod_active(FOLDER_MOD, False)
-            with self.assertRaises(workshop.WorkshopError) as caught:
-                shop.set_mod_active(FOLDER_MOD, True)
-            self.assertIn(".NET", str(caught.exception))
-            self.assertIn("M2 Golden Folder", str(caught.exception))
-            self.assertFalse(shop.load_profile().get(FOLDER_MOD).active)
-            self.assertIn("Code.dll", shop.mod_unsupported(FOLDER_MOD))
-
-    def test_activation_with_the_legacy_loader_is_allowed(self):
-        self.declare_assembly()
-        with mock.patch.dict(os.environ, {"SEVENTHDROID_LOADER": "legacy"}):
-            shop = self.shop()
-            shop.set_mod_active(FOLDER_MOD, False)
+        shop = self.shop()
+        shop.set_mod_active(FOLDER_MOD, False)
+        with self.assertRaises(workshop.WorkshopError) as caught:
             shop.set_mod_active(FOLDER_MOD, True)
-            self.assertEqual(shop.mod_unsupported(FOLDER_MOD), "")
+        self.assertIn(".NET", str(caught.exception))
+        self.assertIn("M2 Golden Folder", str(caught.exception))
+        self.assertFalse(shop.load_profile().get(FOLDER_MOD).active)
+        self.assertIn("Code.dll", shop.mod_unsupported(FOLDER_MOD))
 
     def test_a_native_library_mod_is_not_refused(self):
         self.edit_mod("</ModInfo>", "  <LoadLibrary>Jobs.dll</LoadLibrary>\n</ModInfo>")
-        with self.native:
-            shop = self.shop()
-            shop.set_mod_active(FOLDER_MOD, False)
-            shop.set_mod_active(FOLDER_MOD, True)
-            self.assertEqual(shop.mod_unsupported(FOLDER_MOD), "")
+        shop = self.shop()
+        shop.set_mod_active(FOLDER_MOD, False)
+        shop.set_mod_active(FOLDER_MOD, True)
+        self.assertEqual(shop.mod_unsupported(FOLDER_MOD), "")
 
     # -- LoadPrograms ------------------------------------------------------------------
 
@@ -352,70 +321,6 @@ class ShopTests(unittest.TestCase):
     def test_no_programs_no_warning(self):
         profile, _ = launch.prepare(self.shop(), dry_run=True)
         self.assertEqual(launch.program_warnings(profile), [])
-
-    # -- launch ------------------------------------------------------------------------
-
-    def test_native_prepare_copies_one_dll_and_writes_the_profile(self):
-        dll = os.path.join(self.temporary.name, "built-dinput.dll")
-        with open(dll, "wb") as f:
-            f.write(b"MZ native")
-        game = os.path.join(self.drive_c, "7thdroid-m2-game")
-        with mock.patch.dict(os.environ, {"SEVENTHDROID_LOADER": "native",
-                                          "SEVENTHDROID_LOADER_DLL": dll}):
-            profile, folder = launch.prepare(self.shop())
-            self.assertEqual(folder, game)
-            self.assertEqual(len(profile.mods), 2)
-            names = set(os.listdir(game))
-            for old in ("AppWrapper.dll", "nethost.dll", "AppProxy.dll", ".7thWrapperProfile"):
-                self.assertNotIn(old, names)
-            self.assertIn("dinput.dll", names)
-            with open(os.path.join(game, "dinput.dll"), "rb") as f:
-                self.assertEqual(f.read(), b"MZ native")
-            reread = loader_profile.read(os.path.join(game, ".7thdroid-profile"))
-            self.assertEqual(len(reread.mods), 2)
-            launch.cleanup(game)
-            self.assertFalse(os.path.exists(os.path.join(game, "dinput.dll")))
-            self.assertFalse(os.path.exists(os.path.join(game, ".7thdroid-profile")))
-
-    def test_native_prepare_replaces_a_legacy_install(self):
-        dll = os.path.join(self.temporary.name, "built-dinput.dll")
-        with open(dll, "wb") as f:
-            f.write(b"MZ native")
-        with mock.patch.dict(os.environ, {"SEVENTHDROID_LOADER": "legacy"}):
-            _, game = launch.prepare(self.shop())
-        self.assertTrue(os.path.exists(os.path.join(game, "AppWrapper.dll")))
-        with mock.patch.dict(os.environ, {"SEVENTHDROID_LOADER": "native",
-                                          "SEVENTHDROID_LOADER_DLL": dll}):
-            launch.prepare(self.shop())
-        self.assertFalse(os.path.exists(os.path.join(game, "AppWrapper.dll")))
-        self.assertFalse(os.path.exists(os.path.join(game, ".7thWrapperProfile")))
-
-    def test_native_prepare_needs_the_built_dll(self):
-        missing = os.path.join(self.temporary.name, "none.dll")
-        with mock.patch.dict(os.environ, {"SEVENTHDROID_LOADER": "native",
-                                          "SEVENTHDROID_LOADER_DLL": missing}):
-            with self.assertRaises(launch.LaunchError) as caught:
-                launch.prepare(self.shop())
-        self.assertIn(missing, str(caught.exception))
-
-    def test_native_dry_run_and_vanilla_write_nothing(self):
-        game = os.path.join(self.drive_c, "7thdroid-m2-game")
-        with mock.patch.dict(os.environ, {"SEVENTHDROID_LOADER": "native",
-                                          "SEVENTHDROID_LOADER_DLL": "/nonexistent"}):
-            launch.prepare(self.shop(), dry_run=True)
-            profile, _ = launch.prepare(self.shop(), vanilla=True)
-        self.assertIsNone(profile)
-        self.assertFalse(os.path.exists(os.path.join(game, ".7thdroid-profile")))
-        self.assertFalse(os.path.exists(os.path.join(game, "dinput.dll")))
-
-    def test_native_is_the_default_and_legacy_stays_selectable(self):
-        with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("SEVENTHDROID_LOADER", None)
-            self.assertEqual(loader.mode(), "native")
-        with mock.patch.dict(os.environ, {"SEVENTHDROID_LOADER": "bogus"}):
-            self.assertEqual(loader.mode(), "native")
-        with mock.patch.dict(os.environ, {"SEVENTHDROID_LOADER": " Legacy "}):
-            self.assertEqual(loader.mode(), "legacy")
 
 
 if __name__ == "__main__":

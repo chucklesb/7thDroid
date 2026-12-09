@@ -1,6 +1,6 @@
 """7th Heaven's workshop: settings.xml, library.xml and the profiles.
 
-These are the files 7th Heaven's manager writes and AppWrapper reads at launch. The manager
+These are the files 7th Heaven's manager writes and reads. The manager
 owns the same files, so every change is made in the existing tree: unknown elements and their
 order survive a save.
 """
@@ -1079,9 +1079,7 @@ class Workshop:
         return [program["path"] for program in info.load_programs if program.get("path")]
 
     def mod_unsupported(self, ref):
-        """Why the native loader cannot run a mod, or "" when it can (or the legacy loader is used)."""
-        if not loader.is_native():
-            return ""
+        """Why the loader cannot run a mod, or "" when it can."""
         files = self.mod_assemblies(ref)
         if not files:
             return ""

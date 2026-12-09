@@ -118,7 +118,7 @@ Only when the user asks: it starts FINAL FANTASY VII from the user's real instal
 
 - Run Play in a tile-like `run` session (`$CTL run /usr/bin/bash <tree>/7thdroid.sh --play --yes`,
   or the app tile), not inside a desktop session: in an LXQt desktop session the game runs with no
-  visible window and AppWrapper never initializes, so `AppLoader.log` stops at "AppLoader init log".
+  visible window and the loader never initializes, so `AppLoader.log` stops at "AppLoader init log".
 - **Play with mods** / **Play without mods** in the app is the path users take
   (`--play`, `--play --vanilla`; `--play --dry-run` needs no permission). In game, `input pad b`
   (Circle) confirms and `input pad a` (Cross) cancels; `input pad y` opens the field menu.
@@ -144,10 +144,10 @@ $CTL run /usr/bin/bash /root/Storage/Download/7thDroid-dev/7thdroid.sh
 $CTL wait ready --timeout 120
 ```
 
-**Play with mods** starts FF7 through AppWrapper with the current profile. It first prepares the game
+**Play with mods** starts FF7 through the mod loader with the current profile. It first prepares the game
 the way 7th Heaven's first Play does. The game window covers the app; press Circle / the pad's B after
 the opening credits, and the app comes back when the game exits. `--runtime-debug` writes
-AppWrapper's mod list to `log.txt` in the game folder.
+the loader's mod list to `log.txt` in the game folder.
 
 Tests must not change the user's real library, profile, settings, controls presets or `install.env`
 without permission: use a scratch home with a fake prefix and library.

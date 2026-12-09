@@ -1,9 +1,8 @@
-"""Tests for the AppWrapper runtime profile: the NRBF stream, the builder and the goldens.
+"""Tests for the runtime profile builder, checked against the profile 7th Heaven wrote.
 
     python3 -m unittest discover -s tests
 """
 import os
-import struct
 import sys
 import tempfile
 import unittest
@@ -12,42 +11,30 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = os.path.join(REPO, "lib")
 sys.path.insert(0, LIB)
 
-from manager import library, nrbf, package, paths, runtime, workshop  # noqa: E402
+from manager import library, package, paths, runtime, workshop  # noqa: E402
 from manager.model import InstalledItem, InstalledVersion, ProfileItem, ProfileSetting  # noqa: E402
-from runtime_fixtures import golden_profile, load_golden, make_prefix  # noqa: E402
-
-class NrbfTests(unittest.TestCase):
-    def test_golden_parses(self):
-        graph = nrbf.loads(load_golden())
-        self.assertTrue(graph.full_name.startswith("AppWrapper.RuntimeProfile"))
-        self.assertEqual(graph.get("<ModPath>k__BackingField"), "C:\\7thdroid-m2-mods")
-        self.assertEqual(graph.get("<FF7Path>k__BackingField"), "C:\\7thdroid-m2-game")
-
-    def test_golden_round_trips_through_the_writer(self):
-        graph = nrbf.loads(load_golden())
-        again = nrbf.loads(nrbf.dumps(graph))
-        self.assertEqual(nrbf.canonical(graph), nrbf.canonical(again))
-
-    def test_truncated_stream_has_a_clear_error(self):
-        data = load_golden()
-        for cut in (0, 1, 12, 100, len(data) // 2):
-            with self.assertRaises(nrbf.NrbfError) as caught:
-                nrbf.loads(data[:cut])
-            self.assertTrue(str(caught.exception))
-
-    def test_unknown_records_and_versions_are_rejected(self):
-        with self.assertRaises(nrbf.NrbfError) as caught:
-            nrbf.loads(b"\x63")
-        self.assertIn("record type", str(caught.exception))
-        header = b"\x00" + struct.pack("<iiii", 1, -1, 2, 0)
-        with self.assertRaises(nrbf.NrbfError) as caught:
-            nrbf.loads(header + b"\x0b")
-        self.assertIn("version", str(caught.exception))
+from runtime_fixtures import golden_header, golden_text, make_prefix  # noqa: E402
 
 
-class DecodeTests(unittest.TestCase):
-    def test_golden_fields(self):
-        profile = golden_profile()
+class BuilderTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="7thdroid-runtime-")
+        self.golden = golden_header()
+        self.compatdata = make_prefix(self.temporary.name, self.golden)
+        self.shop = workshop.Workshop(self.compatdata).load()
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def built(self, profile=None):
+        return runtime.build_runtime_profile(self.shop, profile or self.shop.load_profile())
+
+    def test_built_profile_matches_the_real_golden(self):
+        # golden-folder-iro.txt is the profile 7th Heaven 4.6.1 wrote for these inputs.
+        self.assertEqual(runtime.canonical_text(self.built()), golden_text())
+
+    def test_built_fields(self):
+        profile = self.built()
         self.assertEqual(profile.mod_path, "C:\\7thdroid-m2-mods")
         self.assertEqual(profile.ff7_path, "C:\\7thdroid-m2-game")
         self.assertIsNone(profile.log_file)
@@ -88,37 +75,6 @@ class DecodeTests(unittest.TestCase):
         self.assertEqual([(v.name, v.value) for v in iro.variables],
                          [("IroTime", "byte:0xDC08EB")])
 
-    def test_canonical_text_is_stable(self):
-        once = runtime.canonical_text(golden_profile())
-        twice = runtime.canonical_text(golden_profile())
-        self.assertEqual(once, twice)
-        self.assertIn("base_folder: 'C:\\\\7thdroid-m2-mods\\\\M2 Golden Folder'", once)
-
-
-class BuilderTests(unittest.TestCase):
-    def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory(prefix="7thdroid-runtime-")
-        self.golden = golden_profile()
-        self.compatdata = make_prefix(self.temporary.name, self.golden)
-        self.shop = workshop.Workshop(self.compatdata).load()
-
-    def tearDown(self):
-        self.temporary.cleanup()
-
-    def rebuild(self, profile=None):
-        profile = profile or self.shop.load_profile()
-        built = runtime.build_runtime_profile(self.shop, profile)
-        stream = nrbf.dumps(runtime.encode_profile(built))
-        return built, nrbf.loads(stream)
-
-    def test_built_profile_matches_the_real_golden(self):
-        built, graph = self.rebuild()
-        self.assertEqual(runtime.canonical_text(built),
-                         runtime.canonical_text(self.golden))
-        decoded = runtime.decode_profile(graph)
-        self.assertEqual(runtime.canonical_text(decoded),
-                         runtime.canonical_text(self.golden))
-
     def test_2026_launcher_points_the_profile_at_ff7_workingdir(self):
         # The 2026 Steam and GOG releases ship FFVII.exe as a launcher and the game in
         # ff7/workingdir. 7th Heaven's settings can still name the launcher before its own first
@@ -130,20 +86,6 @@ class BuilderTests(unittest.TestCase):
         built = runtime.build_runtime_profile(self.shop, self.shop.load_profile())
         self.assertEqual(built.ff7_path, self.golden.ff7_path + "\\ff7\\workingdir")
         self.assertEqual(built.monitor_paths[0], built.ff7_path + "\\data")
-
-    def test_built_graph_has_the_runtime_caches(self):
-        _, graph = self.rebuild()
-        mods = graph.get("<Mods>k__BackingField")
-        self.assertEqual(mods.get("_size"), 2)
-        for mod in mods.get("_items").values[:mods.get("_size")]:
-            activated = mod.get("_activated")
-            self.assertEqual([name for name, _ in activated.members],
-                             ["Version", "Comparer", "Capacity"])
-            overrides = mod.get("_pathOverrideNames")
-            self.assertEqual([name for name, _ in overrides.members],
-                             ["Version", "Comparer", "HashSize"])
-            self.assertEqual(overrides.get("Version"), 0)
-            self.assertEqual(overrides.get("HashSize"), 0)
 
     def test_game_language_controls_a_mod_folder(self):
         self.shop.settings.root.find("FF7InstalledVersion").text = "SteamReRelease"
@@ -195,43 +137,12 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(legacy.conditionals[0].folder, "legacy")
         self.assertIsInstance(legacy.conditionals[0].conditions[""], runtime.RuntimeVar)
 
-    def test_log_and_options_are_written(self):
-        profile = runtime.RuntimeProfile(
-            log_file="C:\\game\\log.txt", options=1,
-            mod_path="C:\\mods", ff7_path="C:\\game",
-            game_files=["C:\\game\\ff7.exe"],
-            monitor_paths=["C:\\game\\data"],
-        )
-        decoded = runtime.decode_profile(nrbf.loads(nrbf.dumps(runtime.encode_profile(profile))))
-        self.assertEqual(decoded.log_file, "C:\\game\\log.txt")
-        self.assertEqual(decoded.options, 1)
-        self.assertEqual(decoded.mods, [])
-
-    def test_debug_log_sets_appwrapper_log_and_options(self):
+    def test_debug_log_sets_the_log_and_the_detailed_option(self):
         built = runtime.build_runtime_profile(self.shop, log_file="C:\\game\\log.txt")
         self.assertEqual(built.log_file, "C:\\game\\log.txt")
         self.assertEqual(built.options, 1)
-        decoded = runtime.decode_profile(nrbf.loads(nrbf.dumps(runtime.encode_profile(built))))
-        self.assertEqual(decoded.log_file, "C:\\game\\log.txt")
-        self.assertEqual(decoded.options, 1)
-
-    def test_program_and_library_fields_round_trip(self):
-        profile = runtime.RuntimeProfile(
-            mod_path="C:\\mods", ff7_path="C:\\game",
-            mods=[runtime.RuntimeMod(
-                base_folder="C:\\mods\\a",
-                extra_folders=["always"],
-                load_libraries=["lib\\a.dll"],
-                load_assemblies=["asm\\b.dll"],
-                load_plugins=["plugins\\c.dll"],
-                load_programs=[runtime.ProgramInfo(
-                    path_to_program="program\\x.exe", program_args="--flag",
-                    close_all_instances=True, wait_for_window_to_show=True,
-                    window_title="X", wait_timeout_in_seconds=30)],
-                variables=[runtime.Variable("Time", "byte:0xDC08EB")],
-            )])
-        decoded = runtime.decode_profile(nrbf.loads(nrbf.dumps(runtime.encode_profile(profile))))
-        self.assertEqual(runtime.canonical_text(decoded), runtime.canonical_text(profile))
+        self.assertIsNone(self.built().log_file)
+        self.assertEqual(self.built().options, 0)
 
 
 class ConditionTests(unittest.TestCase):

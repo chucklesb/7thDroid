@@ -1,11 +1,11 @@
-# AppWrapper runtime profiles
+# Runtime profile golden
 
-`golden-folder-iro.bin` is a real `.7thWrapperProfile` written by 7th Heaven 4.6.1 (the
-`cdff94e` stable release) with AppWrapper 4.6.1.0 on DroidDeck 0.7.1. It is the binary stream
-`GameLauncher.CreateRuntimeProfile` writes and `AppWrapper.Wrap.Run` reads; AppWrapper deletes it
-right after reading, so it was captured from a scratch copy of 7th Heaven whose `FF7Exe` pointed
-at a fake game folder. The fake `ff7_en.exe` was `C:\windows\system32\timeout.exe`, so AppLoader
-never loaded and the file stayed on disk.
+`golden-folder-iro.txt` is the canonical text (`manager.runtime.canonical_text`) of a real
+`.7thWrapperProfile` written by 7th Heaven 4.6.1 (the `cdff94e` stable release) with AppWrapper 4.6.1.0
+on DroidDeck 0.7.1, decoded from the stream `GameLauncher.CreateRuntimeProfile` wrote. AppWrapper
+deletes that file right after reading it, so it was captured from a scratch copy of 7th Heaven whose
+`FF7Exe` pointed at a fake game folder. The fake `ff7_en.exe` was `C:\windows\system32\timeout.exe`, so
+the loader never ran and the file stayed on disk.
 
 The capture used a copy of 7th Heaven in `C:\7thdroid-m2-7h`, a scratch library in
 `C:\7thdroid-m2-mods`, the fake game folder in `C:\7thdroid-m2-game`, and these settings paths:
@@ -25,10 +25,9 @@ The profile is the `Default` one with two active mods, in this order:
    read from inside the archive.
 
 `settings.xml`, `library.xml`, `profile.xml` and `mods/` are the sanitized inputs used for the
-capture. The test recreates the fake game folder from the golden's own `gameFiles`, builds the
-profile with `manager.runtime`, writes it with `manager.nrbf`, and compares the decoded result
-with `manager.runtime.decode_profile` of this file.
+capture. The test recreates the fake game folder from the golden's own `game_files`, builds the
+profile with `manager.runtime` and compares `manager.runtime.canonical_text` of the result with
+`golden-folder-iro.txt`.
 
-Do not replace this file with a locally synthesized stream: its value is that 7th Heaven's own
-.NET 10 `BinaryFormatter` wrote it. Re-capture it if the installed AppWrapper build changes,
-because the assembly version is part of every type name.
+Do not replace this file with output of the builder under test: its value is that 7th Heaven's own
+manager decided it. Re-capture it if 7th Heaven's rules for building the profile change.

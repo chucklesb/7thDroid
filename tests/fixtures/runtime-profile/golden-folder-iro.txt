@@ -1,0 +1,69 @@
+RuntimeProfile:
+  log_file: None
+  options: 0
+  mod_path: 'C:\\7thdroid-m2-mods'
+  ff7_path: 'C:\\7thdroid-m2-game'
+  game_files:
+    'C:\\7thdroid-m2-game\\7H2.0-BACKUP\\20261206160654\\ff7.exe'
+    'C:\\7thdroid-m2-game\\AF3DN.P'
+    'C:\\7thdroid-m2-game\\AppLoader.pdb'
+    'C:\\7thdroid-m2-game\\AppProxy.dll'
+    'C:\\7thdroid-m2-game\\AppProxy.runtimeconfig.json'
+    'C:\\7thdroid-m2-game\\AppWrapper.dll'
+    'C:\\7thdroid-m2-game\\data\\field\\flevel.lgp'
+    'C:\\7thdroid-m2-game\\dinput.dll'
+    'C:\\7thdroid-m2-game\\ff7_en.exe'
+    'C:\\7thdroid-m2-game\\ff7input.cfg'
+    'C:\\7thdroid-m2-game\\FFNx.toml'
+    'C:\\7thdroid-m2-game\\FFNx_steam_api.dll'
+    'C:\\7thdroid-m2-game\\nethost.dll'
+    'C:\\7thdroid-m2-game\\SharpCompress.dll'
+    'C:\\7thdroid-m2-game\\System.Runtime.Serialization.Formatters.dll'
+  monitor_paths:
+    'C:\\7thdroid-m2-game\\data'
+    'C:\\7thdroid-m2-game\\mods\\Textures'
+    'C:\\7thdroid-m2-game\\ambient'
+    'C:\\7thdroid-m2-game\\direct'
+    'C:\\7thdroid-m2-game\\lighting'
+    'C:\\7thdroid-m2-game\\mesh'
+    'C:\\7thdroid-m2-game\\music'
+    'C:\\7thdroid-m2-game\\sfx'
+    'C:\\7thdroid-m2-game\\time'
+    'C:\\7thdroid-m2-game\\voice'
+    'C:\\7thdroid-m2-game\\widescreen'
+    'C:\\7thdroid-m2-game\\shaders'
+  mods:
+    RuntimeMod:
+      base_folder: 'C:\\7thdroid-m2-mods\\M2 Golden Folder'
+      extra_folders: ['always']
+      conditionals:
+        folder: 'conditional'
+          '': Or(RuntimeVar('Byte:0xDC08EB', '1'))
+          'field\\bar.tex': Or(RuntimeVar('Int:0x00BF2CA4', '3'))
+          'field\\foo.tex': And(RuntimeVar('Byte:0xDC08EB', '1'), Not(RuntimeVar('Byte:0x00BF2CA0', '2')))
+      load_libraries: []
+      load_assemblies: []
+      load_plugins: []
+      load_programs:
+      ffnx_config:
+        key: 'renderer_backend'
+          value: '3'
+          values: []
+          attributes: [('HighRes', 1)]
+        key: 'modes'
+          value: ''
+          values: ['one', 'two']
+          attributes: []
+      variables:
+        'Time': 'byte:0xDC08EB'
+    RuntimeMod:
+      base_folder: 'C:\\7thdroid-m2-mods\\M2 Golden IRO.iro'
+      extra_folders: []
+      conditionals:
+      load_libraries: []
+      load_assemblies: []
+      load_plugins: []
+      load_programs:
+      ffnx_config:
+      variables:
+        'IroTime': 'byte:0xDC08EB'

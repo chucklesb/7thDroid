@@ -1,24 +1,18 @@
-# The native mod loader
+# The mod loader
 
 `dinput.dll` is 7thDroid's own mod loader for FINAL FANTASY VII. It is one 32-bit Windows DLL written
-in C++ with no .NET and no C runtime; its only import is `KERNEL32.dll`. It does what 7th Heaven's
-AppLoader, AppProxy and AppWrapper chain does for the game, from a single file.
+in C++ with no .NET and no C runtime; its only import is `KERNEL32.dll`. It reads a text profile that
+7thDroid writes, so no .NET runtime is installed in the prefix and nothing of 7th Heaven's own loader is
+needed.
 
-## Choosing a loader
-
-`SEVENTHDROID_LOADER` selects the loader Play uses:
-
-| Value | Loader |
-|---|---|
-| `native` (default) | `dinput.dll` from this repository, with the text profile below |
-| `legacy` | 7th Heaven's AppWrapper, with its .NET runtime and binary profile |
+## How Play uses it
 
 The AppImage contains the DLL. `SEVENTHDROID_LOADER_DLL` names a different one; from a source checkout
 Play looks for `assets/loader/dinput.dll`. Build the DLL as described in [BUILDING.md](BUILDING.md).
 
-A mod that needs .NET code (`LoadAssembly` in its `mod.xml`) cannot run on the native loader. Play refuses
-to start with it active and names the mod and the file; the mod's page says so too. Run with
-`SEVENTHDROID_LOADER=legacy` to use such a mod.
+A mod that needs .NET code (`LoadAssembly` in its `mod.xml`) cannot run on this loader. Play refuses
+to start with it active and names the mod and the file; the mod's page says so too. A mod that asks for
+helper programs (`LoadPrograms`) still runs, with a warning, because 7thDroid does not start them.
 
 Before the game starts, Play copies `dinput.dll` into the game folder and writes `.7thdroid-profile`
 next to it. The game runs with `WINEDLLOVERRIDES=dinput=n,b`, which makes Wine load the copy in the
@@ -44,8 +38,7 @@ When the game starts, the loader:
    place, and directory listings include mod-only names.
 6. Writes `startup complete: N mods` to `AppLoader.log` in the game folder.
 
-A mod that declares `LoadAssembly` (.NET code) cannot run, and Play refuses to start with it and says
-which mod it is. A `.iro` archive that fails to open or has damaged data skips only that mod; the loader
+A `.iro` archive that fails to open or has damaged data skips only that mod; the loader
 logs it and carries on. When a file cannot be read from a mod, the game falls back to its own copy.
 
 Conditions on folders (`ApplyTo` and the expressions behind them) are evaluated against the game's

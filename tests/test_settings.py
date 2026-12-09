@@ -251,10 +251,10 @@ class VanillaTest(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
-    def test_without_mods_nothing_of_the_wrapper_is_copied(self):
+    def test_without_mods_nothing_of_the_loader_is_copied(self):
         profile, folder = launch.prepare(self.shop, vanilla=True)
         self.assertIsNone(profile)
-        for name in ("dinput.dll", "AppWrapper.dll", ".7thWrapperProfile"):
+        for name in ("dinput.dll", ".7thdroid-profile"):
             self.assertFalse(os.path.exists(os.path.join(folder, name)), name)
         # the selected profile is left as it was
         self.assertEqual(len([item for item in self.shop.load_profile().items if item.active]), 2)

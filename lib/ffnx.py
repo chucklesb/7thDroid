@@ -18,9 +18,9 @@ settings - 7thDroid's settings, just before a launch (STEAM is 1 when 7thDroid r
   only for a Steam launch. Like 7th Heaven, only lines already in the file are changed. Exits 3
   when there is no FFNx.toml yet.
 exists - only checks for that FFNx.toml (exit 0, or 3).
-driver - prints FOLDER, STATE, CHANNEL and ASSET_PREFIX, tab-separated. STATE is none (no FFNx yet),
+driver - prints FOLDER, STATE and ASSET_PREFIX, tab-separated. STATE is none (no FFNx yet),
   old (no FFNx_steam_api.dll: FFNx 1.24 or older, which 7th Heaven 4.6 refuses to launch) or current.
-  CHANNEL is 7th Heaven's FFNx update channel; ASSET_PREFIX names the FFNx release zip that fits.
+  ASSET_PREFIX names the FFNx release zip that fits.
 install - unpacks an FFNx release into FOLDER as 7th Heaven's updater does, then gives the new
   FFNx.toml the values the old one had, for every key both have. The old file is kept beside it.
 merge - gives NEW (an FFNx.toml) the values of OLD in the same way.
@@ -40,7 +40,7 @@ KEY = re.compile(r"^(\s*)([A-Za-z0-9_]+)(\s*=\s*)(.*?)(\r?\n?)$", re.S)
 STEAM_API = "FFNx_steam_api.dll"
 
 
-def read_settings(settings, tags=("FF7Exe", "FF7InstalledVersion", "FFNxUpdateChannel")):
+def read_settings(settings, tags=("FF7Exe", "FF7InstalledVersion")):
     root = ET.parse(settings).getroot()
     return {tag: (root.findtext(tag) or "").strip() for tag in tags}
 
@@ -263,8 +263,7 @@ def main(argv):
             state = "old"
         else:
             state = "current"
-        print("\t".join((folder, state, info["FFNxUpdateChannel"] or "Stable",
-                         "FFNx-FF7_1998" if original98 else "FFNx-Steam")))
+        print("\t".join((folder, state, "FFNx-FF7_1998" if original98 else "FFNx-Steam")))
         return 0
     path = os.path.join(folder, "FFNx.toml")
     if not os.path.isfile(path):

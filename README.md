@@ -42,8 +42,6 @@ mods into the game with its own mod loader (a single `dinput.dll`, see [docs/LOA
    - 7th Heaven is never started: its own program and Start Menu shortcuts are not installed, and no .NET
      runtime is needed. An install made by an earlier 7thDroid is updated by removing the AppWrapper files it
      copied; the .NET runtime it unpacked stays in the prefix and is no longer used.
-   - You choose the build: the bundled stable files, or the canary build, which still runs 7th Heaven's
-     installer and the Desktop runtimes it downloads.
 4. **For a Steam copy of FF7, adds 7thDroid to Steam** as a non-Steam game. A game played from that
    entry has Steam's overlay and achievements. If Steam is running during the install, add it later
    with **Manage > Add to Steam**.
@@ -78,8 +76,7 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
 - **Playing:** **Play with mods** loads the current profile through 7thDroid's own mod loader, a single
   `dinput.dll` (see [docs/LOADER.md](docs/LOADER.md)): 7thDroid writes the profile, copies the DLL beside
   FF7, applies the active mods' FFNx settings, starts the game, and removes all of that again when the game
-  exits. A mod that needs .NET code can't run on it, and Play says so. `SEVENTHDROID_LOADER=legacy` uses
-  7th Heaven's AppWrapper instead. **Play without mods** starts FF7 without a loader or any mod, and leaves
+  exits. A mod that needs .NET code can't run on it, and Play says so. **Play without mods** starts FF7 without a loader or any mod, and leaves
   the profile as it is.
 - **Game preparation:** before the game starts, 7thDroid does what 7th Heaven's first Play does: it creates
   `direct/*` and `mods/Textures`, applies the 4 GB patch (keeping the original as `<exe>.7thdroid-bak`), and
@@ -94,7 +91,7 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
   `FFNx.toml` just before each launch, so they replace what the file had for those keys; everything else in
   it is kept. Graphics API **Auto** means Vulkan, since FFNx's own Auto picks Direct3D 12 and crashes under
   DroidDeck. FFNx's Steam Compatibility is on when the game is started under Steam and off otherwise.
-- **FFNx:** 7thDroid installs FFNx before the first play, from 7th Heaven's FFNx update channel. One older
+- **FFNx:** 7thDroid installs FFNx before the first play, from FFNx's latest stable release. One older
   than 1.25 is updated during **Update or repair** or before a launch; your FFNx settings are kept, and the
   old `FFNx.toml` is saved beside the new one as `FFNx.toml.7thdroid-bak`.
 - **Backups:** **Back up** saves your FF7 saves, settings, profiles, controls presets and FFNx settings, and, if you want, your mods, as one `.tar` file in Android's Documents folder (`Documents/7thDroid Backups`). That folder outlives uninstalling 7thDroid and reinstalling DroidDeck, and you can copy it to a PC.
@@ -220,7 +217,6 @@ bumps.
 
 GPL-3.0. See [LICENSE](LICENSE).
 
-7thDroid bundles 7th Heaven's controls presets, language files and variable table (and, for the legacy
-loader, its AppWrapper files) in `assets/7th-heaven/`, which are distributed under the
-Microsoft Public License (MS-PL); see `assets/7th-heaven/LICENSE.txt`. They are a separate component and
+7thDroid bundles 7th Heaven's controls presets, language files and variable table in
+`assets/7th-heaven/`, which are distributed under the Microsoft Public License (MS-PL); see `assets/7th-heaven/LICENSE.txt`. They are a separate component and
 not part of 7thDroid's GPL-3.0 code.

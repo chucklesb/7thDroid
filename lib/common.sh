@@ -47,16 +47,6 @@ die()   { printf '\n%sError:%s %s\n' "$C_RED" "$C_RESET" "$*" >&2; ui_error "$*"
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
-# native_loader - true when Play uses 7thDroid's own mod loader, which is the default. Only
-# SEVENTHDROID_LOADER=legacy selects 7th Heaven's AppWrapper and its .NET runtime (lib/manager/loader.py
-# makes the same choice for the Python side).
-native_loader() {
-  case ${SEVENTHDROID_LOADER:-} in
-    [Ll][Ee][Gg][Aa][Cc][Yy]) return 1 ;;
-    *) return 0 ;;
-  esac
-}
-
 # Runs a command, or only prints it with --dry-run.
 run() {
   if [ "$DRY_RUN" = 1 ]; then

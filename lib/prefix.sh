@@ -1,25 +1,7 @@
 # shellcheck shell=bash
-# Preparing the Proton prefix: creating it, registry fixes and the small files FF7 expects, plus the
-# .NET runtime for the legacy loader.
+# Preparing the Proton prefix: creating it, registry fixes and the small files FF7 expects.
 
-# The legacy loader's AppLoader runs inside 32-bit FF7 and starts the host from
-# AppProxy.runtimeconfig.json, which asks for Microsoft.NETCore.App 10.0. Only the x86 base runtime is
-# needed; Microsoft serves it as a zip, which unpacks without the installer (whose x64 Desktop MSIs
-# hang under the ARM64 Proton). The native loader needs no .NET.
-DOTNET_CHANNEL=10.0
-DOTNET_DOWNLOAD=${DOTNET_DOWNLOAD:-https://aka.ms/dotnet/$DOTNET_CHANNEL}
-DOTNET_RUNTIME_ZIP=dotnet-runtime-$DOTNET_CHANNEL-win-x86.zip
 LIB_DIR=${LIB_DIR:-$(dirname "${BASH_SOURCE[0]}")}
-
-# dotnet_installed COMPATDATA MAJOR.MINOR
-dotnet_installed() {
-  local root=$1/pfx/drive_c/Program\ Files\ \(x86\)/dotnet
-  if compgen -G "$root/shared/Microsoft.NETCore.App/$2.*" >/dev/null; then
-    debug ".NET runtime $2 found in $root"
-    return 0
-  fi
-  return 1
-}
 
 # init_prefix COMPATDATA - Wine's own wineboot creates the prefix, without an installer.
 # droiddeck-proton-run's game environment waits for a desktop program to end, so call Proton's
@@ -37,33 +19,11 @@ init_prefix() {
   done
 }
 
-# ensure_prefix COMPATDATA - make sure the prefix exists (the legacy path's .NET install makes it too).
+# ensure_prefix COMPATDATA - make sure the prefix exists.
 ensure_prefix() {
   [ "$DRY_RUN" = 1 ] && return 0
   [ -f "$1/pfx/user.reg" ] || init_prefix "$1"
   [ -f "$1/pfx/user.reg" ] || die "The prefix was not created. See $LOG_FILE."
-}
-
-# install_dotnet COMPATDATA - the x86 .NET base runtime of DOTNET_CHANNEL, unpacked from its zip
-install_dotnet() {
-  local compatdata=$1 root=$1/pfx/drive_c/Program\ Files\ \(x86\)/dotnet archive
-  if dotnet_installed "$compatdata" "$DOTNET_CHANNEL"; then
-    ok ".NET Runtime $DOTNET_CHANNEL (x86) is already installed."
-    return 0
-  fi
-  archive=$(download "$DOTNET_DOWNLOAD/dotnet-runtime-win-x86.zip" "$DOTNET_RUNTIME_ZIP")
-  info "Installing .NET Runtime $DOTNET_CHANNEL (x86)"
-  if [ "$DRY_RUN" = 1 ]; then
-    info "Would unpack $archive into $root."
-    return 0
-  fi
-  run mkdir -p "$root"
-  run python -m zipfile -e "$archive" "$root" || die "Could not unpack the .NET runtime. See $LOG_FILE."
-  dotnet_installed "$compatdata" "$DOTNET_CHANNEL" \
-    || die ".NET Runtime $DOTNET_CHANNEL (x86) did not install. See $LOG_FILE."
-  init_prefix "$compatdata"
-  [ -f "$compatdata/pfx/user.reg" ] \
-    || die "The prefix was not created. See $LOG_FILE."
 }
 
 # apply_registry COMPATDATA - with the prefix idle, edit user.reg and system.reg directly.
@@ -73,12 +33,6 @@ apply_registry() {
     'Software\Wine\DllOverrides' dinput 'str:native,builtin'
   )
   system_ops=()
-  if ! native_loader; then
-    system_ops+=(
-      'Software\dotnet\Setup\InstalledVersions\x86' InstallLocation "str:C:\\Program Files (x86)\\dotnet\\"
-      'Software\WOW6432Node\dotnet\Setup\InstalledVersions\x86' InstallLocation "str:C:\\Program Files (x86)\\dotnet\\"
-    )
-  fi
   for drive in "${CD_DRIVES[@]}"; do
     system_ops+=('Software\Wine\Drives' "$drive" str:cdrom)
   done
@@ -100,10 +54,6 @@ registry_with_reg_exe() {
   {
     printf 'Windows Registry Editor Version 5.00\r\n\r\n'
     printf '[HKEY_CURRENT_USER\\Software\\Wine\\DllOverrides]\r\n"dinput"="native,builtin"\r\n\r\n'
-    if ! native_loader; then
-      printf '[HKEY_LOCAL_MACHINE\\SOFTWARE\\dotnet\\Setup\\InstalledVersions\\x86]\r\n"InstallLocation"="C:\\\\Program Files (x86)\\\\dotnet\\\\"\r\n\r\n'
-      printf '[HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\dotnet\\Setup\\InstalledVersions\\x86]\r\n"InstallLocation"="C:\\\\Program Files (x86)\\\\dotnet\\\\"\r\n\r\n'
-    fi
     if [ ${#CD_DRIVES[@]} -gt 0 ]; then
       printf '[HKEY_LOCAL_MACHINE\\Software\\Wine\\Drives]\r\n'
       for drive in "${CD_DRIVES[@]}"; do printf '"%s"="cdrom"\r\n' "$drive"; done

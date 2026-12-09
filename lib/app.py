@@ -291,7 +291,7 @@ class App(ui_gtk.Window):
         return [
             self.section("Install"),
             self.menu_row(keep, "Update or repair",
-                          lambda: self.start_task(["--install", "--update"]),
+                          lambda: self.start_task(["--install"]),
                           "Run the installer again; it can also switch to another copy of FF7"),
             self.menu_row(keep, "Add to Steam", lambda: self.start_task(["--steam-shortcut"]),
                           "Play from Steam for the overlay and achievements"),

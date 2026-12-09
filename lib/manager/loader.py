@@ -1,27 +1,9 @@
-"""Which mod loader 7thDroid starts the game with.
+"""What 7thDroid's own mod loader cannot do, in words for the user.
 
-The native loader is a single `dinput.dll` of our own that reads a text profile
-(`loader_profile`). The legacy loader is 7th Heaven's AppWrapper chain with its
-BinaryFormatter profile. The native loader is the default; `SEVENTHDROID_LOADER=legacy` picks the
-legacy one, which stays until the native loader has been in use for a release.
+The loader is a single `dinput.dll` that reads a text profile (`loader_profile`). It runs native
+code mods (`LoadLibrary`) but not managed .NET ones (`LoadAssembly`), and it does not start the
+helper programs a mod may declare (`LoadPrograms`).
 """
-
-import os
-
-NATIVE = "native"
-LEGACY = "legacy"
-DEFAULT = NATIVE
-
-
-def mode():
-    value = os.environ.get("SEVENTHDROID_LOADER", "").strip().lower()
-    if value in (NATIVE, LEGACY):
-        return value
-    return DEFAULT
-
-
-def is_native():
-    return mode() == NATIVE
 
 
 def assemblies_message(name, files):

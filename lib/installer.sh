@@ -65,7 +65,6 @@ run_install() {
       ask_game_copy "$COMPATDATA"
       ask_ff7_version ;;
   esac
-  ask_seventh_install "$COMPATDATA"
   # An install that is about to change can be backed up first; a fresh one can get a backup restored.
   BACKUP_WANT=0 restore_file=''
   if [ -f "$STATE_FILE" ] && [ -f "$(seventh_installed_marker "$COMPATDATA")" ]; then
@@ -94,12 +93,7 @@ run_install() {
   check_compatdata "$COMPATDATA"
 
   step "Preparing the prefix"
-  if native_loader; then
-    ensure_prefix "$COMPATDATA"
-  else
-    info "AppWrapper needs the .NET $DOTNET_CHANNEL Runtime (x86)"
-    install_dotnet "$COMPATDATA"
-  fi
+  ensure_prefix "$COMPATDATA"
   [ "$DRY_RUN" = 1 ] || [ -f "$COMPATDATA/pfx/user.reg" ] || die "The prefix was not created. See $LOG_FILE."
   [ "$SOURCE_KIND" = cd ] && map_cd_drives "$COMPATDATA"
   apply_registry "$COMPATDATA"

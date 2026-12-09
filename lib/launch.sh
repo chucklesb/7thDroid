@@ -116,14 +116,8 @@ play_game() {
     options=(--options "SteamAppId=$appid %command%")
   fi
   check_compatdata "$COMPATDATA"
-  # Wine loads the loader's dinput.dll from the game folder before its own. Only the legacy loader
-  # needs the .NET runtime's location.
+  # Wine loads the loader's dinput.dll from the game folder before its own.
   game_env=("WINEDLLOVERRIDES=dinput=n,b${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}")
-  if ! native_loader; then
-    game_env+=("DOTNET_ROOT=C:\\Program Files (x86)\\dotnet"
-               "DOTNET_ROOT_X86=C:\\Program Files (x86)\\dotnet"
-               "DOTNET_ROOT(x86)=C:\\Program Files (x86)\\dotnet")
-  fi
   if [ "$DRY_RUN" = 1 ]; then
     (
       cd "$game_folder" || exit 1
@@ -143,9 +137,9 @@ play_game() {
   [ "$status" -eq 0 ] || warn "FINAL FANTASY VII exited with status $status."
 
   [ -f "$backup" ] && run mv -f -- "$backup" "$toml"
-  # The native loader writes startup complete to AppLoader.log once its hooks are in. Without the line
+  # The loader writes startup complete to AppLoader.log once its hooks are in. Without the line
   # the game ran, but the mods may not have been loaded; the log says why.
-  if native_loader && [ "$mods" != 0 ] \
+  if [ "$mods" != 0 ] \
      && ! python "$LIB_DIR/launch.py" check-log "$game_folder" 2>"$STATE_DIR/check-log.err"; then
     warn "$(cat "$STATE_DIR/check-log.err" 2>/dev/null)"
   fi

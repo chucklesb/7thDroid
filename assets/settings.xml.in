@@ -31,8 +31,8 @@
   <LibraryLocation>@LIBRARY_LOCATION@</LibraryLocation>
   <FF7Exe>@FF7_EXE@</FF7Exe>
   <FF7InstalledVersion>@FF7_VERSION@</FF7InstalledVersion>
-  <FFNxUpdateChannel>@UPDATE_CHANNEL@</FFNxUpdateChannel>
-  <AppUpdateChannel>@UPDATE_CHANNEL@</AppUpdateChannel>
+  <FFNxUpdateChannel>Stable</FFNxUpdateChannel>
+  <AppUpdateChannel>Stable</AppUpdateChannel>
   <Options>
     <GeneralOptions>AutoSortMods</GeneralOptions>
     <GeneralOptions>AutoActiveNewMods</GeneralOptions>

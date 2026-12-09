@@ -13,9 +13,9 @@ PROTON_EXTRA=${DROIDDECK_PROTON_EXTRA:-$DROIDDECK_BIN/droiddeck-proton-extra}
 APPS_DIR=${DROIDDECK_APPS_DIR:-/opt/droiddeck-apps}
 EXTRA_LIBRARIES=(/mnt/droiddeck-sd /mnt/droiddeck)
 
-# The FEX settings DroidDeck's droiddeck-game-env gives .NET programs (DOTNET_FEX). x87 full precision
-# is also what keeps InnoSetup installers from aborting with "File not fpund".
-DOTNET_FEX=(
+# The FEX settings DroidDeck's droiddeck-game-env gives .NET programs, which 7thDroid also uses for
+# installers: x87 full precision keeps InnoSetup installers from aborting with "File not fpund".
+INSTALLER_FEX=(
   FEX_TSOENABLED=1
   FEX_VECTORTSOENABLED=1
   FEX_MEMCPYSETTSOENABLED=1
@@ -297,12 +297,12 @@ proton_run() {
 }
 
 # fex_run COMPATDATA PROGRAM [ARGS...] - for installers. The run verb keeps droiddeck-game-env from
-# applying the user's FEX preset, so the DOTNET_FEX values set here are the ones FEX sees.
+# applying the user's FEX preset, so the INSTALLER_FEX values set here are the ones FEX sees.
 fex_run() {
   local compatdata=$1 program=$2 rc
   shift 2
   check_compatdata "$compatdata"
-  run env "${DOTNET_FEX[@]}" "$PROTON_RUN" --verb run --prefix "${compatdata##*/}" "$program" "$@"
+  run env "${INSTALLER_FEX[@]}" "$PROTON_RUN" --verb run --prefix "${compatdata##*/}" "$program" "$@"
   rc=$?
   wait_prefix_idle "$compatdata"
   return $rc

@@ -2,9 +2,9 @@
 
 7thDroid is a set of Bash and Python files, and the release artifact is an AppImage that runs on
 DroidDeck's own Python 3 and GTK 3. It bundles no Linux interpreter, libraries or programs. The only
-binaries are 7th Heaven's Windows files under `assets/7th-heaven/` (MS-PL; see the license there),
-the small `assets/timeout.exe`, and the mod loader, which is built with Nix (see below) and is not
-committed.
+binaries are the small `assets/timeout.exe` and the mod loader, which is built with Nix (see below) and
+is not committed. `assets/7th-heaven/` holds 7th Heaven's controls presets, language files and variable
+table (MS-PL; see the license there).
 
 ## Requirements
 
@@ -45,7 +45,7 @@ archives and disc readers.
 
 ## The mod loader
 
-The native mod loader (`dinput.dll`, see [LOADER.md](LOADER.md)) is built with [Nix](https://nixos.org),
+The mod loader (`dinput.dll`, see [LOADER.md](LOADER.md)) is built with [Nix](https://nixos.org),
 which pins the compiler (clang and lld) and the mingw-w64 import libraries, so no Windows toolchain
 or Wine is needed. From the repository root:
 
@@ -66,8 +66,7 @@ make -C loader test OUT=/tmp/loader-build      # unit tests under ASan and UBSan
 make -C loader iro-check OUT=/tmp/loader-build # compares the .iro reader with lib/manager/iro.py
 ```
 
-The native loader is what Play uses unless `SEVENTHDROID_LOADER=legacy` is set. It looks for the DLL at
-`assets/loader/dinput.dll` (not in git; copy `result/dinput.dll` there for a source checkout), or at the
+Play looks for the loader DLL at `assets/loader/dinput.dll` (not in git; copy `result/dinput.dll` there for a source checkout), or at the
 path in `SEVENTHDROID_LOADER_DLL`.
 
 ## The 1998 patch diffs

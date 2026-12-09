@@ -1,14 +1,14 @@
-"""AppWrapper's runtime profile: build `.7thWrapperProfile` from 7th Heaven's files.
+"""The runtime profile: what the active mods ask of the loader, built from 7th Heaven's files.
 
-7th Heaven writes a BinaryFormatter stream of `AppWrapper.RuntimeProfile` just before it starts
-FF7 (`GameLauncher.CreateRuntimeProfile`, `ProfileItem.GetRuntime`). This module mirrors that
-build in Python, reads the stream back for tests and debugging, and writes it with `nrbf`.
+7th Heaven's manager decides, just before it starts FF7, which mods are active and which of their
+folders, conditions and native libraries apply. This module mirrors that decision in Python and
+returns a `RuntimeProfile`; `loader_profile` writes it for the loader. The model keeps the fields
+the loader does not use (`.NET` assemblies, side programs, FFNx flags and variables) so that
+7thDroid can refuse or warn about them and apply the FFNx flags itself.
 
 The CLI is for debugging:
 
-    python -m manager.runtime dump FILE
-    python -m manager.runtime compare A B
-    python -m manager.runtime build COMPATDATA OUTPUT [--profile NAME]
+    python -m manager.runtime build COMPATDATA [--profile NAME]
 """
 
 import argparse
@@ -17,42 +17,8 @@ import re
 import sys
 from dataclasses import dataclass, field
 
-from . import nrbf, package, paths, workshop
+from . import package, paths, workshop
 from .model import ProfileSetting
-
-# Type names the installed 7th Heaven 4.6.1 / AppWrapper build writes. AppWrapper's assembly
-# version is part of the name; re-read it from the installed AppWrapper.dll if the build changes.
-MSCORLIB = "mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089"
-APPWRAPPER = "AppWrapper, Version=4.6.1.0, Culture=neutral, PublicKeyToken=null"
-SYSTEM_CORE = "System.Core, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089"
-
-STRING_FULL = "System.String, " + MSCORLIB
-INT32_FULL = "System.Int32, " + MSCORLIB
-STRING_ARRAY_FULL = "System.String[], " + MSCORLIB
-TUPLE_FULL = ("System.Tuple`2[[System.String, %s],[System.String, %s]], %s"
-              % (MSCORLIB, MSCORLIB, MSCORLIB))
-CONDITIONAL_FULL = "AppWrapper.Conditional, " + APPWRAPPER
-
-LIST_NAME = "System.Collections.Generic.List`1[[%s]]"
-HASH_SET_NAME = "System.Collections.Generic.HashSet`1[[%s]]"
-DICTIONARY_NAME = "System.Collections.Generic.Dictionary`2[[%s],[%s]]"
-SERIALIZABLE_DICTIONARY_NAME = "AppWrapper.SerializableDictionary`2[[%s],[%s]]"
-KEY_VALUE_PAIR_NAME = "System.Collections.Generic.KeyValuePair`2[[%s],[%s]]"
-GENERIC_COMPARER_NAME = "System.Collections.Generic.GenericEqualityComparer`1[[%s]]"
-
-DICTIONARY_CONDITIONAL = DICTIONARY_NAME % (STRING_FULL, CONDITIONAL_FULL)
-DICTIONARY_STRING_ARRAY = DICTIONARY_NAME % (STRING_FULL, "System.String[], " + MSCORLIB)
-LIST_STRING = LIST_NAME % STRING_FULL
-LIST_RUNTIME_MOD = LIST_NAME % ("AppWrapper.RuntimeMod, " + APPWRAPPER)
-LIST_CONDITIONAL_FOLDER = LIST_NAME % ("AppWrapper.ConditionalFolder, " + APPWRAPPER)
-LIST_PROGRAM_INFO = LIST_NAME % ("AppWrapper.ProgramInfo, " + APPWRAPPER)
-LIST_FFNX_FLAG = LIST_NAME % ("AppWrapper.FFNxFlag, " + APPWRAPPER)
-LIST_VARIABLE = LIST_NAME % ("AppWrapper.Variable, " + APPWRAPPER)
-LIST_CONDITIONAL = LIST_NAME % CONDITIONAL_FULL
-LIST_TUPLE = LIST_NAME % TUPLE_FULL
-HASH_SET_STRING = HASH_SET_NAME % STRING_FULL
-KEY_VALUE_PAIR_CONDITIONAL = KEY_VALUE_PAIR_NAME % (STRING_FULL, CONDITIONAL_FULL)
-KEY_VALUE_PAIR_INT = KEY_VALUE_PAIR_NAME % (STRING_FULL, INT32_FULL)
 
 _OPERATOR = re.compile(r"(!=|<=|>=|=|<|>)")
 
@@ -117,7 +83,7 @@ class Variable:
 
 @dataclass
 class RuntimeMod:
-    name: str = ""  # for messages; not part of either profile format
+    name: str = ""  # for messages; the loader never sees it
     base_folder: str = ""
     extra_folders: list = field(default_factory=list)
     conditionals: list = field(default_factory=list)
@@ -138,7 +104,6 @@ class RuntimeProfile:
     game_files: list = field(default_factory=list)
     monitor_paths: list = field(default_factory=list)
     mods: list = field(default_factory=list)
-    monitor_vars: list = None
 
 
 class ProfileError(Exception):
@@ -251,8 +216,7 @@ def read_base_variables(path=None):
 
 
 class _Builder:
-    def __init__(self, shop, profile=None, log_file=None, resolve_aliases=False):
-        self.resolve_aliases = resolve_aliases
+    def __init__(self, shop, profile=None, log_file=None):
         self.aliases = {}
         self.shop = shop
         self.settings = shop.settings
@@ -399,8 +363,7 @@ class _Builder:
         return table
 
     def build(self):
-        if self.resolve_aliases:
-            self.aliases = self._alias_table()
+        self.aliases = self._alias_table()
         game_linux = paths.game_folder(self.settings.ff7_exe, self.shop.drive_c)
         if not game_linux:
             raise ProfileError(
@@ -439,7 +402,6 @@ class _Builder:
             game_files=game_files,
             monitor_paths=monitor_paths,
             mods=mods,
-            monitor_vars=None,
         )
 
     def _runtime_mod(self, item):
@@ -465,7 +427,7 @@ class _Builder:
             conditions = {}
             for child in conditional.conditions:
                 # An old-style <Conditional> has no ApplyTo: 7th Heaven stores it as "" and
-                # AppWrapper falls back to it for every file in the folder.
+                # the loader treats it as applying to every file in the folder.
                 key = child.get("ApplyTo") or ""
                 conditions[key] = self._conditional(child)
             conditionals.append(ConditionalFolder(folder=conditional.folder,
@@ -543,401 +505,13 @@ def _ffnx_flags(element):
     return flags
 
 
-def build_runtime_profile(shop, profile=None, log_file=None, resolve_aliases=False):
-    """Build the profile 7th Heaven would write for SHOP's current profile.
+def build_runtime_profile(shop, profile=None, log_file=None):
+    """Build the profile for SHOP's current profile.
 
-    With LOG_FILE, AppWrapper writes its detailed startup log there (the debug profile
-    7th Heaven writes when its debug option is on). With RESOLVE_ALIASES, friendly variable
-    names such as `Time` become their `Byte:0x...` specs, as 7th Heaven does before it writes the
-    profile; the native loader needs that, and AppWrapper does it itself while loading."""
-    return _Builder(shop, profile, log_file, resolve_aliases).build()
-
-
-# ---- graph encoding --------------------------------------------------------------------
-
-
-def _enum(name, library, value):
-    return nrbf.NrbfObject(
-        name, library=library, value_type=True, system=library is None,
-        members=[("value__", value)],
-        member_types=[nrbf.primitive_type(nrbf.INT32)])
-
-
-def _string_list(values):
-    return nrbf.NrbfObject(
-        LIST_STRING, system=True,
-        members=[("_items", nrbf.NrbfArray(values, element_type=nrbf.string_type(),
-                                           kind="single")),
-                 ("_size", len(values)),
-                 ("_version", len(values))],
-        member_types=[nrbf.string_array_type(), nrbf.primitive_type(nrbf.INT32),
-                      nrbf.primitive_type(nrbf.INT32)])
-
-
-def _object_list(type_name, item_name, item_library, values):
-    item_type = nrbf.class_type(item_name + "[]", item_library)
-    element_type = nrbf.class_type(item_name, item_library)
-    return nrbf.NrbfObject(
-        LIST_NAME % type_name, system=True,
-        members=[("_items", nrbf.NrbfArray(values, element_type=element_type,
-                                           kind="binary")),
-                 ("_size", len(values)),
-                 ("_version", len(values))],
-        member_types=[item_type, nrbf.primitive_type(nrbf.INT32),
-                      nrbf.primitive_type(nrbf.INT32)])
-
-
-def _comparer():
-    compare_info = nrbf.NrbfObject(
-        "System.Globalization.CompareInfo", system=True,
-        members=[("m_name", ""), ("m_SortVersion", None), ("culture", 127)],
-        member_types=[nrbf.string_type(),
-                      nrbf.system_class_type("System.Globalization.SortVersion"),
-                      nrbf.primitive_type(nrbf.INT32)])
-    options = _enum("System.Globalization.CompareOptions", None, 1)
-    return nrbf.NrbfObject(
-        "System.CultureAwareComparer", system=True,
-        members=[("_compareInfo", compare_info), ("_options", options),
-                 ("_ignoreCase", True)],
-        member_types=[nrbf.system_class_type("System.Globalization.CompareInfo"),
-                      nrbf.system_class_type("System.Globalization.CompareOptions"),
-                      nrbf.primitive_type(nrbf.BOOLEAN)])
-
-
-def _generic_comparer():
-    return nrbf.NrbfObject(GENERIC_COMPARER_NAME % STRING_FULL, system=True,
-                           members=[], member_types=[])
-
-
-def _hash_size(count):
-    if count <= 0:
-        return 0
-    prime = 3
-    for candidate in (3, 7, 11, 17, 23, 29, 37, 47, 59, 71, 89, 107, 131, 163, 197,
-                      239, 293, 353, 431, 521, 631, 761, 919, 1103, 1327):
-        prime = candidate
-        if candidate >= count:
-            break
-    return prime
-
-
-def _dictionary(name, library, key_full, value_full, entries, comparer):
-    """A Dictionary's serialization shape: Version, Comparer, HashSize, KeyValuePairs.
-
-    ENTRIES are `(key, graph_value, value_member_type)` triples.
-    """
-    members = [("Version", len(entries)), ("Comparer", comparer),
-               ("HashSize", _hash_size(len(entries)))]
-    member_types = [nrbf.primitive_type(nrbf.INT32),
-                    nrbf.system_class_type("System.CultureAwareComparer"
-                                           if comparer.name == "System.CultureAwareComparer"
-                                           else GENERIC_COMPARER_NAME % STRING_FULL),
-                    nrbf.primitive_type(nrbf.INT32)]
-    if entries:
-        pairs = []
-        for key, value, value_type in entries:
-            pairs.append(nrbf.NrbfObject(
-                KEY_VALUE_PAIR_NAME % (STRING_FULL, value_full),
-                system=True, value_type=True,
-                members=[("key", key), ("value", value)],
-                member_types=[nrbf.string_type(), value_type]))
-        member = "System.Collections.Generic.KeyValuePair`2[[%s],[%s]][]" % (
-            STRING_FULL, value_full)
-        members.append(("KeyValuePairs", nrbf.NrbfArray(
-            pairs, element_type=nrbf.system_class_type(
-                "System.Collections.Generic.KeyValuePair`2[[%s],[%s]]" % (
-                    STRING_FULL, value_full)), kind="binary")))
-        member_types.append(nrbf.system_class_type(member))
-    return nrbf.NrbfObject(name, library=library, system=library is None,
-                           members=members, member_types=member_types)
-
-
-def _conditional_type(conditional):
-    if isinstance(conditional, And):
-        return "AppWrapper.CAnd"
-    if isinstance(conditional, Or):
-        return "AppWrapper.COr"
-    if isinstance(conditional, Not):
-        return "AppWrapper.CNot"
-    if isinstance(conditional, RuntimeVar):
-        return "AppWrapper.CRuntimeVar"
-    raise ProfileError("unknown conditional %r" % (conditional,))
-
-
-def _conditional_graph(conditional):
-    name = _conditional_type(conditional)
-    if isinstance(conditional, (And, Or)):
-        children = [_conditional_graph(child) for child in conditional.children]
-        return nrbf.NrbfObject(
-            name, library=APPWRAPPER,
-            members=[("_children", _object_list(
-                CONDITIONAL_FULL, "AppWrapper.Conditional", APPWRAPPER, children))],
-            member_types=[nrbf.system_class_type(LIST_CONDITIONAL)])
-    if isinstance(conditional, Not):
-        child = _conditional_graph(conditional.child)
-        return nrbf.NrbfObject(
-            name, library=APPWRAPPER,
-            members=[("_child", child)],
-            member_types=[nrbf.class_type("AppWrapper.Conditional", APPWRAPPER)])
-    return nrbf.NrbfObject(
-        name, library=APPWRAPPER,
-        members=[("_var", conditional.var), ("_values", conditional.values)],
-        member_types=[nrbf.string_type(), nrbf.string_type()])
-
-
-def _conditional_folder(folder):
-    entries = [(key, _conditional_graph(value),
-                nrbf.class_type(_conditional_type(value), APPWRAPPER))
-               for key, value in folder.conditions.items()]
-    conditions = _dictionary(
-        DICTIONARY_CONDITIONAL, None, STRING_FULL, CONDITIONAL_FULL,
-        entries, _comparer())
-    return nrbf.NrbfObject(
-        "AppWrapper.ConditionalFolder", library=APPWRAPPER,
-        members=[("<Folder>k__BackingField", folder.folder),
-                 ("_conditions", conditions)],
-        member_types=[nrbf.string_type(), nrbf.system_class_type(DICTIONARY_CONDITIONAL)])
-
-
-def _ffnx_flag(flag):
-    entries = [(key, value, nrbf.primitive_type(nrbf.INT32))
-               for key, value in sorted(flag.attributes.items())]
-    attributes = _dictionary(
-        SERIALIZABLE_DICTIONARY_NAME % (STRING_FULL, INT32_FULL), APPWRAPPER,
-        STRING_FULL, INT32_FULL, entries, _generic_comparer())
-    return nrbf.NrbfObject(
-        "AppWrapper.FFNxFlag", library=APPWRAPPER,
-        members=[("Key", flag.key), ("Value", flag.value),
-                 ("Values", _string_list(flag.values)), ("Attributes", attributes)],
-        member_types=[nrbf.string_type(), nrbf.string_type(),
-                      nrbf.system_class_type(LIST_STRING),
-                      nrbf.class_type(SERIALIZABLE_DICTIONARY_NAME % (STRING_FULL, INT32_FULL),
-                                      APPWRAPPER)])
-
-
-def _program_info(program):
-    return nrbf.NrbfObject(
-        "AppWrapper.ProgramInfo", library=APPWRAPPER,
-        members=[("<PathToProgram>k__BackingField", program.path_to_program),
-                 ("<ProgramArgs>k__BackingField", program.program_args),
-                 ("<CloseAllInstances>k__BackingField", program.close_all_instances),
-                 ("<WaitForWindowToShow>k__BackingField", program.wait_for_window_to_show),
-                 ("<WindowTitle>k__BackingField", program.window_title),
-                 ("<WaitTimeOutInSeconds>k__BackingField", program.wait_timeout_in_seconds)],
-        member_types=[nrbf.string_type(), nrbf.string_type(),
-                      nrbf.primitive_type(nrbf.BOOLEAN),
-                      nrbf.primitive_type(nrbf.BOOLEAN),
-                      nrbf.string_type(), nrbf.primitive_type(nrbf.INT32)])
-
-
-def _variable(variable):
-    return nrbf.NrbfObject(
-        "AppWrapper.Variable", library=APPWRAPPER,
-        members=[("Name", variable.name), ("Value", variable.value)],
-        member_types=[nrbf.string_type(), nrbf.string_type()])
-
-
-def _empty_hash_set():
-    return nrbf.NrbfObject(
-        HASH_SET_STRING, library=SYSTEM_CORE, system=False,
-        members=[("Version", 0), ("Comparer", _comparer()), ("Capacity", 0)],
-        member_types=[nrbf.primitive_type(nrbf.INT32),
-                      nrbf.system_class_type("System.CultureAwareComparer"),
-                      nrbf.primitive_type(nrbf.INT32)])
-
-
-def _path_override_names():
-    return nrbf.NrbfObject(
-        DICTIONARY_STRING_ARRAY, system=True,
-        members=[("Version", 0), ("Comparer", _comparer()), ("HashSize", 0)],
-        member_types=[nrbf.primitive_type(nrbf.INT32),
-                      nrbf.system_class_type("System.CultureAwareComparer"),
-                      nrbf.primitive_type(nrbf.INT32)])
-
-
-def encode_profile(profile):
-    """Turn a RuntimeProfile into the NRBF graph AppWrapper reads."""
-    mods = []
-    for mod in profile.mods:
-        mods.append(nrbf.NrbfObject(
-            "AppWrapper.RuntimeMod", library=APPWRAPPER,
-            members=[
-                ("<BaseFolder>k__BackingField", mod.base_folder),
-                ("<ExtraFolders>k__BackingField", _string_list(mod.extra_folders)),
-                ("<Conditionals>k__BackingField", _object_list(
-                    "AppWrapper.ConditionalFolder, " + APPWRAPPER,
-                    "AppWrapper.ConditionalFolder", APPWRAPPER,
-                    [_conditional_folder(folder) for folder in mod.conditionals])),
-                ("<LoadLibraries>k__BackingField", _string_list(mod.load_libraries)),
-                ("<LoadAssemblies>k__BackingField", _string_list(mod.load_assemblies)),
-                ("<LoadPlugins>k__BackingField", _string_list(mod.load_plugins)),
-                ("<LoadPrograms>k__BackingField", _object_list(
-                    "AppWrapper.ProgramInfo, " + APPWRAPPER, "AppWrapper.ProgramInfo",
-                    APPWRAPPER, [_program_info(program) for program in mod.load_programs])),
-                ("<FFNxConfig>k__BackingField", _object_list(
-                    "AppWrapper.FFNxFlag, " + APPWRAPPER, "AppWrapper.FFNxFlag",
-                    APPWRAPPER, [_ffnx_flag(flag) for flag in mod.ffnx_config])),
-                ("<Variables>k__BackingField", _object_list(
-                    "AppWrapper.Variable, " + APPWRAPPER, "AppWrapper.Variable",
-                    APPWRAPPER, [_variable(variable) for variable in mod.variables])),
-                ("_activated", _empty_hash_set()),
-                ("_pathOverrideNames", _path_override_names()),
-            ],
-            member_types=[
-                nrbf.string_type(),
-                nrbf.system_class_type(LIST_STRING),
-                nrbf.system_class_type(LIST_CONDITIONAL_FOLDER),
-                nrbf.system_class_type(LIST_STRING),
-                nrbf.system_class_type(LIST_STRING),
-                nrbf.system_class_type(LIST_STRING),
-                nrbf.system_class_type(LIST_PROGRAM_INFO),
-                nrbf.system_class_type(LIST_FFNX_FLAG),
-                nrbf.system_class_type(LIST_VARIABLE),
-                nrbf.class_type(HASH_SET_STRING, SYSTEM_CORE),
-                nrbf.system_class_type(DICTIONARY_STRING_ARRAY),
-            ]))
-
-    return nrbf.NrbfObject(
-        "AppWrapper.RuntimeProfile", library=APPWRAPPER,
-        members=[
-            ("<LogFile>k__BackingField", profile.log_file),
-            ("<Options>k__BackingField", _enum("AppWrapper.RuntimeOptions", APPWRAPPER,
-                                               profile.options)),
-            ("<ModPath>k__BackingField", profile.mod_path),
-            ("<FF7Path>k__BackingField", profile.ff7_path),
-            ("<gameFiles>k__BackingField", nrbf.NrbfArray(
-                profile.game_files, element_type=nrbf.string_type(), kind="single")),
-            ("<MonitorPaths>k__BackingField", _string_list(profile.monitor_paths)),
-            ("<Mods>k__BackingField", _object_list(
-                "AppWrapper.RuntimeMod, " + APPWRAPPER, "AppWrapper.RuntimeMod",
-                APPWRAPPER, mods)),
-            ("<MonitorVars>k__BackingField", None),
-        ],
-        member_types=[
-            nrbf.string_type(),
-            nrbf.class_type("AppWrapper.RuntimeOptions", APPWRAPPER),
-            nrbf.string_type(),
-            nrbf.string_type(),
-            nrbf.string_array_type(),
-            nrbf.system_class_type(LIST_STRING),
-            nrbf.system_class_type(LIST_RUNTIME_MOD),
-            nrbf.system_class_type(LIST_TUPLE),
-        ])
-
-
-# `_object_list` takes the item's fully qualified type name; the LIST_* constants above are
-# the List<T> names used in member type info.
-
-
-# ---- graph decoding --------------------------------------------------------------------
-
-
-def _list_values(obj):
-    if obj is None:
-        return []
-    items = obj.get("_items")
-    size = obj.get("_size", 0)
-    if items is None:
-        return []
-    return list(items.values[:size])
-
-
-def _enum_value(obj):
-    return obj.get("value__", 0)
-
-
-def _decode_dictionary(obj):
-    if obj is None:
-        return {}
-    pairs = obj.get("KeyValuePairs")
-    if pairs is None:
-        return {}
-    result = {}
-    for pair in pairs.values:
-        result[pair.get("key")] = pair.get("value")
-    return result
-
-
-def _decode_conditional(obj):
-    name = obj.name
-    if name.endswith(".CAnd"):
-        return And([_decode_conditional(child)
-                    for child in _list_values(obj.get("_children"))])
-    if name.endswith(".COr"):
-        return Or([_decode_conditional(child)
-                   for child in _list_values(obj.get("_children"))])
-    if name.endswith(".CNot"):
-        return Not(_decode_conditional(obj.get("_child")))
-    if name.endswith(".CRuntimeVar"):
-        return RuntimeVar(var=obj.get("_var", ""), values=obj.get("_values", ""))
-    raise ProfileError("unknown conditional type %s" % name)
-
-
-def _decode_conditional_folder(obj):
-    conditions = {key: _decode_conditional(value)
-                  for key, value in _decode_dictionary(obj.get("_conditions")).items()}
-    return ConditionalFolder(folder=obj.get("<Folder>k__BackingField", ""),
-                             conditions=conditions)
-
-
-def _decode_program(obj):
-    return ProgramInfo(
-        path_to_program=obj.get("<PathToProgram>k__BackingField", ""),
-        program_args=obj.get("<ProgramArgs>k__BackingField", ""),
-        close_all_instances=obj.get("<CloseAllInstances>k__BackingField", False),
-        wait_for_window_to_show=obj.get("<WaitForWindowToShow>k__BackingField", False),
-        window_title=obj.get("<WindowTitle>k__BackingField", ""),
-        wait_timeout_in_seconds=obj.get("<WaitTimeOutInSeconds>k__BackingField", 0),
-    )
-
-
-def _decode_flag(obj):
-    attributes = _decode_dictionary(obj.get("Attributes"))
-    return FFNxFlag(
-        key=obj.get("Key", ""),
-        value=obj.get("Value", ""),
-        values=_list_values(obj.get("Values")),
-        attributes={key: int(value) for key, value in attributes.items()},
-    )
-
-
-def _decode_variable(obj):
-    return Variable(name=obj.get("Name", ""), value=obj.get("Value", ""))
-
-
-def _decode_runtime_mod(obj):
-    return RuntimeMod(
-        base_folder=obj.get("<BaseFolder>k__BackingField", ""),
-        extra_folders=_list_values(obj.get("<ExtraFolders>k__BackingField")),
-        conditionals=[_decode_conditional_folder(folder)
-                      for folder in _list_values(obj.get("<Conditionals>k__BackingField"))],
-        load_libraries=_list_values(obj.get("<LoadLibraries>k__BackingField")),
-        load_assemblies=_list_values(obj.get("<LoadAssemblies>k__BackingField")),
-        load_plugins=_list_values(obj.get("<LoadPlugins>k__BackingField")),
-        load_programs=[_decode_program(program)
-                       for program in _list_values(obj.get("<LoadPrograms>k__BackingField"))],
-        ffnx_config=[_decode_flag(flag)
-                     for flag in _list_values(obj.get("<FFNxConfig>k__BackingField"))],
-        variables=[_decode_variable(variable)
-                   for variable in _list_values(obj.get("<Variables>k__BackingField"))],
-    )
-
-
-def decode_profile(obj):
-    """Turn an NRBF graph back into a RuntimeProfile."""
-    if not isinstance(obj, nrbf.NrbfObject) or not obj.name.endswith(".RuntimeProfile"):
-        raise ProfileError("not a RuntimeProfile stream")
-    return RuntimeProfile(
-        log_file=obj.get("<LogFile>k__BackingField"),
-        options=_enum_value(obj.get("<Options>k__BackingField")),
-        mod_path=obj.get("<ModPath>k__BackingField", ""),
-        ff7_path=obj.get("<FF7Path>k__BackingField", ""),
-        game_files=list(obj.get("<gameFiles>k__BackingField").values)
-        if obj.get("<gameFiles>k__BackingField") is not None else [],
-        monitor_paths=_list_values(obj.get("<MonitorPaths>k__BackingField")),
-        mods=[_decode_runtime_mod(mod) for mod in _list_values(obj.get("<Mods>k__BackingField"))],
-        monitor_vars=None,
-    )
+    With LOG_FILE, the loader writes its detailed startup log there. Friendly variable names in
+    conditions such as `Time` become their `Byte:0x...` specs, as 7th Heaven does before it
+    starts the game, so the loader only ever sees concrete specs."""
+    return _Builder(shop, profile, log_file).build()
 
 
 # ---- canonical text --------------------------------------------------------------------
@@ -992,56 +566,27 @@ def canonical_text(profile):
         lines.append("      variables:")
         for variable in mod.variables:
             lines.append("        %r: %r" % (variable.name, variable.value))
-    lines.append("  monitor_vars: %r" % (profile.monitor_vars,))
     return "\n".join(lines) + "\n"
 
 
 # ---- CLI -------------------------------------------------------------------------------
 
 
-def _load_file(path):
-    with open(path, "rb") as f:
-        return decode_profile(nrbf.loads(f.read()))
-
-
-def _build(compatdata, profile_name=None):
-    shop = workshop.Workshop(compatdata).load()
-    profile = shop.load_profile(profile_name) if profile_name else None
-    return build_runtime_profile(shop, profile)
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m manager.runtime",
-                                     description="Build, dump and compare AppWrapper runtime profiles")
+                                     description="Print the runtime profile of a 7th Heaven prefix")
     sub = parser.add_subparsers(dest="command", required=True)
-    dump = sub.add_parser("dump", help="print a canonical profile")
-    dump.add_argument("file")
-    compare = sub.add_parser("compare", help="compare two profiles")
-    compare.add_argument("left")
-    compare.add_argument("right")
-    build = sub.add_parser("build", help="build a profile from a 7th Heaven prefix")
+    build = sub.add_parser("build", help="print the profile built from a 7th Heaven prefix")
     build.add_argument("compatdata")
-    build.add_argument("output")
     build.add_argument("--profile")
     args = parser.parse_args(argv)
-
-    if args.command == "dump":
-        sys.stdout.write(canonical_text(_load_file(args.file)))
-        return 0
-    if args.command == "compare":
-        import difflib
-        left = canonical_text(_load_file(args.left)).splitlines(keepends=True)
-        right = canonical_text(_load_file(args.right)).splitlines(keepends=True)
-        if left == right:
-            print("identical")
-            return 0
-        sys.stdout.writelines(difflib.unified_diff(left, right, args.left, args.right))
+    try:
+        shop = workshop.Workshop(args.compatdata).load()
+        profile = shop.load_profile(args.profile) if args.profile else None
+        sys.stdout.write(canonical_text(build_runtime_profile(shop, profile)))
+    except (OSError, workshop.WorkshopError, ProfileError) as e:
+        print(e, file=sys.stderr)
         return 1
-    profile = _build(args.compatdata, args.profile)
-    with open(args.output, "wb") as f:
-        f.write(nrbf.dumps(encode_profile(profile)))
-    print("%s: %d mods, %d game files" % (args.output, len(profile.mods),
-                                        len(profile.game_files)))
     return 0
 
 
