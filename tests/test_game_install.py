@@ -11,7 +11,7 @@ LIB = os.path.join(REPO, "lib")
 sys.path.insert(0, LIB)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from manager import game_install  # noqa: E402
+from manager import game_install, lgp  # noqa: E402
 from test_disc import make_iso  # noqa: E402
 
 
@@ -93,6 +93,21 @@ class InstallTest(unittest.TestCase):
             self.assertEqual(report["language"], "fr")
             self.assertGreaterEqual(report["converted"], 1)
             self.assertTrue(os.path.isfile(os.path.join(target, "data", "field", "flevel.lgp")))
+
+    def test_condor_graphics_can_be_added_after_assembly(self):
+        with tempfile.TemporaryDirectory() as d:
+            source = install_folder(os.path.join(d, "install"), language="f")
+            condor = os.path.join(source, "data", "minigame", "fcondor.lgp")
+            os.makedirs(os.path.dirname(condor), exist_ok=True)
+            lgp.write(condor, [lgp.Entry("help.tim", b"french")])
+            target = os.path.join(d, "target")
+            game_install.install_from_discs(target, source, [])
+            resources = os.path.join(d, "Languages")
+            self.assertFalse(game_install.translate_condor(target, resources))
+            write(os.path.join(resources, "Condor_Tran", "help.tim"), b"english")
+            self.assertTrue(game_install.translate_condor(target, resources))
+            entries = lgp.read(os.path.join(target, "data", "minigame", "condor.lgp"))
+            self.assertEqual([bytes(entry.data) for entry in entries], [b"english"])
 
     def test_non_empty_target_is_refused(self):
         with tempfile.TemporaryDirectory() as d:

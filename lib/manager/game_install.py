@@ -364,6 +364,24 @@ def convert_to_english(target, language=None, backup=None, progress=None, resour
     return converted
 
 
+def translate_condor(target, resources_dir):
+    """Add the English Fort Condor graphics to a converted French, German or Spanish install.
+
+    convert_to_english() does this itself when RESOURCES_DIR already exists; on a first install
+    7th Heaven's resources arrive after the discs have been assembled.
+    """
+    language = detect_language(target)
+    textures = os.path.join(resources_dir, "Condor_Tran")
+    if not language or not os.path.isdir(textures):
+        return False
+    prefix = LANGUAGE_PARTS[language][0]
+    folder = os.path.join(target, "data", "minigame")
+    return _convert_lgp(os.path.join(folder, prefix + "condor.lgp"),
+                        os.path.join(folder, "condor.lgp"),
+                        lambda name: _rename_condor(name, prefix),
+                        overlay=lgp.entries_from_folder(textures))
+
+
 def apply_english_patch(target, patched_dir):
     """Copy 7th Heaven's patched 1.02 English executables into TARGET, keeping the old ones."""
     if not patched_dir or not os.path.isdir(patched_dir):
@@ -555,6 +573,9 @@ def main(argv=None):
     patch = sub.add_parser("patch")
     patch.add_argument("--target", required=True)
     patch.add_argument("--patched", required=True)
+    condor = sub.add_parser("condor")
+    condor.add_argument("--target", required=True)
+    condor.add_argument("--resources", required=True)
     args = parser.parse_args(argv)
     if args.command == "find":
         found = find_discs(args.paths)
@@ -568,6 +589,9 @@ def main(argv=None):
         return 0
     if args.command == "patch":
         print(json.dumps(apply_english_patch(args.target, args.patched), indent=2))
+        return 0
+    if args.command == "condor":
+        print(json.dumps(translate_condor(args.target, args.resources)))
         return 0
     return 2
 

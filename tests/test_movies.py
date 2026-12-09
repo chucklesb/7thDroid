@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = os.path.join(REPO, "lib")
@@ -45,6 +46,20 @@ class MoviesTest(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(game, "data", "movies", "ending2.avi")))
             self.assertTrue(os.path.isfile(os.path.join(game, "data", "movies", "jenova_e.avi")))
             self.assertEqual(movies.copy_language_movies(game), [])
+
+    def test_a_failed_language_copy_leaves_no_partial_movie(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            game = os.path.join(tmp, "game")
+            write(os.path.join(game, "data", "lang-en", "movies", "ending2.avi"))
+
+            def full_disk(source, target):
+                write(target, b"mov")
+                raise OSError("No space left on device")
+
+            with mock.patch.object(movies.shutil, "copy2", full_disk):
+                with self.assertRaises(OSError):
+                    movies.copy_language_movies(game)
+            self.assertEqual(os.listdir(os.path.join(game, "data", "movies")), [])
 
     def test_imports_from_direct_movies_and_ff7_movies_folders(self):
         with tempfile.TemporaryDirectory() as d:

@@ -12,6 +12,16 @@ the session's shape, landscape or portrait, at any resolution.
 with none of them. The game covers the app with its own window, and the app comes back when the game
 exits.
 
+Each start first prepares the game folder: the 2026 and GOG releases' executables, the 4 GB patch, the
+mod folders, the selected controls preset, and any movies the 2026 release keeps under
+`data/lang-*/movies`. For a 1998 install it also exposes a labelled `FF7DISC1` CD drive, so the game's
+disc check passes without a disc.
+
+The installer assembles a 1998 game from images (`.cue`, `.bin` or `.iso`) or copied folders of the
+Install Disc and play discs, movies included. The stock executables are kept in `7H2.0-BACKUP`, 7th
+Heaven's patched 1.02 files are applied, and French, German and Spanish discs are converted to English
+file names, so the English executable and mods work with them.
+
 **Installed mods** shows the current profile and everything in it: each mod's version, load order,
 category, whether it is active, and mods whose files are missing. Open a mod to **Enable** or
 **Disable** it, **Move up/Move down** (load order), **Configure** its options, or **Remove** it (from
@@ -44,18 +54,9 @@ what gets verified.
 
 ## Manage
 
-- **Update or repair** runs the installer again over the install.
+- **Update or repair** runs the installer again over the install. It asks which copy of FF7 to use, so
+  this is also how to switch to another one, including assembling the 1998 discs.
 - **Add to Steam** adds 7thDroid to Steam's library (Steam copies of FF7).
-- **Prepare game files** runs the same preparation Play does, on demand, and shows what is missing.
-- **Movies** lists the pre-rendered `.avi` files the game needs, copies language copies from
-  `data/lang-*/movies`, and imports missing ones from a 1998 PC `.cue`/`.bin`/`.iso` disc image or a
-  folder. Existing movies are never overwritten. For a 1998 install, Play exposes a labelled
-  `FF7DISC1` CD drive, so the game's disc check passes without a disc.
-- **Install a 1998 game** assembles a 1998 install from a folder of the Install Disc and three play
-  discs, keeping the stock executables in `7H2.0-BACKUP`, applying 7th Heaven's patched 1.02 files and
-  copying all movies. French, German and Spanish discs are converted to English file names, including
-  the Condor, snowboard and sub-game archives, so the English 1.02 executable and mods work with them.
-  It doesn't change which game 7thDroid uses; run Update or repair and choose that folder to switch.
 - **Back up**, **Restore a backup** and **Uninstall**.
 
 ## Settings

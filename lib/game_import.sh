@@ -64,7 +64,14 @@ print("Stock executables: " + r["backup"])'
 }
 
 apply_1998_patch() {
-  local game=$1 compat=$2 patched
+  local game=$1 compat=$2 patched resources
+  [ "$DRY_RUN" != 1 ] || return 0
+  # The discs were assembled before 7th Heaven's translated Fort Condor graphics were there.
+  resources="$compat/pfx/drive_c/7th Heaven/Resources/Languages"
+  if [ -n "${CD_INSTALL:-}" ] && [ -d "$resources" ]; then
+    python "$LIB_DIR/manager/game_install.py" condor --target "$game" --resources "$resources" >/dev/null \
+      || warn "Could not add the English Fort Condor graphics."
+  fi
   patched="$compat/pfx/drive_c/7th Heaven/Resources/FF7_1.02_Eng_Patch"
   [ -d "$patched" ] || return 0
   step "Applying 7th Heaven's 1.02 English files"
@@ -103,12 +110,13 @@ pick_source() {
   choose kind "Where is your copy of FINAL FANTASY VII?" \
     "An installed game folder (copied from a PC or another launcher)" \
     "A GOG installer (setup_final_fantasy_vii_....exe)" \
-    "1998 CD-ROM disc images (.iso)" \
+    "1998 CD-ROM disc images (.cue, .bin or .iso)" \
     "Folders copied from the 1998 CD-ROMs"
   case $kind in
     0) ui_paths reply "Choose the folder that holds FF7's .exe" folder ;;
     1) ui_paths reply "Choose the GOG installer" file "GOG installer | *.exe *.EXE" ;;
-    2) ui_paths reply "Choose the disc images (select all discs)" files "Disc images | *.iso *.ISO" ;;
+    2) ui_paths reply "Choose the disc images (select all discs)" files \
+         "Disc images | *.cue *.CUE *.bin *.BIN *.iso *.ISO" ;;
     3) ui_paths reply "Choose the disc folders (select all discs)" folders ;;
   esac
   mapfile -t __paths <<< "$reply"

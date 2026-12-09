@@ -252,6 +252,18 @@ class GamePrepareTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.prefix.game, "steam_appid.txt")))
         self.assertFalse(os.path.exists(os.path.join(self.prefix.game, "direct")))
 
+    def test_language_movies_are_copied_before_a_start(self):
+        self.prefix.touch(self.prefix.game, "data", "lang-en", "movies", "ending2.avi", data=b"end")
+        movie = os.path.join(self.prefix.game, "data", "movies", "ending2.avi")
+        report = launch.game_prepare(self.prefix.shop, dry_run=True)
+        self.assertEqual(report["movies"], ["ending2.avi"])
+        self.assertFalse(os.path.exists(movie))
+        report = launch.game_prepare(self.prefix.shop)
+        self.assertEqual((report["movies"], report["movies_error"]), (["ending2.avi"], None))
+        with open(movie, "rb") as f:
+            self.assertEqual(f.read(), b"end")
+        self.assertEqual(launch.game_prepare(self.prefix.shop)["movies"], [])
+
     def test_missing_workingdir_has_a_clear_error(self):
         import shutil
         shutil.rmtree(os.path.join(self.prefix.top, "ff7"))

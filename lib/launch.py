@@ -28,7 +28,7 @@ sys.path.insert(0, HERE)
 
 import regedit  # noqa: E402
 
-from manager import nrbf, paths, runtime, workshop  # noqa: E402
+from manager import movies, nrbf, paths, runtime, workshop  # noqa: E402
 
 
 class LaunchError(Exception):
@@ -322,6 +322,19 @@ def map_play_disc(shop, state_dir=None, dry_run=False):
     return chosen + ":"
 
 
+def copy_movies(folder, dry_run=False):
+    """Put the movies the 2026 release keeps under data/lang-*/movies where the game reads them.
+
+    Returns (names, error). A movie that can't be copied doesn't stop a launch.
+    """
+    try:
+        if dry_run:
+            return sorted(movies.language_movies(folder)), None
+        return movies.copy_language_movies(folder), None
+    except OSError as e:
+        return [], str(e)
+
+
 def game_prepare(shop, dry_run=False, vanilla=False):
     """Make the game folder ready for mods, as 7th Heaven does before its first Play.
 
@@ -356,6 +369,7 @@ def game_prepare(shop, dry_run=False, vanilla=False):
         "4gb": patch,
         "input": copy_input_config(shop, folder, dry_run),
     }
+    report["movies"], report["movies_error"] = copy_movies(folder, dry_run)
     if report["english"] == "missing" and mods:
         raise LaunchError(
             "FINAL FANTASY VII is not an English install: data/field/flevel.lgp is missing. "
@@ -503,6 +517,12 @@ def main(argv=None):
                 "no-user-folder": "no Steam user folder for the 2013 release"}[report["input"]])
             if "steam_appid" in report:
                 print("steam_appid.txt: %s" % report["steam_appid"])
+            if report["movies"]:
+                print("Movies: %s %s from the game's language folder" % (
+                    "would copy" if args.dry_run else "copied", ", ".join(report["movies"])))
+            if report["movies_error"]:
+                print("Movies: could not copy from the game's language folder: %s"
+                      % report["movies_error"])
             return 0
         if args.command == "map-disc":
             print(map_play_disc(shop))

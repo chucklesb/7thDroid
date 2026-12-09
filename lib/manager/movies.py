@@ -229,11 +229,17 @@ def copy_language_movies(game_folder):
     found = language_movies(game_folder)
     if not found:
         return []
-    if not os.path.isdir(folder):
-        raise MovieError("The game has no data/movies folder: %s" % folder)
+    os.makedirs(folder, exist_ok=True)
     copied = []
     for name, source in sorted(found.items()):
-        shutil.copy2(source, os.path.join(folder, name))
+        # Copied aside first: a half-written movie would count as present from then on.
+        partial = os.path.join(folder, name + ".part")
+        try:
+            shutil.copy2(source, partial)
+            os.replace(partial, os.path.join(folder, name))
+        finally:
+            if os.path.exists(partial):
+                os.unlink(partial)
         copied.append(name)
     return copied
 
