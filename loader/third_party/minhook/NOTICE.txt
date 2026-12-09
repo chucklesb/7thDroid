@@ -1,0 +1,1 @@
+MinHook v1.3.4 (https://github.com/TsudaKageyu/minhook), BSD 2-Clause. The files are unmodified; include/ and src/ keep upstream's layout.

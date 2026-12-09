@@ -1,0 +1,6 @@
+LZMA SDK (decoder only): LzmaDec.c, LzmaDec.h, 7zTypes.h, Compiler.h, 7zVersion.h
+Version 18.05, by Igor Pavlov. Public domain.
+Source: https://www.7-zip.org/sdk.html (mirror: https://github.com/jljusten/LZMA-SDK, directory C/)
+
+Precomp.h is written for 7thDroid: the SDK includes it to pick its build options, and here it
+only pulls in Compiler.h. The other files are unmodified.
