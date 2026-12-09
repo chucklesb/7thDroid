@@ -31,9 +31,11 @@ mods were not loaded) or reports skipped mods or failed libraries or patches.
 
 When the game starts, the loader:
 
-1. Checks that the executable is the 1.02 one it knows (the word at `0x401004` and the bytes at
-   `WinMain`). Any other executable, such as the 2013 re-release's, is left alone and the loader
-   says why in `AppLoader.log`.
+1. Checks that the executable is a 1.02 build it knows (the word at `0x401004` and the bytes at
+   `WinMain`): English, French, German or Spanish. `WinMain` sits at `0x67DB30` in the English build,
+   `0x67DAD0` in the French and Spanish ones and `0x67DB00` in the German one. Any other executable,
+   such as a 1.00 build or the 2013 re-release's, is left alone and the loader says why in
+   `AppLoader.log`.
 2. Hooks `WinMain` and, inside it, reads and deletes the profile.
 3. Opens each mod and loads its native libraries (`LoadLibrary`), in mod order, before the patches.
 4. Applies each mod's `hext` patches, last mod first, so the first mod's bytes win.

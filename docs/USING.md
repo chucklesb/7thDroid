@@ -24,7 +24,8 @@ Install Disc and play discs, movies included. The stock executables are kept in 
 (`assets/patches`; see [LOADER.md](LOADER.md)). A diff applies only to the exact original file it was made
 from and is checked afterwards, so a modified or unknown executable is left as it is. French, German and
 Spanish discs are converted to English file names, so the English executable and mods work with them.
-The patch table knows the English (US and Europe), French, German and Spanish originals.
+The patch table knows the English (US and Europe), French, German and Spanish originals. The mod loader
+itself also runs the 1.02 French, German and Spanish executables, for a game folder that already has one.
 
 **Installed mods** shows the current profile and everything in it: each mod's version, load order,
 category, whether it is active, and mods whose files are missing. Open a mod to **Enable** or

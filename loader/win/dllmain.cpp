@@ -10,9 +10,22 @@ namespace win {
 
 namespace {
 
-constexpr u32 kEntry = 0x67DB30;       // WinMain in the 1.02 and 2026 executables
-constexpr u32 kFingerprintAt = 0x401004;  // FFNx's "FF7 1.02 US" fingerprint
-constexpr u32 kFingerprint = 0x99CE0805;
+// The 1.02 executables the entry hook is measured on. `WinMain` sits at a different address in
+// each language build, and the word at 0x401004 (FFNx's version fingerprint) says which build runs.
+// The 2026 Steam, GOG and Windows Store executables carry the English fingerprint and layout.
+struct Build {
+  const char* name;
+  u32 fingerprint;
+  u32 entry;
+};
+constexpr u32 kFingerprintAt = 0x401004;
+const Build kBuilds[] = {
+    {"English", 0x99CE0805, 0x67DB30},
+    {"French", 0x99EBF805, 0x67DAD0},
+    {"German", 0x99DBC805, 0x67DB00},
+    {"Spanish", 0x99F65805, 0x67DAD0},
+};
+// What every build has at `WinMain`: push ebp; mov ebp, esp; mov eax, 0xAC74; call __chkstk.
 const u8 kPrologue[9] = {0x55, 0x8B, 0xEC, 0xB8, 0x74, 0xAC, 0x00, 0x00, 0xE8};
 const wchar_t* kProfileName = L".7thdroid-profile";
 
@@ -47,27 +60,35 @@ Str hex_text(u32 v) {
   return s;
 }
 
-// Checks the executable is the one the hook address was measured on.
-bool entry_matches(Str& found) {
+// Checks the executable is a build the hook address was measured on and returns it in `build`.
+bool entry_matches(const Build*& build, Str& found) {
   WinEnv env;
   u32 word = 0;
   if (!env.read_memory(kFingerprintAt, &word, 4)) {
     found = Str::ascii("address 0x401004 is not readable");
     return false;
   }
-  if (word != kFingerprint) {
+  build = nullptr;
+  for (const Build& b : kBuilds) {
+    if (b.fingerprint == word) build = &b;
+  }
+  if (!build) {
     found = Str::ascii("the word at 0x401004 is ");
     found.append(hex_text(word));
     found.append_ascii(" (this is not a 1.02 executable)");
     return false;
   }
   u8 bytes[9];
-  if (!env.read_memory(kEntry, bytes, 9)) {
-    found = Str::ascii("address 0x67DB30 is not readable");
+  if (!env.read_memory(build->entry, bytes, 9)) {
+    found = Str::ascii("address ");
+    found.append(hex_text(build->entry));
+    found.append_ascii(" is not readable");
     return false;
   }
   if (memcmp(bytes, kPrologue, 9) != 0) {
-    found = Str::ascii("the bytes at 0x67DB30 are");
+    found = Str::ascii("the bytes at ");
+    found.append(hex_text(build->entry));
+    found.append_ascii(" are");
     for (int i = 0; i < 9; i++) {
       found.push(' ');
       append_hex(found, bytes[i], 2);
@@ -229,7 +250,8 @@ void attach() {
   note("AppLoader init log");
 
   Str found;
-  if (!entry_matches(found)) {
+  const Build* build = nullptr;
+  if (!entry_matches(build, found)) {
     note("entry hook refused: ", found);
     return;
   }
@@ -238,13 +260,18 @@ void attach() {
     note("entry hook not installed: MinHook failed to start");
     return;
   }
-  void* target = reinterpret_cast<void*>(static_cast<uintptr_t>(kEntry));
+  void* target = reinterpret_cast<void*>(static_cast<uintptr_t>(build->entry));
   if (MH_CreateHook(target, reinterpret_cast<void*>(hk_WinMain), reinterpret_cast<void**>(&g_real_winmain)) != MH_OK ||
       MH_EnableHook(target) != MH_OK) {
-    note("entry hook not installed: MinHook refused address 0x67DB30");
+    note("entry hook not installed: MinHook refused address ", hex_text(build->entry));
     return;
   }
-  note("entry hook installed at 0x67DB30");
+  Str ok = Str::ascii("entry hook installed at ");
+  ok.append(hex_text(build->entry));
+  ok.append_ascii(" (");
+  ok.append_ascii(build->name);
+  ok.append_ascii(" 1.02)");
+  note("", ok);
 }
 
 }  // namespace
