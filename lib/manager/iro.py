@@ -125,6 +125,15 @@ class IroArchive:
             raise IroError("not an .iro file: bad directory offset")
         self._file.seek(directory)
         count = struct.unpack("<i", self._file.read(4))[0]
+        for _ in range(8):
+            if count != -1:
+                break
+            # a forwarder: the real directory's offset follows
+            forward = self._file.read(8)
+            if len(forward) != 8:
+                raise IroError("not an .iro file: bad directory forwarder")
+            self._file.seek(struct.unpack("<q", forward)[0])
+            count = struct.unpack("<i", self._file.read(4))[0]
         if count < 0 or count > 1_000_000:
             raise IroError("not an .iro file: bad entry count")
         self._entries = {}
@@ -143,7 +152,7 @@ class IroArchive:
             else:
                 offset = struct.unpack("<q", self._file.read(8))[0]
             length = struct.unpack("<i", self._file.read(4))[0]
-            if entry_len < 20 + name_len:
+            if entry_len < 12 + name_len + (8 if version >= 0x10001 else 4):
                 raise IroError("directory entry has a bad length")
             entry = Entry(name.decode("utf-16-le", "replace"), flags, offset, length)
             self._entries[entry.name.lower()] = entry
