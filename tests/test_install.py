@@ -141,7 +141,7 @@ class WorkshopFixture(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.cd = os.path.join(self.dir.name, "compatdata", "123")
-        self.workshop_dir = os.path.join(self.cd, "pfx", "drive_c", "7th Heaven", "7thWorkshop")
+        self.workshop_dir = os.path.join(self.cd, "pfx", "drive_c", "7thDroid", "7thWorkshop")
         self.profiles = os.path.join(self.workshop_dir, "profiles")
         self.mods = os.path.join(self.cd, "pfx", "drive_c", "mods")
         os.makedirs(self.profiles)

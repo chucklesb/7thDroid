@@ -58,7 +58,7 @@ def launch_executable(shop):
     settings = shop.settings
     folder = paths.game_folder(settings.ff7_exe, shop.drive_c)
     if not folder:
-        raise LaunchError("FF7Exe in 7th Heaven's settings is not on a drive of this prefix")
+        raise LaunchError("FF7Exe in settings.xml is not on a drive of this prefix")
     exe = settings.ff7_exe
     if settings.ff7_version in ("SteamReRelease", "WindowsStore", "GOG"):
         # 7th Heaven runs the language executable inside ff7/workingdir, including before its own
@@ -71,7 +71,7 @@ def launch_executable(shop):
             exe = paths.linux_to_windows(candidate, shop.drive_c)
     linux = paths.windows_to_linux(exe, shop.drive_c)
     if not linux:
-        raise LaunchError("FF7Exe in 7th Heaven's settings is not on a drive of this prefix")
+        raise LaunchError("FF7Exe in settings.xml is not on a drive of this prefix")
     if not os.path.isfile(linux):
         raise LaunchError("FINAL FANTASY VII's executable is missing: %s" % linux)
     return linux
@@ -174,7 +174,7 @@ def copy_input_config(shop, folder, dry_run=False):
     name = shop.settings.game_launch_settings.get("InGameConfigOption", "").strip()
     if not name:
         return "none"
-    source = os.path.join(shop.drive_c, "7th Heaven", "Resources", "Controls", name)
+    source = os.path.join(paths.workshop_folder(shop.compatdata), "Resources", "Controls", name)
     if not os.path.isfile(source):
         return "missing"
     target = input_config_target(shop, folder)
@@ -213,7 +213,7 @@ def rerelease_game_folder(shop):
     """
     folder = paths.game_folder(shop.settings.ff7_exe, shop.drive_c)
     if not folder:
-        raise LaunchError("FF7Exe in 7th Heaven's settings is not on a drive of this prefix")
+        raise LaunchError("FF7Exe in settings.xml is not on a drive of this prefix")
     if os.path.basename(folder) == "workingdir":
         return folder
     nested = os.path.join(folder, "ff7", "workingdir")
@@ -575,8 +575,8 @@ def main(argv=None):
                                                  "would-remove": "would remove"}[report["hext"]])
             print("Input configuration: %s" % {
                 "copied": "copied", "current": "already the selected preset",
-                "dry-run": "would copy", "none": "no selection in 7th Heaven's settings",
-                "missing": "7th Heaven's selected control file is missing",
+                "dry-run": "would copy", "none": "no selection in settings.xml",
+                "missing": "the selected control file is missing",
                 "no-user-folder": "no Steam user folder for the 2013 release"}[report["input"]])
             if "steam_appid" in report:
                 print("steam_appid.txt: %s" % report["steam_appid"])

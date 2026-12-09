@@ -1,6 +1,6 @@
 """Read and write FINAL FANTASY VII's `ff7input.cfg` control presets.
 
-7th Heaven keeps presets under `7th Heaven/Resources/Controls`. The file is a fixed block of
+7thDroid keeps presets under `7thDroid/Resources/Controls`. The file is a fixed block of
 32-bit slots; 7th Heaven reads one byte from each slot, so the first byte is the binding and the
 next three stay zero. Editing keeps every other byte (unknown slots and padding) untouched.
 

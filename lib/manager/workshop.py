@@ -672,7 +672,7 @@ def _version_range(require):
 
 
 class Workshop:
-    """The workshop of one 7th Heaven prefix."""
+    """The workshop of one 7thDroid prefix."""
 
     def __init__(self, compatdata):
         self.compatdata = os.fspath(compatdata)
@@ -691,7 +691,7 @@ class Workshop:
 
     def load(self):
         if not os.path.isfile(self.settings_path()):
-            raise WorkshopError("7th Heaven's settings.xml is missing: %s" % self.settings_path())
+            raise WorkshopError("settings.xml is missing: %s" % self.settings_path())
         self.settings = Settings.load(self.settings_path())
         return self
 
@@ -803,7 +803,7 @@ class Workshop:
 
     def control_presets(self):
         """(display name, file name) for 7th Heaven's ff7input.cfg presets."""
-        folder = os.path.join(self.drive_c, "7th Heaven", "Resources", "Controls")
+        folder = os.path.join(os.path.dirname(self.workshop), "Resources", "Controls")
         try:
             names = sorted((name for name in os.listdir(folder)
                             if name.lower().endswith(".cfg")), key=str.casefold)
@@ -818,7 +818,7 @@ class Workshop:
         name = str(name or "").strip()
         if name not in {file for _display, file in self.control_presets()}:
             raise WorkshopError(
-                "The controls preset %s is not in 7th Heaven's Controls folder." % name)
+                "The controls preset %s is not in the Controls folder." % name)
         self.settings.set_game_launch_value("InGameConfigOption", name)
         self.settings.save()
         return name
@@ -833,7 +833,7 @@ class Workshop:
             raise WorkshopError("Choose a controls preset first.")
         if os.path.basename(name) != name:
             raise WorkshopError("The controls preset name is not a plain file name.")
-        path = os.path.join(self.drive_c, "7th Heaven", "Resources", "Controls", name)
+        path = os.path.join(os.path.dirname(self.workshop), "Resources", "Controls", name)
         if not os.path.isfile(path):
             raise WorkshopError("The controls preset is missing: %s" % name)
         return path

@@ -36,7 +36,7 @@ SETTINGS = """<?xml version="1.0" encoding="utf-8"?>
       <Name>Example</Name>
     </Subscription>
   </Subscriptions>
-  <LibraryLocation>C:\\7th Heaven\\mods</LibraryLocation>
+  <LibraryLocation>C:\\7thDroid\\mods</LibraryLocation>
   <FF7Exe>C:\\FINAL FANTASY VII\\ff7\\workingdir\\ff7_en.exe</FF7Exe>
   <FF7InstalledVersion>SteamReRelease</FF7InstalledVersion>
   <FFNxUpdateChannel>Stable</FFNxUpdateChannel>
@@ -205,7 +205,7 @@ class SettingsTest(unittest.TestCase):
 
     def test_reads_7th_heaven_settings(self):
         s = self.settings
-        self.assertEqual(s.library_location, r"C:\7th Heaven\mods")
+        self.assertEqual(s.library_location, r"C:\7thDroid\mods")
         self.assertEqual(s.ff7_version, "SteamReRelease")
         self.assertEqual(s.current_profile, "Default")
         self.assertEqual(s.extra_folders, ["music", "shaders"])
@@ -285,7 +285,7 @@ class WorkshopProfileTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.cd = os.path.join(self.dir.name, "compatdata", "123")
-        self.workshop_dir = os.path.join(self.cd, "pfx", "drive_c", "7th Heaven", "7thWorkshop")
+        self.workshop_dir = os.path.join(self.cd, "pfx", "drive_c", "7thDroid", "7thWorkshop")
         self.profiles = os.path.join(self.workshop_dir, "profiles")
         os.makedirs(self.profiles)
         with open(os.path.join(self.workshop_dir, "settings.xml"), "w", encoding="utf-8") as f:
@@ -388,8 +388,8 @@ class LibraryViewTest(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.root = self.dir.name
         self.cd = os.path.join(self.root, "compatdata", "123")
-        self.workshop = os.path.join(self.cd, "pfx", "drive_c", "7th Heaven", "7thWorkshop")
-        self.mods = os.path.join(self.cd, "pfx", "drive_c", "7th Heaven", "mods")
+        self.workshop = os.path.join(self.cd, "pfx", "drive_c", "7thDroid", "7thWorkshop")
+        self.mods = os.path.join(self.cd, "pfx", "drive_c", "7thDroid", "mods")
         os.makedirs(os.path.join(self.workshop, "profiles"))
         os.makedirs(self.mods)
         with open(os.path.join(self.workshop, "settings.xml"), "w", encoding="utf-8") as f:
@@ -764,13 +764,13 @@ class InstalledEditsTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.cd = os.path.join(self.dir.name, "compatdata", "123")
-        self.workshop_dir = os.path.join(self.cd, "pfx", "drive_c", "7th Heaven", "7thWorkshop")
+        self.workshop_dir = os.path.join(self.cd, "pfx", "drive_c", "7thDroid", "7thWorkshop")
         self.profiles = os.path.join(self.workshop_dir, "profiles")
         self.mods = os.path.join(self.cd, "pfx", "drive_c", "mods")
         os.makedirs(self.profiles)
         os.makedirs(self.mods)
         with open(os.path.join(self.workshop_dir, "settings.xml"), "w", encoding="utf-8") as f:
-            f.write(SETTINGS.replace(r"C:\7th Heaven\mods", r"C:\mods"))
+            f.write(SETTINGS.replace(r"C:\7thDroid\mods", r"C:\mods"))
         write_test_mod(os.path.join(self.mods, "ModA"), "id-a", "Mod A", "Field Textures",
                        before=["id-b"])
         write_test_mod(os.path.join(self.mods, "ModB"), "id-b", "Mod B", "Gameplay")
@@ -814,7 +814,7 @@ class InstalledEditsTest(unittest.TestCase):
         self.assertIn("<ExtraSetting>keep</ExtraSetting>", self.profile_text())
 
     def test_game_language_and_control_presets(self):
-        controls = os.path.join(self.cd, "pfx", "drive_c", "7th Heaven", "Resources",
+        controls = os.path.join(self.cd, "pfx", "drive_c", "7thDroid", "Resources",
                                 "Controls")
         os.makedirs(controls)
         for name in ("[Default] Steam.cfg", "1998.cfg", "notes.txt"):
@@ -1062,13 +1062,13 @@ class DependencyParityTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.cd = os.path.join(self.dir.name, "compatdata", "123")
-        self.workshop_dir = os.path.join(self.cd, "pfx", "drive_c", "7th Heaven", "7thWorkshop")
+        self.workshop_dir = os.path.join(self.cd, "pfx", "drive_c", "7thDroid", "7thWorkshop")
         self.mods = os.path.join(self.cd, "pfx", "drive_c", "mods")
         self.profiles = os.path.join(self.workshop_dir, "profiles")
         os.makedirs(self.profiles)
         os.makedirs(self.mods)
         with open(os.path.join(self.workshop_dir, "settings.xml"), "w", encoding="utf-8") as f:
-            f.write(SETTINGS.replace(r"C:\7th Heaven\mods", r"C:\mods"))
+            f.write(SETTINGS.replace(r"C:\7thDroid\mods", r"C:\mods"))
         self.library = library.LibraryFile.create(os.path.join(self.workshop_dir, "library.xml"))
         self.add("base", "Base", compatibility="")
         self.add("needs", "Needs", compatibility=(

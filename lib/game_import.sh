@@ -42,7 +42,7 @@ assemble_1998() {
   args=(--target "$target" --install "$CD_INSTALL")
   local disc
   for disc in "${CD_PLAY[@]}"; do args+=(--play "$disc"); done
-  resources="${COMPATDATA:-$DEDICATED}/pfx/drive_c/7th Heaven/Resources/Languages"
+  resources="$(seventh_dir "${COMPATDATA:-$DEDICATED}")/Resources/Languages"
   [ -d "$resources" ] && args+=(--resources "$resources")
   if [ "$DRY_RUN" = 1 ]; then
     info "Would assemble the 1998 game from $CD_INSTALL and ${#CD_PLAY[@]} play disc(s)."
@@ -70,7 +70,7 @@ apply_1998_patch() {
   local game=$1 compat=$2 resources result
   [ "$DRY_RUN" != 1 ] || return 0
   # The discs were assembled before 7th Heaven's translated Fort Condor graphics were there.
-  resources="$compat/pfx/drive_c/7th Heaven/Resources/Languages"
+  resources="$(seventh_dir "$compat")/Resources/Languages"
   if [ -n "${CD_INSTALL:-}" ] && [ -d "$resources" ]; then
     python "$LIB_DIR/manager/game_install.py" condor --target "$game" --resources "$resources" >/dev/null \
       || warn "Could not add the English Fort Condor graphics."
@@ -341,19 +341,19 @@ ask_game_copy() {
   GAME_COPY_ACTION=none
   case $GAME_DIR in "$compatdata"/*) return 0 ;; esac
   if [ -n "$(find_game_exe "$dest" 2>/dev/null)" ]; then
-    want_entry WANT_GAME_COPY "7th Heaven's prefix already has a copy of FINAL FANTASY VII. Keep using that copy, so the original game files are never changed?" \
+    want_entry WANT_GAME_COPY "7thDroid's prefix already has a copy of FINAL FANTASY VII. Keep using that copy, so the original game files are never changed?" \
       && GAME_COPY_ACTION=reuse
     return 0
   fi
   need=$(du -sk "$GAME_DIR" 2>/dev/null | cut -f1)
   size=$(human_size "${need:-0}")
-  want_entry WANT_GAME_COPY "Copy FINAL FANTASY VII ($size) into 7th Heaven's prefix, so 7th Heaven never changes the original game files?" \
+  want_entry WANT_GAME_COPY "Copy FINAL FANTASY VII ($size) into 7thDroid's prefix, so 7thDroid never changes the original game files?" \
     || return 0
   where=$compatdata
   while [ ! -d "$where" ] && [ "$where" != / ]; do where=$(dirname "$where"); done
   free=$(df -Pk "$where" 2>/dev/null | awk 'NR == 2 { print $4 }')
   if [ -n "$free" ] && [ "$free" -lt $((${need:-0} + 512 * 1024)) ]; then
-    warn "There isn't room for a $size copy next to 7th Heaven's prefix."
+    warn "There isn't room for a $size copy next to 7thDroid's prefix."
     ask_yn "Use the original game files instead?" y || die "Not enough space to copy the game. Free some space and try again."
     return 0
   fi
@@ -366,7 +366,7 @@ copy_game() {
   local compatdata=$1 dest
   dest=$(game_copy_dir "$compatdata")
   case $GAME_COPY_ACTION in
-    reuse) info "Using the copy of the game already in 7th Heaven's prefix." ;;
+    reuse) info "Using the copy of the game already in 7thDroid's prefix." ;;
     copy)
       step "Copying FINAL FANTASY VII"
       info "$GAME_COPY_SIZE to $dest. This takes a few minutes."
@@ -377,7 +377,7 @@ copy_game() {
         rm -rf -- "$dest"
         mv -- "$dest.part" "$dest" || die "Could not move the copied game to $dest."
       fi
-      ok "Copied the game into 7th Heaven's prefix." ;;
+      ok "Copied the game into 7thDroid's prefix." ;;
     *) return 0 ;;
   esac
   GAME_EXE=$dest/${GAME_EXE#"$GAME_DIR"/}

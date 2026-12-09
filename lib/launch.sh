@@ -3,7 +3,8 @@
 # run the game's executable directly.
 
 installed() {
-  load_state 2>/dev/null && [ -f "$(seventh_installed_marker "$COMPATDATA")" ]
+  load_state 2>/dev/null || return 1
+  [ -f "$(seventh_installed_marker "$COMPATDATA")" ] || [ -f "$(seventh_legacy_marker "$COMPATDATA")" ]
 }
 
 # Steam sets these for everything it starts, non-Steam games included. Achievements and the overlay

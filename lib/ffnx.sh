@@ -4,7 +4,7 @@
 
 FFNX_API=${FFNX_API:-https://api.github.com/repos/julianxhokaxhiu/FFNx}
 
-ffnx_settings_xml() { printf '%s\n' "$1/pfx/drive_c/7th Heaven/7thWorkshop/settings.xml"; }
+ffnx_settings_xml() { printf '%s\n' "$(seventh_dir "$1")/7thWorkshop/settings.xml"; }
 
 # ffnx_state COMPATDATA -> none, old or current (nothing when 7th Heaven has no settings yet)
 ffnx_state() {

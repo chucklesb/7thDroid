@@ -16,7 +16,8 @@ extract - unpacks NAME (a folder or a file) to DEST, overwriting files of the sa
   rest. Entries that would leave DEST, links and special files are refused. Exits 3 when the backup
   has no NAME.
 settings - writes the backup's 7th Heaven settings.xml over SETTINGS_XML, but keeps the FF7Exe,
-  FF7InstalledVersion and LibraryLocation already there, so it still points at this install.
+  FF7InstalledVersion and LibraryLocation already there, so it still points at this install. A
+  LibraryLocation from before the folder rename is changed to the current folder.
 verify - reads the whole backup: exits 1 (saying why) when it is truncated or damaged, has an entry
   extract would refuse, or has no manifest naming its PARTS. Restoring checks this before changing
   anything, and a new backup is checked right after it is written.
@@ -26,9 +27,26 @@ import re
 import sys
 import tarfile
 
+# `python3 -I` (the app's launcher) leaves the script's folder out of sys.path.
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+from manager import paths  # noqa: E402
+
 END_OF_ARCHIVE = 2 * tarfile.BLOCKSIZE
 
 KEEP_SETTINGS = ("FF7Exe", "FF7InstalledVersion", "LibraryLocation")
+# A path that still names the old prefix folder, as an earlier version wrote it.
+_LEGACY_PATH = re.compile(r"(?i)([a-z]:[\\/])" + re.escape(paths.LEGACY_WORKSHOP_FOLDER)
+                          + r"(?=[\\/]|$)")
+
+
+def _current_folder(tag, text):
+    """Point a kept LibraryLocation at the current folder name when it names the old one."""
+    if tag != "LibraryLocation":
+        return text
+    return _LEGACY_PATH.sub(lambda match: match.group(1) + paths.WORKSHOP_FOLDER, text)
 
 
 def add_tree(tar, name, source, excludes):
@@ -158,9 +176,11 @@ def settings(path, current):
         pattern = r"<%s>.*?</%s>|<%s\s*/>" % (tag, tag, tag)
         keep = re.search(pattern, mine, re.S)
         if keep and re.search(pattern, text, re.S):
-            text = re.sub(pattern, lambda m: keep.group(0), text, count=1, flags=re.S)
+            kept = _current_folder(tag, keep.group(0))
+            text = re.sub(pattern, lambda m: kept, text, count=1, flags=re.S)
         elif keep:
-            text = text.replace("</Settings>", "  %s\n</Settings>" % keep.group(0))
+            text = text.replace("</Settings>", "  %s\n</Settings>"
+                                % _current_folder(tag, keep.group(0)))
     with open(current + ".7thdroid", "w", encoding="utf-8") as f:
         f.write(text)
     os.replace(current + ".7thdroid", current)

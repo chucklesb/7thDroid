@@ -55,7 +55,7 @@ run_install() {
     cd) ok "Game: 1998 CD-ROM release, ${#CD_DISCS[@]} disc(s)" ;;
   esac
 
-  # 7th Heaven always gets a prefix of its own, made by DroidDeck-Proton. The game is reached through
+  # 7thDroid always gets a prefix of its own, made by DroidDeck-Proton. The game is reached through
   # Z: (Proton maps it to /), or C: when copied in, so no other prefix - Steam's FF7 prefix included -
   # is ever touched.
   COMPATDATA=$DEDICATED
@@ -83,10 +83,10 @@ run_install() {
   fi
 
   step "Choosing the Proton prefix"
-  info "7th Heaven's own prefix: $COMPATDATA"
+  info "7thDroid's own prefix: $COMPATDATA"
   previous=$(load_state 2>/dev/null && printf '%s' "$COMPATDATA")
   if [ -n "$previous" ] && [ "$previous" != "$COMPATDATA" ]; then
-    info "An older $APP_NAME installed 7th Heaven into $previous. That prefix is left as it is."
+    info "An older $APP_NAME installed into $previous. That prefix is left as it is."
     info "If it is a Steam game's prefix and the game misbehaves, delete that folder and Steam recreates it."
   fi
   pin_proton "$PREFIX_ID"
@@ -107,7 +107,7 @@ run_install() {
   esac
   prefix_extras "$COMPATDATA" "$APPID"
 
-  step "Installing 7th Heaven"
+  step "Installing 7thDroid's files"
   install_seventh_heaven "$COMPATDATA"
   if [ "$FF7_VERSION" = Original98 ]; then
     apply_1998_patch "$GAME_DIR" "$COMPATDATA"

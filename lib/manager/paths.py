@@ -1,14 +1,19 @@
-"""Where 7thDroid's manager finds things: XDG folders, 7th Heaven's workshop, and drive paths.
+"""Where 7thDroid's manager finds things: XDG folders, its workshop, and drive paths.
 
-Paths in 7th Heaven's XML are Windows paths in its prefix (`C:\\7th Heaven\\mods`, the game's
+Paths in the settings XML are Windows paths in the prefix (`C:\\7thDroid\\mods`, the game's
 `ff7_en.exe` on `Z:`); the manager reads and writes the same files from Linux, so it needs both
-translations.
+translations. Earlier versions used `C:\\7th Heaven`; `lib/migrate.py` moves such an install.
 """
 
 import os
 import re
 
 APP_ID = "7thdroid"
+
+# The folder inside the prefix that holds the workshop, mods and resources. Earlier versions called
+# it "7th Heaven"; lib/migrate.py moves the folder and rewrites its stored paths.
+WORKSHOP_FOLDER = "7thDroid"
+LEGACY_WORKSHOP_FOLDER = "7th Heaven"
 
 
 def _xdg(variable, default):
@@ -31,8 +36,13 @@ def drive_c(compatdata):
     return os.path.join(compatdata, "pfx", "drive_c")
 
 
+def workshop_folder(compatdata):
+    """The prefix folder holding the workshop, mods and resources (`C:\\7thDroid`)."""
+    return os.path.join(drive_c(compatdata), WORKSHOP_FOLDER)
+
+
 def workshop_dir(compatdata):
-    return os.path.join(drive_c(compatdata), "7th Heaven", "7thWorkshop")
+    return os.path.join(workshop_folder(compatdata), "7thWorkshop")
 
 
 def settings_path(compatdata):
@@ -55,7 +65,7 @@ _WINDOWS_PATH = re.compile(r"^([A-Za-z]):[\\/](.*)$")
 
 
 def windows_to_linux(path, drive_c_path):
-    """`C:\\7th Heaven\\mods` -> the prefix's Linux folder; `Z:\\home\\...` -> `/home/...`.
+    """`C:\\7thDroid\\mods` -> the prefix's Linux folder; `Z:\\home\\...` -> `/home/...`.
 
     Other drive letters go through the prefix's dosdevices links, like Wine resolves them.
     """

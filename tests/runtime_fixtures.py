@@ -55,7 +55,7 @@ def make_prefix(root, golden):
     GOLDEN is a profile whose `game_files` the fake game folder holds (`golden_header()`)."""
     compatdata = os.path.join(root, "compatdata")
     drive_c = os.path.join(compatdata, "pfx", "drive_c")
-    workshop_dir = os.path.join(drive_c, "7th Heaven", "7thWorkshop")
+    workshop_dir = os.path.join(drive_c, "7thDroid", "7thWorkshop")
     profiles = os.path.join(workshop_dir, "profiles")
     os.makedirs(profiles)
     shutil.copy2(os.path.join(FIXTURES, "settings.xml"),

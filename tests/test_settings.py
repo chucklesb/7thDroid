@@ -89,8 +89,8 @@ class ShopFixture(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.cd = os.path.join(self.dir.name, "compatdata", "123")
         drive_c = os.path.join(self.cd, "pfx", "drive_c")
-        self.workshop_dir = os.path.join(drive_c, "7th Heaven", "7thWorkshop")
-        self.controls_dir = os.path.join(drive_c, "7th Heaven", "Resources", "Controls")
+        self.workshop_dir = os.path.join(drive_c, "7thDroid", "7thWorkshop")
+        self.controls_dir = os.path.join(drive_c, "7thDroid", "Resources", "Controls")
         self.mods = os.path.join(drive_c, "mods")
         for folder in (os.path.join(self.workshop_dir, "profiles"), self.controls_dir, self.mods):
             os.makedirs(folder)

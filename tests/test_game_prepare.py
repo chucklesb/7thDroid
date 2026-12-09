@@ -24,7 +24,7 @@ import launch  # noqa: E402
 SETTINGS = """<?xml version="1.0" encoding="utf-8"?>
 <Settings xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
   <AppLanguage>en</AppLanguage>
-  <LibraryLocation>C:\\7th Heaven\\mods</LibraryLocation>
+  <LibraryLocation>C:\\7thDroid\\mods</LibraryLocation>
   <FF7Exe>{exe}</FF7Exe>
   <FF7InstalledVersion>{version}</FF7InstalledVersion>
   <GameLaunchSettings>
@@ -60,7 +60,7 @@ def characteristics(path):
 
 
 class Prefix:
-    """A scratch prefix with a 7th Heaven workshop and a fake FINAL FANTASY VII install."""
+    """A scratch prefix with a 7thDroid workshop and a fake FINAL FANTASY VII install."""
 
     def __init__(self, root, version, launcher=False, language="en"):
         self.compatdata = os.path.join(root, "compatdata")
@@ -72,7 +72,7 @@ class Prefix:
         exe = windows_path("FINAL FANTASY VII", "FFVII.exe") if launcher else \
             windows_path("FINAL FANTASY VII", "ff7", "workingdir", "ff7_en.exe")
         self.write_settings(exe, language)
-        profiles = os.path.join(self.drive_c, "7th Heaven", "7thWorkshop", "profiles")
+        profiles = os.path.join(self.drive_c, "7thDroid", "7thWorkshop", "profiles")
         os.makedirs(profiles)
         workshop.write_profile(Profile(name="Default"), os.path.join(profiles, "Default.xml"))
 
@@ -83,7 +83,7 @@ class Prefix:
                 "<GameLaunchSettings>",
                 "<GameLaunchSettings>\n    <InGameConfigOption>%s</InGameConfigOption>"
                 % input_config)
-        workshop_dir = os.path.join(self.drive_c, "7th Heaven", "7thWorkshop")
+        workshop_dir = os.path.join(self.drive_c, "7thDroid", "7thWorkshop")
         os.makedirs(workshop_dir, exist_ok=True)
         with open(os.path.join(workshop_dir, "settings.xml"), "w", encoding="utf-8") as f:
             f.write(settings)
@@ -102,7 +102,7 @@ class Prefix:
     def add_profile_mod(self):
         workshop.write_profile(Profile(name="Default", items=[
             ProfileItem("id-a", "A", "", True, []),
-        ]), os.path.join(self.drive_c, "7th Heaven", "7thWorkshop", "profiles", "Default.xml"))
+        ]), os.path.join(self.drive_c, "7thDroid", "7thWorkshop", "profiles", "Default.xml"))
 
 
 class DirectoryTest(unittest.TestCase):
@@ -172,9 +172,9 @@ class InputConfigTest(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.prefix = Prefix(self.temporary.name, "SteamReRelease")
         self.source = self.prefix.touch(
-            self.prefix.drive_c, "7th Heaven", "Resources", "Controls", "stock.cfg",
+            self.prefix.drive_c, "7thDroid", "Resources", "Controls", "stock.cfg",
             data=b"controls")
-        workshop_dir = os.path.join(self.prefix.drive_c, "7th Heaven", "7thWorkshop")
+        workshop_dir = os.path.join(self.prefix.drive_c, "7thDroid", "7thWorkshop")
         path = os.path.join(workshop_dir, "settings.xml")
         with open(path, encoding="utf-8") as f:
             text = f.read()
@@ -340,7 +340,7 @@ class RegistryTest(unittest.TestCase):
         os.makedirs(self.game)
         with open(os.path.join(self.game, "FF7.exe"), "wb"):
             pass
-        workshop_dir = os.path.join(self.drive_c, "7th Heaven", "7thWorkshop")
+        workshop_dir = os.path.join(self.drive_c, "7thDroid", "7thWorkshop")
         os.makedirs(workshop_dir)
         with open(os.path.join(workshop_dir, "settings.xml"), "w", encoding="utf-8") as f:
             f.write(SETTINGS.format(exe=windows_path("FINAL FANTASY VII", "FF7.exe"),
@@ -393,7 +393,7 @@ class RegistryTest(unittest.TestCase):
         self.assertIn('"MusicVolume"=dword:00000064', user)
 
     def test_non_1998_install_has_no_values(self):
-        with open(os.path.join(self.drive_c, "7th Heaven", "7thWorkshop", "settings.xml"),
+        with open(os.path.join(self.drive_c, "7thDroid", "7thWorkshop", "settings.xml"),
                   "w", encoding="utf-8") as f:
             f.write(SETTINGS.format(exe=windows_path("FINAL FANTASY VII", "ff7_en.exe"),
                                     version="Steam", language="en"))

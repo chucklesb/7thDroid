@@ -166,7 +166,7 @@ class Installer:
         dest_name = downloaded_name(mod, version)
         folder = self.shop.library_folder()
         if not folder:
-            raise InstallError("7th Heaven's LibraryLocation is not set.")
+            raise InstallError("The library folder (LibraryLocation) is not set in settings.xml.")
         os.makedirs(folder, exist_ok=True)
         final = self._prepare(source_path, folder, dest_name,
                              extract_into=mod.latest.extract_into,
@@ -207,7 +207,7 @@ class Installer:
         dest_name = imported_name(mod, display, iro_mode)
         folder = self.shop.library_folder()
         if not folder:
-            raise InstallError("7th Heaven's LibraryLocation is not set.")
+            raise InstallError("The library folder (LibraryLocation) is not set in settings.xml.")
         os.makedirs(folder, exist_ok=True)
         replace = (existing is not None
                    and existing.location.strip().casefold() == dest_name.strip().casefold())
@@ -257,7 +257,7 @@ class Installer:
             raise InstallError("Patches can only update .iro mods; this is %s." % location)
         folder = self.shop.library_folder()
         if not folder:
-            raise InstallError("7th Heaven's LibraryLocation is not set.")
+            raise InstallError("The library folder (LibraryLocation) is not set in settings.xml.")
         target = library.safe_library_path(folder, location)
         if target is None or not os.path.isfile(target):
             raise InstallError("The installed .iro is missing: %s" % location)

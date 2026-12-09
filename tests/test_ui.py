@@ -132,7 +132,7 @@ class BashEncodingTest(unittest.TestCase):
     """lib/ui.sh's JSON strings, as the window reads them."""
 
     def test_strings_round_trip(self):
-        text = 'C:\\7th Heaven\t"quoted"\nline two & <markup> \u00e9 $HOME `x`'
+        text = 'C:\\7thDroid\t"quoted"\nline two & <markup> \u00e9 $HOME `x`'
         env = dict(os.environ, X=text, STATE_DIR=tempfile.gettempdir())
         out = subprocess.run(["bash", "-c", '. "$1"; ui_str "$X"; echo; ui_strs "$X" b ""', "-",
                               os.path.join(LIB, "ui.sh")], capture_output=True, text=True, env=env, check=True).stdout

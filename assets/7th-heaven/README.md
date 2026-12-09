@@ -3,8 +3,9 @@
 These files are from [7th Heaven](https://github.com/tsunamods-codes/7th-Heaven) 4.6.1 and are
 distributed under the Microsoft Public License (MS-PL); see `LICENSE.txt` beside this file.
 
-7thDroid installs the resources into `C:\7th Heaven` in its prefix instead of running 7th Heaven's
-installer.
+7thDroid installs the resources into `C:\7thDroid` in its prefix instead of running 7th Heaven's
+installer. An install from before the rename has them in `C:\7th Heaven`; 7thDroid moves that folder
+on its next run.
 
 - `Resources/Controls` holds 7th Heaven's controls presets.
 - `Resources/Languages` holds 7th Heaven's language files, used by the 1998 release.

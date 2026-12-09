@@ -37,7 +37,7 @@ mods into the game with its own mod loader (a single `dinput.dll`, see [docs/LOA
    - No other prefix is touched, including the one Steam made for FF7, so vanilla FF7 from Steam keeps working as before.
    - If DroidDeck-Proton isn't your default Proton, 7thDroid sets it for its own prefix only, the same way picking a game's Proton in the DroidDeck app does.
    - It makes Wine prefer 7th Heaven's `dinput.dll`. Without that, mods silently don't load.
-3. **Sets up `C:\7th Heaven`** in that prefix with 7th Heaven's controls presets and language files, from the
+3. **Sets up `C:\7thDroid`** in that prefix with 7th Heaven's controls presets and language files, from the
    4.6.1 files bundled with 7thDroid, then points its settings at your game.
    - 7th Heaven is never started: its own program and Start Menu shortcuts are not installed, and no .NET
      runtime is needed. An install made by an earlier 7thDroid is updated by removing the AppWrapper files it
@@ -122,16 +122,18 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
 2. Enter `chucklesb/7thDroid`. DroidDeck downloads the newest 7thDroid AppImage from this repository's
    releases and adds a **7thDroid** tile to the Desktop page.
 3. Open the tile. 7thDroid opens full screen; choose **Install**. It first shows its warning, then asks
-   its questions one page at a time: which copy of FF7 to use, which 7th Heaven build, and whether to copy
-   the game into the prefix. A file browser opens in Android's Downloads folder when you need to point it at
+   its questions one page at a time: which copy of FF7 to use and whether to copy the game into the
+   prefix. A file browser opens in Android's Downloads folder when you need to point it at
    an installer or disc images. While it works, the **Log** tab shows the install log as it is written.
 4. When it's done, the app has four tabs: **Play**, **Manage**, **Settings** and **Logs**. Each task returns
    to the tabs when it finishes.
 
 To update 7thDroid itself, update the tile from the Desktop page when a new release is out; your install is
-kept. Then run **Manage > Update or repair** once, which also updates the copy that Steam's entry runs.
+kept. An install from before the workshop folder was renamed from `C:\7th Heaven` to `C:\7thDroid` is
+moved when 7thDroid next opens. Then run **Manage > Update or repair** once, which also updates the copy
+that Steam's entry runs.
 
-Uninstalling removes 7thDroid's prefix (7th Heaven, the mods, the FF7 saves made with it, and the game copy
+Uninstalling removes 7thDroid's prefix (the workshop, the mods, the FF7 saves made with it, and the game copy
 if you made one), its Steam entry and its downloads. Your original FF7 game files are never touched. It
 offers to back up first, and its backups are kept.
 

@@ -155,7 +155,7 @@ steam_compatibility() {
   run python "$DROIDDECK_BIN/steam-compatibility" "$STEAM_ROOT" >> "$LOG_FILE" 2>&1
 }
 
-# ensure_droiddeck_proton -> PROTON_NAME, PROTON_DIR. 7th Heaven only runs with the ARM64 build: the
+# ensure_droiddeck_proton -> PROTON_NAME, PROTON_DIR. 7thDroid only runs with the ARM64 build: the
 # x86-64 one has no 32-bit Vulkan guest thunk in FEX, so 32-bit FF7 exits in bgfx::Dxgi::init.
 ensure_droiddeck_proton() {
   step "Checking for DroidDeck-Proton"
@@ -176,7 +176,7 @@ ensure_droiddeck_proton() {
 Please report this with the log: $LOG_FILE"
     fi
     [ "$DRY_RUN" = 1 ] && { warn "The ARM64 DroidDeck-Proton is not installed (continuing because of --dry-run)."; PROTON_NAME=DroidDeck-Proton PROTON_DIR=DroidDeck-Proton; return; }
-    [ -n "$x86" ] || warn "The ARM64 DroidDeck-Proton is not installed. 7th Heaven needs it."
+    [ -n "$x86" ] || warn "The ARM64 DroidDeck-Proton is not installed. 7thDroid needs it."
     free=$(df -Pk "$STEAM_ROOT" 2>/dev/null | awk 'NR == 2 { print $4 * 1024 }')
     info "It is downloaded from github.com/Droid-Deck/DroidDeck-Proton (several hundred MB) and needs about 4 GB free${free:+; $((free / 1073741824)) GB is free}."
     if [ ! -f "$PROTON_EXTRA" ] || ! ask_yn "Install the newest DroidDeck-Proton now?" y \

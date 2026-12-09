@@ -14,13 +14,13 @@ android_documents() {
 
 backup_dir() { printf '%s\n' "${SEVENTHDROID_BACKUP_DIR:-$(android_documents)/$APP_NAME Backups}"; }
 
-seventh_workshop() { printf '%s\n' "$COMPATDATA/pfx/drive_c/7th Heaven/7thWorkshop"; }
-seventh_controls() { printf '%s\n' "$COMPATDATA/pfx/drive_c/7th Heaven/Resources/Controls"; }
+seventh_workshop() { printf '%s\n' "$(seventh_dir "$COMPATDATA")/7thWorkshop"; }
+seventh_controls() { printf '%s\n' "$(seventh_dir "$COMPATDATA")/Resources/Controls"; }
 
 # The mod library 7th Heaven's settings name, or its default.
 seventh_library() {
   python "$LIB_DIR/ffnx.py" path "$(ffnx_settings_xml "$COMPATDATA")" "$COMPATDATA/pfx/drive_c" LibraryLocation 2>/dev/null \
-    || printf '%s\n' "$COMPATDATA/pfx/drive_c/7th Heaven/mods"
+    || printf '%s\n' "$(seventh_dir "$COMPATDATA")/mods"
 }
 
 # The folder 7th Heaven runs FF7 from: its FF7Exe's, or ff7/workingdir in it (the 2026 and GOG releases,

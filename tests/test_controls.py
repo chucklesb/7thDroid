@@ -107,8 +107,8 @@ class GameSettingsControlsTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.cd = os.path.join(self.dir.name, "compatdata", "123")
-        self.workshop_dir = os.path.join(self.cd, "pfx", "drive_c", "7th Heaven", "7thWorkshop")
-        self.controls_dir = os.path.join(self.cd, "pfx", "drive_c", "7th Heaven", "Resources",
+        self.workshop_dir = os.path.join(self.cd, "pfx", "drive_c", "7thDroid", "7thWorkshop")
+        self.controls_dir = os.path.join(self.cd, "pfx", "drive_c", "7thDroid", "Resources",
                                          "Controls")
         os.makedirs(self.workshop_dir)
         os.makedirs(self.controls_dir)

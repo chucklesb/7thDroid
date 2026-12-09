@@ -367,7 +367,7 @@ class _Builder:
         game_linux = paths.game_folder(self.settings.ff7_exe, self.shop.drive_c)
         if not game_linux:
             raise ProfileError(
-                "FF7Exe in 7th Heaven's settings is not on a drive of this prefix")
+                "FF7Exe in settings.xml is not on a drive of this prefix")
         install_path = paths.linux_to_windows(game_linux, self.shop.drive_c)
         game_files = []
         if os.path.isdir(game_linux):

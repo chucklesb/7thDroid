@@ -107,10 +107,10 @@ logs or anything else in Downloads.
   serial or IP address) whenever the redaction code changed.
 - Proton/Wine problems in FF7 or an installer: follow the droiddeckctl skill's diagnose steps;
   7thDroid's prefix is `/root/.local/share/Steam/steamapps/compatdata/<id from install.env>/pfx`.
-  Its `applog*.txt` and `settings.xml` are in 7th Heaven's workshop folder (`seventh_workshop` in
-  `lib/seventh_heaven.sh`), its installer log is `pfx/drive_c/7thdroid-7thHeaven-install.log`, and
-  `FFNx.log`, `FFNx.toml` and `AppLoader.log` are in the game folder (`ff7_game_dir`). `lib/logs.sh`
-  lists everything Save logs collects.
+  Its `applog*.txt` and `settings.xml` are in the workshop folder under `pfx/drive_c/7thDroid`
+  (`seventh_workshop` in `lib/seventh_heaven.sh`), its installer log is
+  `pfx/drive_c/7thdroid-7thHeaven-install.log`, and `FFNx.log`, `FFNx.toml` and `AppLoader.log` are
+  in the game folder (`ff7_game_dir`). `lib/logs.sh` lists everything Save logs collects.
 
 ## launch (the game on the device)
 

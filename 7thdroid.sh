@@ -84,7 +84,7 @@ while [ $# -gt 0 ]; do
 done
 case $SEVENTH_CHANNEL in
   ''|stable|latest) ;;
-  *) die "Unknown 7th Heaven version '$SEVENTH_CHANNEL' (only stable is available)." ;;
+  *) die "Unknown version '$SEVENTH_CHANNEL' (only stable is available)." ;;
 esac
 export SEVENTHDROID_RUNTIME_DEBUG=$RUNTIME_DEBUG
 
@@ -143,6 +143,8 @@ preflight
 
 PREFIX_ID=$(dedicated_prefix_id) || die "Could not work out 7thDroid's prefix id."
 DEDICATED=$(compatdata_for "$PREFIX_ID")
+# An install from before the folder was renamed keeps its workshop at C:\7th Heaven; move it once.
+migrate_install "$DEDICATED"
 
 case $TASK in
   uninstall)

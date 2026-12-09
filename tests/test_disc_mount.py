@@ -28,7 +28,7 @@ class DiscDriveTest(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.cd = os.path.join(self.dir.name, "compatdata", "123")
         self.prefix = os.path.join(self.cd, "pfx")
-        self.shop_dir = os.path.join(self.prefix, "drive_c", "7th Heaven", "7thWorkshop")
+        self.shop_dir = os.path.join(self.prefix, "drive_c", "7thDroid", "7thWorkshop")
         os.makedirs(os.path.join(self.prefix, "dosdevices"))
         os.makedirs(self.shop_dir)
         with open(os.path.join(self.prefix, "system.reg"), "w", encoding="utf-8") as f:

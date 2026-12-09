@@ -453,21 +453,32 @@ class BackupTest(unittest.TestCase):
         self.write(current, '<?xml version="1.0" encoding="utf-8"?>\n<Settings>\n  <AppLanguage>en</AppLanguage>\n'
                             '  <FF7Exe>C:\\FINAL FANTASY VII\\FFVII.exe</FF7Exe>\n'
                             '  <FF7InstalledVersion>SteamReRelease</FF7InstalledVersion>\n'
-                            '  <LibraryLocation>C:\\7th Heaven\\mods</LibraryLocation>\n</Settings>\n')
+                            '  <LibraryLocation>C:\\7thDroid\\mods</LibraryLocation>\n</Settings>\n')
         self.assertEqual(self.tool("settings", self.tar, current).returncode, 0)
         text = self.read(current)
         self.assertIn("<AppLanguage>de</AppLanguage>", text)
         self.assertIn("<FF7Exe>C:\\FINAL FANTASY VII\\FFVII.exe</FF7Exe>", text)
         self.assertIn("<FF7InstalledVersion>SteamReRelease</FF7InstalledVersion>", text)
-        self.assertIn("<LibraryLocation>C:\\7th Heaven\\mods</LibraryLocation>", text)
+        self.assertIn("<LibraryLocation>C:\\7thDroid\\mods</LibraryLocation>", text)
+
+    def test_settings_point_an_old_library_at_the_new_folder(self):
+        old = os.path.join(self.root, "old.xml")
+        self.write(old, '<?xml version="1.0" encoding="utf-8"?>\n<Settings>\n'
+                        '  <LibraryLocation>C:\\7th Heaven\\mods</LibraryLocation>\n</Settings>\n')
+        self.tool("create", self.tar, self.manifest, "workshop/settings.xml=%s" % old)
+        current = os.path.join(self.root, "settings.xml")
+        self.write(current, '<?xml version="1.0" encoding="utf-8"?>\n<Settings>\n'
+                            '  <LibraryLocation>C:\\7th Heaven\\mods</LibraryLocation>\n</Settings>\n')
+        self.assertEqual(self.tool("settings", self.tar, current).returncode, 0)
+        self.assertIn("<LibraryLocation>C:\\7thDroid\\mods</LibraryLocation>", self.read(current))
 
     def test_ffnx_path_and_merge(self):
         drive_c = os.path.join(self.root, "drive_c")
         settings = os.path.join(self.root, "s.xml")
-        self.write(settings, "<Settings><LibraryLocation>C:\\7th Heaven\\mods</LibraryLocation></Settings>")
+        self.write(settings, "<Settings><LibraryLocation>C:\\7thDroid\\mods</LibraryLocation></Settings>")
         ffnx = [sys.executable, "-I", os.path.join(LIB, "ffnx.py")]
         result = subprocess.run(ffnx + ["path", settings, drive_c, "LibraryLocation"], capture_output=True, text=True)
-        self.assertEqual(result.stdout.strip(), os.path.join(drive_c, "7th Heaven", "mods"))
+        self.assertEqual(result.stdout.strip(), os.path.join(drive_c, "7thDroid", "mods"))
         new, old = os.path.join(self.root, "new.toml"), os.path.join(self.root, "old.toml")
         self.write(new, "renderer_backend = 0\nnew_key = 1\n")
         self.write(old, "renderer_backend = 5\n")

@@ -44,7 +44,7 @@ WARNING: THIS WILL PERMANENTLY DELETE ANY FF7 SAVES IN 7THDROID'S PREFIX." n \
   fi
   remove_old_entries
   run python "$LIB_DIR/proton_tool.py" forget "$DROIDDECK_BIN" "$PREFIX_ID" || true
-  wait_prefix_idle "$prefix" 60 || die "Something is still running in 7th Heaven's prefix. Close FF7 first."
+  wait_prefix_idle "$prefix" 60 || die "Something is still running in 7thDroid's prefix. Close FF7 first."
   remove_tree "$prefix"
   remove_tree "$CACHE_DIR"
   remove_tree "$DATA_DIR"

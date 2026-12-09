@@ -32,12 +32,13 @@ from manager import (catalog, catalog_store, controls, download, install, paths,
 from manager.model import OptionValue  # noqa: E402
 from ui_gtk import label, styled  # noqa: E402
 import preview_gtk  # noqa: E402
+import migrate  # noqa: E402
 
 APP_NAME = "7thDroid"
 NOT_SET_UP = "%s isn't set up yet." % APP_NAME
 
 
-# The general options kept in 7th Heaven's settings.xml: (name, title, detail)
+# The general options kept in settings.xml: (name, title, detail)
 GENERAL_OPTIONS = (
     ("AutoActiveNewMods", "Activate newly installed mods automatically", None),
     ("AutoImportMods", "Import mods from library automatically",
@@ -105,10 +106,23 @@ class App(ui_gtk.Window):
         super().__init__((request, reply), owner=0, read_write=True, ready=False)
         self.win.set_title(APP_NAME)
         self.refresh()
-        self.startup_note = self.auto_import()
+        self.startup_note = None
+        if self.status.get("legacy"):
+            self.migrate_install()
+        self.startup_note = self.startup_note or self.auto_import()
         self.show_menu()
 
     # ---- status and tasks -------------------------------------------------------------------
+
+    def migrate_install(self):
+        """Move an install from the old `C:\\7th Heaven` folder once, before its pages read it."""
+        state = os.path.join(paths.data_dir(), "install.env")
+        try:
+            migrate.migrate(self.status.get("compatdata", ""), state)
+        except OSError as e:
+            self.startup_note = "Could not move the old 7th Heaven folder: %s" % e
+            return
+        self.refresh()
 
     def refresh(self):
         env = dict(os.environ)
@@ -489,7 +503,7 @@ class App(ui_gtk.Window):
                    label("The selected preset becomes the game's ff7input.cfg each time it starts. "
                          "Changing a built-in preset saves the change as a Custom one.", "muted")]
         if not presets:
-            content.append(label("No .cfg presets were found in 7th Heaven/Resources/Controls.", "muted"))
+            content.append(label("No .cfg presets were found in 7thDroid/Resources/Controls.", "muted"))
             self.page_with_back("Key bindings", content, back_text="← Back to settings")
             return
         preset_row = self.choice_row("Preset", [(file, display) for display, file in presets], current,
