@@ -1,7 +1,9 @@
 # Building and testing 7thDroid
 
 7thDroid is a set of Bash and Python files, and the release artifact is an AppImage that runs on
-DroidDeck's own Python 3 and GTK 3. It bundles no interpreter, libraries or programs.
+DroidDeck's own Python 3 and GTK 3. It bundles no Linux interpreter, libraries or programs. The only
+binaries are 7th Heaven's Windows AppWrapper files under `assets/7th-heaven/` (MS-PL; see the license
+there) and the small `assets/timeout.exe`.
 
 ## Requirements
 

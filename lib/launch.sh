@@ -115,6 +115,9 @@ play_game() {
     (
       cd "$game_folder" || exit 1
       run env "WINEDLLOVERRIDES=dinput=n,b${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}" \
+        "DOTNET_ROOT=C:\\Program Files (x86)\\dotnet" \
+        "DOTNET_ROOT_X86=C:\\Program Files (x86)\\dotnet" \
+        "DOTNET_ROOT(x86)=C:\\Program Files (x86)\\dotnet" \
         "$PROTON_RUN" --prefix "$PREFIX_ID" "${options[@]}" "$game_exe"
     )
     ok "Dry run: FINAL FANTASY VII was not started."
@@ -126,6 +129,9 @@ play_game() {
   (
     cd "$game_folder" || exit 1
     run env "WINEDLLOVERRIDES=dinput=n,b${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}" \
+      "DOTNET_ROOT=C:\\Program Files (x86)\\dotnet" \
+      "DOTNET_ROOT_X86=C:\\Program Files (x86)\\dotnet" \
+      "DOTNET_ROOT(x86)=C:\\Program Files (x86)\\dotnet" \
       "$PROTON_RUN" --prefix "$PREFIX_ID" "${options[@]}" "$game_exe" >>"$LOG_FILE" 2>&1
   )
   status=$?

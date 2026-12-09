@@ -29,10 +29,8 @@ pfx=$compatdata/pfx
 mkdir -p "$pfx/drive_c/windows/system32" "$pfx/drive_c/windows/syswow64" "$pfx/drive_c/users/steamuser/Documents" "$pfx/dosdevices"
 [ -f "$pfx/user.reg" ] || printf 'WINE REGISTRY Version 2\n;; All keys relative to \\\\User\\\\S-1-5-21-0-0-0-1000\n\n#arch=win64\n\n[Software\\\\Wine] 1700000000\n#time=1\n"Version"="win10"\n' > "$pfx/user.reg"
 [ -f "$pfx/system.reg" ] || printf 'WINE REGISTRY Version 2\n;; All keys relative to \\\\Machine\n\n#arch=win64\n' > "$pfx/system.reg"
-# The .NET installer is named after its channel (windowsdesktop-runtime-10.0-win-x64.exe) and installs patch 14 of it.
+# 7th Heaven's installer leaves its files behind; the .NET runtime is unpacked by 7thDroid itself.
 case ${program##*/} in
-  windowsdesktop-runtime-*-win-x64.exe) v=${program##*runtime-}; mkdir -p "$pfx/drive_c/Program Files/dotnet/x64/shared/Microsoft.WindowsDesktop.App/${v%%-win*}.14" ;;
-  windowsdesktop-runtime-*-win-x86.exe) v=${program##*runtime-}; mkdir -p "$pfx/drive_c/Program Files (x86)/dotnet/shared/Microsoft.WindowsDesktop.App/${v%%-win*}.14" ;;
   *7thHeaven*.exe)
     menu="$pfx/drive_c/users/steamuser/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/7th Heaven"
     mkdir -p "$pfx/drive_c/7th Heaven" "$menu" && touch "$pfx/drive_c/7th Heaven/"{AppWrapper.dll,"7th Heaven.exe","7th Heaven.dll",TurBoLog.exe} "$menu/7th Heaven.lnk" ;;

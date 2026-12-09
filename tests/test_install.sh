@@ -40,9 +40,15 @@ fixture() {
   printf '"users"\n{\n\t"76561197960278073"\n\t{\n\t\t"MostRecent"\t"1"\n\t}\n}\n' > "$STEAM_ROOT/config/loginusers.vdf"
   # cached downloads, so no test touches the network
   mkdir -p "$XDG_CACHE_HOME/7thdroid"
-  for f in 7thHeaven-v4.6.0.0_Release.exe canary-202611011640-7thHeaven-v4.6.0.1_Release.exe windowsdesktop-runtime-10.0-win-{x64,x86}.exe; do
+  for f in 7thHeaven-v4.6.0.0_Release.exe canary-202611011640-7thHeaven-v4.6.0.1_Release.exe; do
     echo stub > "$XDG_CACHE_HOME/7thdroid/$f"
   done
+  python3 - "$XDG_CACHE_HOME/7thdroid/dotnet-runtime-10.0-win-x86.zip" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w") as z:
+    z.writestr("dotnet.exe", "stub")
+    z.writestr("shared/Microsoft.NETCore.App/10.0.14/dotnet.dll", "stub")
+PY
   : > "$STUB_LOG"
   if [ "${1:-}" = no-proton ]; then
     python3 "$DD_BIN/steam-compatibility" "$STEAM_ROOT" > /dev/null
@@ -142,6 +148,8 @@ tar_names() { python3 -c 'import sys, tarfile; print("\n".join(tarfile.open(sys.
 backups() { find "$T/backups" -maxdepth 1 -name '7thDroid-*.tar' 2>/dev/null | sort; }
 # has_entries NAME... - each NAME is an entry of the backup listed in NAMES
 has_entries() { local n; for n in "$@"; do grep -qxF "$n" <<< "$NAMES" || return 1; done; }
+# lacks_prefix PREFIX NAMES - no entry starts with PREFIX
+lacks_prefix() { ! grep -q "^$1" <<< "$2"; }
 
 # zip_text FILE -> every entry of a log bundle, name line then contents, for searching
 zip_text() { python3 -c 'import sys, zipfile
@@ -195,15 +203,19 @@ check "status says it is not under Steam" test "$(status | field steam)" = False
 check "status says when it is" test "$(SteamGameId=1 status | field steam)" = True
 check "status names the log" test "$(status | field log_file)" = "$T/.local/state/7thdroid/install.log"
 check "Steam's FF7 prefix untouched" test "$(other_prefixes)" = "$before"
-check "installers ran in 7thDroid's own prefix" grep -q $'run\t'"${CD##*/}"$'\t7thHeaven-v4.6.0.0_Release.exe\t0' "$STUB_LOG"
+check "7th Heaven's installer did not run" bash -c "! grep -q 7thHeaven '$STUB_LOG'"
+check "AppWrapper copied from the bundle" test -f "$CD/pfx/drive_c/7th Heaven/AppWrapper.dll"
+check "controls presets copied" test -f "$CD/pfx/drive_c/7th Heaven/Resources/Controls/[Default] Steam KB+PlayStation (Stock).cfg"
+check "language files copied" test -f "$CD/pfx/drive_c/7th Heaven/Resources/Languages/7H_GameDriver_UI.de.xml"
+check "no Square Enix 1998 patch" test ! -e "$CD/pfx/drive_c/7th Heaven/Resources/FF7_1.02_Eng_Patch"
 check "nothing ran in another prefix" bash -c "! cut -f2 '$STUB_LOG' | grep -vqx '${CD##*/}'"
 check "installers ran with full x87 precision" bash -c "! cut -f4 '$STUB_LOG' | grep -vqx 0"
 # Pinned, or already DroidDeck's default (newer DroidDecks make it so); the Valve-default case tests the pin.
 check "the prefix runs with DroidDeck-Proton" grep -q "Prefix ${CD##*/} runs with DroidDeck-Proton" "$T/.local/state/7thdroid/install.log"
-check ".NET 10 x64 (ARM64 layout)" test -d "$CD/pfx/drive_c/Program Files/dotnet/x64/shared/Microsoft.WindowsDesktop.App/10.0.14"
-check ".NET 10 x86" test -d "$CD/pfx/drive_c/Program Files (x86)/dotnet/shared/Microsoft.WindowsDesktop.App/10.0.14"
-check ".NET installed before 7th Heaven" bash -c "grep -n . '$STUB_LOG' | grep -m1 -q '^1:.*windowsdesktop-runtime-10.0-win-x64'"
-check "Avalon.Graphics in user.reg" grep -q '"DisableHWAcceleration"=dword:00000001' "$CD/pfx/user.reg"
+check ".NET 10 x86 base runtime" test -d "$CD/pfx/drive_c/Program Files (x86)/dotnet/shared/Microsoft.NETCore.App/10.0.14"
+check "no x64 Desktop runtime" test ! -e "$CD/pfx/drive_c/Program Files/dotnet"
+check ".NET unpacked before the AppWrapper" bash -c "awk '/Installing .NET Runtime/{a=NR} /AppWrapper .* installed/{b=NR} END{exit !(a && b && a < b)}' '$T/.local/state/7thdroid/install.log'"
+check "no Avalon.Graphics in user.reg" bash -c "! grep -q Avalon.Graphics '$CD/pfx/user.reg'"
 check "dinput override in user.reg" grep -q '"dinput"="native,builtin"' "$CD/pfx/user.reg"
 check "FF7Exe is the game's FFVII.exe" grep -qF "<FF7Exe>Z:${T//\//\\}\\sd\\steamapps\\common\\FINAL FANTASY VII\\FFVII.exe</FF7Exe>" <(settings "$CD")
 check "version SteamReRelease" grep -q '<FF7InstalledVersion>SteamReRelease</FF7InstalledVersion>' <(settings "$CD")
@@ -217,8 +229,10 @@ check "it runs the copied tree" grep -qF "tree=$T/.local/share/7thdroid/7thdroid
 check "the launcher tree is a full copy" test -f "$T/.local/share/7thdroid/7thdroid/7thdroid.sh" -a -f "$T/.local/share/7thdroid/7thdroid/lib/launch.py" -a -f "$T/.local/share/7thdroid/7thdroid/VERSION"
 check "no 7th Heaven launchers" test ! -e "$T/.local/share/7thdroid/7th Heaven.sh" -a ! -e "$T/.local/share/7thdroid/7th Heaven.play.sh"
 check "one Steam entry, for 7thDroid" test "$(shortcuts)" = "$(printf '7thDroid\t%s' "$APP")"
-# a second run reruns only 7th Heaven's installer (an update or repair, the default answer)
-check "second run skips finished steps" bash -c "grep -v 7thHeaven-v '$STUB_LOG' > '$T/first.log'; bash '$REPO/7thdroid.sh' --install --yes --version stable --no-copy-game >/dev/null 2>&1 && cmp -s <(grep -v 7thHeaven-v '$STUB_LOG') '$T/first.log' && [ \$(grep -c 7thHeaven-v '$STUB_LOG') -eq 2 ]"
+# a second run refreshes the bundled AppWrapper without asking about 7th Heaven's installer
+check "second run succeeds" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable --no-copy-game >/dev/null 2>&1"
+check "no 7th Heaven installer on the second run either" bash -c "! grep -q 7thHeaven '$STUB_LOG'"
+check "the AppWrapper is still there" test -f "$CD/pfx/drive_c/7th Heaven/AppWrapper.dll"
 cleanup
 
 echo "Steam 2013 release"
@@ -263,7 +277,7 @@ check "installer succeeds" installer
 check "detected as Heroic Flatpak" grep -q "GOG via Heroic (Flatpak)" "$T/out.log"
 ID=$(python3 "$REPO/lib/steam_shortcut.py" appid "$T/.local/share/7thdroid/7th Heaven.sh" "7th Heaven")
 check "dedicated prefix named after the shortcut id" test -f "$STEAM_ROOT/steamapps/compatdata/$ID/pfx/drive_c/7th Heaven/AppWrapper.dll"
-check "first run used --prefix" grep -q $'run\t'"$ID"$'\twindowsdesktop-runtime-10.0-win-x64.exe' "$STUB_LOG"
+check ".NET unpacked in the new prefix" test -d "$STEAM_ROOT/steamapps/compatdata/$ID/pfx/drive_c/Program Files (x86)/dotnet/shared/Microsoft.NETCore.App/10.0.14"
 check "version GOG" grep -q '<FF7InstalledVersion>GOG</FF7InstalledVersion>' <(settings "$STEAM_ROOT/steamapps/compatdata/$ID")
 check "play dry run" play --dry-run
 check "no Steam app id for GOG" bash -c "! grep -q SteamAppId '$T/play.log'"
@@ -330,12 +344,14 @@ check "the GOG installer was run instead" grep -q $'\tsetup_final_fantasy_vii_2.
 check "the unpacked files are listed in the log" grep -q "goggame-1698970154.ico" "$T/.local/state/7thdroid/install.log"
 cleanup
 
-echo ".NET in the x64-native layout is recognised"
+echo ".NET in the x86 base layout is recognised"
 fixture
-mkdir -p "$T/FF7" "$(own_prefix)/pfx/drive_c/Program Files/dotnet/shared/Microsoft.WindowsDesktop.App/10.0.5"
+mkdir -p "$T/FF7" "$(own_prefix)/pfx/drive_c/Program Files (x86)/dotnet/shared/Microsoft.NETCore.App/10.0.5"
+printf 'WINE REGISTRY Version 2\n\n#arch=win64\n' > "$(own_prefix)/pfx/user.reg"
+printf 'WINE REGISTRY Version 2\n\n#arch=win64\n' > "$(own_prefix)/pfx/system.reg"
 touch "$T/FF7/FFVII.exe"
 check "installer succeeds" installer --source "$T/FF7"
-check "the x64 runtime was not installed again" bash -c "! grep -q 'win-x64' '$STUB_LOG'"
+check "the runtime was not unpacked again" test ! -d "$(own_prefix)/pfx/drive_c/Program Files (x86)/dotnet/shared/Microsoft.NETCore.App/10.0.14"
 cleanup
 
 echo "1998 CD-ROM from disc folders"
@@ -634,7 +650,7 @@ NAMES=$(tar_names "$B")
 check "the backup has saves, settings, profiles, FFNx.toml and mods" has_entries manifest.env workshop/settings.xml workshop/library.xml \
   workshop/profiles/Favourite.xml saves/save00.ff7 game/FFNx.toml "mods/Mod A/mod.xml"
 check "and 7thDroid's settings and controls presets" has_entries prefs.json controls/Custom.cfg
-check "7th Heaven's temp folder left out" bash -c "! grep -q '^mods/temp' <<< '$NAMES'"
+check "7th Heaven's temp folder left out" lacks_prefix "mods/temp" "$NAMES"
 check "the manifest names the release" bash -c "python3 '$REPO/lib/backup.py' manifest '$B' | grep -qx 'FF7_VERSION=SteamReRelease'"
 ARGS=(--uninstall)
 # back up first: yes; include the mods: yes; remove: yes
@@ -672,10 +688,11 @@ check "FFNx's new options kept" grep -qx 'new_key = 1' "$WD/FFNx.toml"
 check "nothing left pending" test ! -e "$WD/FFNx.toml.7thdroid-restore"
 : > "$STUB_LOG"
 ARGS=(--install --update)
-# warning: Continue; the Steam copy; Stable; keep the game copy; no backup
-check "update or repair" windowed 7thdroid.sh yes 0 0 yes no
+# warning: Continue; the Steam copy; Stable; no backup
+check "update or repair" windowed 7thdroid.sh yes 0 0 no
 check "it doesn't ask again whether to update" bash -c "! grep -q 'Run.*its.*installer.*again' '$T/ui.log'"
-check "7th Heaven's installer ran" grep -q '7thHeaven-v4.6.0.0_Release.exe' "$STUB_LOG"
+check "the bundled AppWrapper was refreshed" test -f "$CD/pfx/drive_c/7th Heaven/AppWrapper.dll"
+check "7th Heaven's installer did not run" bash -c "! grep -q 7thHeaven '$STUB_LOG'"
 cleanup
 
 echo "Backup and restore: Steam 2013 release, without mods"
@@ -697,7 +714,7 @@ check "--backup --no-mods" bash -c "bash '$REPO/7thdroid.sh' --backup --yes --no
 B=$(backups | tail -n1)
 NAMES=$(tar_names "$B")
 check "the saves come from the prefix's Documents" has_entries saves/user_12345678/save00.ff7
-check "no mods in it" bash -c "! grep -q '^mods' <<< '$NAMES'"
+check "no mods in it" lacks_prefix "mods" "$NAMES"
 rm -f "$SAVE/save00.ff7"
 echo new > "$MODS/Mine/new"
 echo '<Library>current</Library>' > "$WS/library.xml"
@@ -816,7 +833,7 @@ check "binaries left out, and listed" grep -q $'droiddeck/2026-11-09-01-desktop/
 check "no token, password, account name, Steam ID or account ID left" bash -c "! grep -qE 'abcdef123456|hunter2|maskedplayer|someone 2|76561198012341234|39734273' <<< \"\$1\"" _ "$TEXT"
 check "the account ID masked in Steam's userdata paths" grep -q 'userdata/\*\*\*\*4273/config' <<< "$TEXT"
 check "redacted, not dropped" grep -q 'access_token=<redacted:token> for <redacted:account>' <<< "$TEXT"
-check "info.txt describes the install" grep -q '^7th Heaven: 4.6.0 (stable)' <<< "$TEXT"
+check "info.txt describes the install" grep -q '^7th Heaven: 4.6.1 (stable)' <<< "$TEXT"
 check "info.txt names the release" grep -q '^FF7: Steam (2013 release) \[Steam\] (steam, app 39140)' <<< "$TEXT"
 check "info.txt gives FFNx's version, not its log line" grep -q '^FFNx: 1.25.2.0 (' <<< "$TEXT"
 check "save logs keeps its own log" test -f "$T/.local/state/7thdroid/save-logs.log"
@@ -828,7 +845,7 @@ check "installer succeeds" bash -c "bash '$REPO/7thdroid.sh' --install --yes --v
 CD=$(own_prefix)
 check "the canary asset, kept apart by its date" grep -q $'\tcanary-202611011640-7thHeaven-v4.6.0.1_Release.exe\t' "$STUB_LOG"
 check "update channels set to Canary" grep -q '<AppUpdateChannel>Canary</AppUpdateChannel>' <(settings "$CD")
-check ".NET 10 installed" test -d "$CD/pfx/drive_c/Program Files (x86)/dotnet/shared/Microsoft.WindowsDesktop.App/10.0.14"
+check ".NET 10 installed" test -d "$CD/pfx/drive_c/Program Files (x86)/dotnet/shared/Microsoft.NETCore.App/10.0.14"
 cleanup
 
 echo "The retired pinned build"
@@ -863,7 +880,7 @@ check "play: no active mods means no mods loaded" grep -q 'No mods are enabled i
 check "play: names the game folder once" test "$(grep -c 'Game folder:.*FINAL FANTASY VII' "$T/play.log")" -eq 1
 check "play: would start FF7 in its prefix" grep -q 'droiddeck-proton-run.*--prefix' "$T/play.log"
 check "play: dry run starts nothing" grep -q 'Dry run: FINAL FANTASY VII was not started' "$T/play.log"
-check "every question before any work" bash -c "awk '/^proton-run/ { work = 1 } work && /^(question|choose|entry|paths) / { bad = 1 } /^done / { exit } END { exit bad || !work }' '$T/ui.log'"
+check "every question before any work" bash -c "awk '/^progress-line Preparing the prefix/ { work = 1 } work && /^(question|choose|entry|paths) / { bad = 1 } /^done / { exit } END { exit bad || !work }' '$T/ui.log'"
 check "FF7Exe is the copy, on C:" grep -qF '<FF7Exe>C:\FINAL FANTASY VII\FFVII.exe</FF7Exe>' <(settings "$CD")
 check "no shortcuts asked or added" test ! -e "$T/opt/droiddeck-apps/7thheaven" -a ! -e "$T/.local/share/applications/7th-heaven.desktop"
 check "no Steam entry for a GOG copy" test ! -e "$STEAM_ROOT/userdata/12345/config/shortcuts.vdf"

@@ -1,58 +1,76 @@
 # shellcheck shell=bash
-# Preparing the Proton prefix: .NET Desktop runtimes, registry fixes and the small files FF7 expects.
+# Preparing the Proton prefix: the .NET runtime, registry fixes and the small files FF7 expects.
 
-# Every 7th Heaven build needs the .NET 10 Desktop Runtime. Microsoft's aka.ms links serve its newest patch.
+# AppLoader runs inside 32-bit FF7 and starts the host from AppProxy.runtimeconfig.json, which asks
+# for Microsoft.NETCore.App 10.0. Only the x86 base runtime is needed; Microsoft serves it as a zip,
+# which unpacks without the installer (whose x64 Desktop MSIs hang under the ARM64 Proton).
 DOTNET_CHANNEL=10.0
 DOTNET_DOWNLOAD=${DOTNET_DOWNLOAD:-https://aka.ms/dotnet/$DOTNET_CHANNEL}
+DOTNET_RUNTIME_ZIP=dotnet-runtime-$DOTNET_CHANNEL-win-x86.zip
 LIB_DIR=${LIB_DIR:-$(dirname "${BASH_SOURCE[0]}")}
 
-# dotnet_installed COMPATDATA x64|x86 MAJOR.MINOR
-# DroidDeck-Proton prefixes are ARM64 Windows, where the x64 runtime installs to dotnet\x64.
+# dotnet_installed COMPATDATA MAJOR.MINOR
 dotnet_installed() {
-  local drive=$1/pfx/drive_c root roots
-  if [ "$2" = x64 ]; then
-    roots=("$drive/Program Files/dotnet/x64" "$drive/Program Files/dotnet")
-  else
-    roots=("$drive/Program Files (x86)/dotnet")
+  local root=$1/pfx/drive_c/Program\ Files\ \(x86\)/dotnet
+  if compgen -G "$root/shared/Microsoft.NETCore.App/$2.*" >/dev/null; then
+    debug ".NET runtime $2 found in $root"
+    return 0
   fi
-  for root in "${roots[@]}"; do
-    if compgen -G "$root/shared/Microsoft.WindowsDesktop.App/$3.*" >/dev/null; then
-      debug ".NET Desktop $3 ($2) found in $root"
-      return 0
-    fi
-  done
   return 1
 }
 
-# install_dotnet COMPATDATA - the newest .NET Desktop Runtime of DOTNET_CHANNEL, x64 and x86
-install_dotnet() {
-  local compatdata=$1 arch file
-  for arch in x64 x86; do
-    if dotnet_installed "$compatdata" "$arch" "$DOTNET_CHANNEL"; then
-      ok ".NET Desktop Runtime $DOTNET_CHANNEL ($arch) is already installed."
-      continue
-    fi
-    file=$(download "$DOTNET_DOWNLOAD/windowsdesktop-runtime-win-$arch.exe" "windowsdesktop-runtime-$DOTNET_CHANNEL-win-$arch.exe")
-    info "Installing .NET Desktop Runtime $DOTNET_CHANNEL ($arch)"
-    fex_run "$compatdata" "$file" /install /quiet /norestart || warn "The .NET $arch installer reported an error."
-    if [ "$DRY_RUN" != 1 ] && ! dotnet_installed "$compatdata" "$arch" "$DOTNET_CHANNEL"; then
-      die ".NET Desktop Runtime $DOTNET_CHANNEL ($arch) did not install. See $LOG_FILE."
-    fi
+# init_prefix COMPATDATA - Wine's own wineboot creates the prefix, without an installer.
+# droiddeck-proton-run's game environment waits for a desktop program to end, so call Proton's
+# runinprefix directly.
+init_prefix() {
+  local compatdata=$1 tool=$STEAM_ROOT/compatibilitytools.d/$PROTON_DIR waited=0
+  [ -x "$tool/proton" ] || die "DroidDeck-Proton has no proton script in $tool."
+  run mkdir -p "$compatdata"
+  run env STEAM_COMPAT_DATA_PATH="$compatdata" STEAM_COMPAT_CLIENT_INSTALL_PATH="$STEAM_ROOT" \
+    "$tool/proton" runinprefix wineboot -u || die "Could not create the prefix. See $LOG_FILE."
+  # wineboot writes the registry files just after it returns.
+  while [ ! -f "$compatdata/pfx/user.reg" ] && [ "$waited" -lt 60 ]; do
+    sleep 1
+    waited=$((waited + 1))
   done
+}
+
+# install_dotnet COMPATDATA - the x86 .NET base runtime of DOTNET_CHANNEL, unpacked from its zip
+install_dotnet() {
+  local compatdata=$1 root=$1/pfx/drive_c/Program\ Files\ \(x86\)/dotnet archive
+  if dotnet_installed "$compatdata" "$DOTNET_CHANNEL"; then
+    ok ".NET Runtime $DOTNET_CHANNEL (x86) is already installed."
+    return 0
+  fi
+  archive=$(download "$DOTNET_DOWNLOAD/dotnet-runtime-win-x86.zip" "$DOTNET_RUNTIME_ZIP")
+  info "Installing .NET Runtime $DOTNET_CHANNEL (x86)"
+  if [ "$DRY_RUN" = 1 ]; then
+    info "Would unpack $archive into $root."
+    return 0
+  fi
+  run mkdir -p "$root"
+  run python -m zipfile -e "$archive" "$root" || die "Could not unpack the .NET runtime. See $LOG_FILE."
+  dotnet_installed "$compatdata" "$DOTNET_CHANNEL" \
+    || die ".NET Runtime $DOTNET_CHANNEL (x86) did not install. See $LOG_FILE."
+  init_prefix "$compatdata"
+  [ -f "$compatdata/pfx/user.reg" ] \
+    || die "The prefix was not created. See $LOG_FILE."
 }
 
 # apply_registry COMPATDATA - with the prefix idle, edit user.reg and system.reg directly.
 apply_registry() {
   local compatdata=$1 pfx=$1/pfx user_ops system_ops drive
   user_ops=(
-    'Software\Microsoft\Avalon.Graphics' DisableHWAcceleration dword:1
     'Software\Wine\DllOverrides' dinput 'str:native,builtin'
   )
-  system_ops=()
+  system_ops=(
+    'Software\dotnet\Setup\InstalledVersions\x86' InstallLocation "str:C:\\Program Files (x86)\\dotnet\\"
+    'Software\WOW6432Node\dotnet\Setup\InstalledVersions\x86' InstallLocation "str:C:\\Program Files (x86)\\dotnet\\"
+  )
   for drive in "${CD_DRIVES[@]}"; do
     system_ops+=('Software\Wine\Drives' "$drive" str:cdrom)
   done
-  info "Registry: WinForms/WPF hardware acceleration off, dinput native first${CD_DRIVES:+, CD drives ${CD_DRIVES[*]}}"
+  info "Registry: dinput native first${CD_DRIVES:+, CD drives ${CD_DRIVES[*]}}"
   [ "$DRY_RUN" = 1 ] && return 0
   wait_prefix_idle "$compatdata" 120 || die "The prefix is still in use. Close any game or program running in it and try again."
   if [ -f "$pfx/user.reg" ] && python "$LIB_DIR/regedit.py" "$pfx/user.reg" "${user_ops[@]}" \
@@ -69,8 +87,9 @@ registry_with_reg_exe() {
   mkdir -p "${regfile%/*}"
   {
     printf 'Windows Registry Editor Version 5.00\r\n\r\n'
-    printf '[HKEY_CURRENT_USER\\Software\\Microsoft\\Avalon.Graphics]\r\n"DisableHWAcceleration"=dword:00000001\r\n\r\n'
     printf '[HKEY_CURRENT_USER\\Software\\Wine\\DllOverrides]\r\n"dinput"="native,builtin"\r\n\r\n'
+    printf '[HKEY_LOCAL_MACHINE\\SOFTWARE\\dotnet\\Setup\\InstalledVersions\\x86]\r\n"InstallLocation"="C:\\\\Program Files (x86)\\\\dotnet\\\\"\r\n\r\n'
+    printf '[HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\dotnet\\Setup\\InstalledVersions\\x86]\r\n"InstallLocation"="C:\\\\Program Files (x86)\\\\dotnet\\\\"\r\n\r\n'
     if [ ${#CD_DRIVES[@]} -gt 0 ]; then
       printf '[HKEY_LOCAL_MACHINE\\Software\\Wine\\Drives]\r\n'
       for drive in "${CD_DRIVES[@]}"; do printf '"%s"="cdrom"\r\n' "$drive"; done
@@ -93,7 +112,7 @@ prefix_extras() {
   fi
   if [ "$appid" = "$FF7_STEAM_2013" ]; then
     for docs in "$drive"/users/steamuser/Documents "$drive"/users/steamuser/My\ Documents; do
-      [ -d "$docs" ] || continue
+      [ -d "$docs" ] || mkdir -p "$docs"
       dir="$docs/Square Enix/FINAL FANTASY VII Steam"
       compgen -G "$dir/user_*" >/dev/null || mkdir -p "$dir/user_12345678"
       break

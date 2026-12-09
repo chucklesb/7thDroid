@@ -94,7 +94,7 @@ run_install() {
   check_compatdata "$COMPATDATA"
 
   step "Preparing the prefix"
-  info "7th Heaven needs the .NET Desktop Runtime $DOTNET_CHANNEL"
+  info "AppWrapper needs the .NET $DOTNET_CHANNEL Runtime (x86)"
   install_dotnet "$COMPATDATA"
   [ "$DRY_RUN" = 1 ] || [ -f "$COMPATDATA/pfx/user.reg" ] || die "The prefix was not created. See $LOG_FILE."
   [ "$SOURCE_KIND" = cd ] && map_cd_drives "$COMPATDATA"

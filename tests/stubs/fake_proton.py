@@ -21,6 +21,16 @@ MANIFEST = '''"manifest"
   "commandline" "/proton %verb%"
 }
 '''
+# Proton's runinprefix verb runs wineboot inside the prefix; the stand-in creates the files it leaves.
+PROTON = '''#!/bin/sh
+if [ "$1" = runinprefix ]; then
+  pfx=${STEAM_COMPAT_DATA_PATH%/}/pfx
+  mkdir -p "$pfx/drive_c/windows/system32" "$pfx/drive_c/windows/syswow64" "$pfx/dosdevices"
+  printf 'WINE REGISTRY Version 2\\n\\n#arch=win64\\n' > "$pfx/user.reg"
+  printf 'WINE REGISTRY Version 2\\n\\n#arch=win64\\n' > "$pfx/system.reg"
+fi
+exit 0
+'''
 
 
 def make_tool(tools, name):
@@ -32,7 +42,7 @@ def make_tool(tools, name):
         f.write(MANIFEST)
     proton = os.path.join(folder, "proton")
     with open(proton, "w") as f:
-        f.write("#!/bin/sh\nexit 0\n")
+        f.write(PROTON)
     os.chmod(proton, 0o755)
     return folder
 
