@@ -1,0 +1,224 @@
+[
+[
+"rb",
+{
+"page": "menu/Manage",
+"index": 0,
+"scroll": "=0"
+}
+],
+[
+"rb",
+{
+"page": "menu/Settings",
+"focus": "AutoActiveNewMods",
+"scroll": "=0"
+}
+],
+[
+"down"
+],
+[
+"down"
+],
+[
+"down"
+],
+[
+"down"
+],
+[
+"down"
+],
+[
+"down"
+],
+[
+"down"
+],
+[
+"down"
+],
+[
+"down"
+],
+[
+"down"
+],
+[
+"down"
+],
+[
+"down"
+],
+[
+"down",
+{
+"focus": "renderer_backend"
+}
+],
+[
+"a",
+{
+"popup": true,
+"focus": "Auto"
+}
+],
+[
+"shot:01-popup"
+],
+[
+"down",
+{
+"popup": true,
+"focus": "OpenGL"
+}
+],
+[
+"a",
+{
+"popup": false,
+"focus": "renderer_backend",
+"scroll": "@14"
+}
+],
+[
+"shot:02-after-popup"
+],
+[
+"lb",
+{
+"page": "menu/Manage"
+}
+],
+[
+"rb",
+{
+"page": "menu/Settings",
+"focus": "renderer_backend",
+"scroll": "@14"
+}
+],
+[
+"stick:1:700"
+],
+[
+"down",
+{
+"scroll": "@22"
+}
+],
+[
+"shot:03-after-stick"
+],
+[
+"stick:1:4000"
+],
+[
+"up",
+{
+"focus": "ffnx_debug_logging",
+"scroll": "@25"
+}
+],
+[
+"down",
+{
+"focus": "ffnx_debug_logging",
+"scroll": "@25"
+}
+],
+[
+"lb",
+{
+"page": "menu/Manage"
+}
+],
+[
+"lb",
+{
+"page": "menu/Play",
+"focus": "Play with mods"
+}
+],
+[
+"down",
+{
+"focus": "Finish setup"
+}
+],
+[
+"down",
+{
+"focus": "Installed mods"
+}
+],
+[
+"a",
+{
+"page": "installed",
+"focus": "mod/m01",
+"scroll": "=0"
+}
+],
+[
+"a",
+{
+"page": "mod/m01",
+"focus": "toggle"
+}
+],
+[
+"shot:04-mod-page"
+],
+[
+"b",
+{
+"page": "installed",
+"focus": "mod/m01",
+"scroll": "=0"
+}
+],
+[
+"down",
+{
+"focus": "mod/m02"
+}
+],
+[
+"down",
+{
+"focus": "mod/m04"
+}
+],
+[
+"right",
+{
+"focus": "mod/m04/up"
+}
+],
+[
+"a",
+{
+"page": "installed",
+"focus": "mod/m04/up"
+}
+],
+[
+"a",
+{
+"page": "installed",
+"focus": "mod/m04/down"
+}
+],
+[
+"shot:05-moved"
+],
+[
+"b",
+{
+"page": "menu/Play",
+"focus": "Installed mods"
+}
+]
+]

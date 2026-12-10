@@ -152,21 +152,43 @@ the loader's mod list to `log.txt` in the game folder.
 Tests must not change the user's real library, profile, settings, controls presets or `install.env`
 without permission: use a scratch home with a fake prefix and library.
 
-To exercise the Installed page without touching the real library, push a scratch home and give it a
-fake prefix, library and profile:
+To exercise the app without touching the real install, build a scratch home with a fake prefix,
+library and profile (`scratch_home.py`: twelve mods, every third inactive, Mod 01 with a preview, a
+cached catalog), push it, and point every folder the app writes to into it:
 
 ```bash
-$CTL run /usr/bin/env HOME=/root/Storage/Download/7thdroid-m1 \
-  XDG_DATA_HOME=/root/Storage/Download/7thdroid-m1/data \
-  XDG_STATE_HOME=/root/Storage/Download/7thdroid-m1/state \
-  XDG_CACHE_HOME=/root/Storage/Download/7thdroid-m1/cache \
-  XDG_CONFIG_HOME=/root/Storage/Download/7thdroid-m1/config \
-  /usr/bin/bash /root/Storage/Download/7thDroid-dev/7thdroid.sh
+python .claude/skills/device-test/scratch_home.py . "<scratchpad>/7thdroid-g1"   # needs GTK: run under xvfb-run
+adb push "<scratchpad>/7thdroid-g1" /sdcard/Download/
+G=/root/Storage/Download/7thdroid-g1
+$CTL run /usr/bin/env HOME=$G XDG_DATA_HOME=$G/data XDG_STATE_HOME=$G/state XDG_CACHE_HOME=$G/cache \
+  XDG_CONFIG_HOME=$G/config SEVENTHDROID_LOGS_DIR=$G/logs SEVENTHDROID_BACKUP_DIR=$G/backups \
+  SEVENTHDROID_UI_TRACE=$G/trace.jsonl /usr/bin/bash /root/Storage/Download/7thDroid-dev/7thdroid.sh
 ```
 
-- Controller: `$CTL input pad up|down|left|right` moves the focus, `a` selects, `lb`/`rb` switch tabs
-  (app: Play / Manage / Settings / Logs; tasks: Progress / Log), `input stick right 0 -1 --hold 600` scrolls.
-  B goes back, and asks before exiting on a tab. The pad is DroidDeck's virtual "Xbox 360 Controller", read from `/dev/input`.
+Without `SEVENTHDROID_LOGS_DIR` and `SEVENTHDROID_BACKUP_DIR`, Save logs and Back up write to the real
+`Documents` folder even from a scratch home.
+
+- Controller: `$CTL input pad up|down|left|right` moves the selection, `a` selects, `lb`/`rb` switch tabs
+  (app: Play / Manage / Settings / Logs; tasks: Progress / Log), `input stick right 0 1 --hold 600`
+  scrolls down. B goes back, and asks before exiting on a tab. The pad is DroidDeck's virtual "Xbox 360
+  Controller", read from `/dev/input`. `input gamepad` (a uinput pad on the Android side) does not
+  reach the app.
+- Navigation runs: `navtest.py` plays a scenario (pad presses, stick holds, screenshots) in one
+  `adb shell` and checks each step against the trace (`SEVENTHDROID_UI_TRACE`: page, selection,
+  popup, scroll). Each press costs about a second, all of it in `content call`; the shell waits for
+  the trace instead of sleeping. It stops at the first step whose page or selection is not the
+  expected one, before later presses can land on a real task.
+
+  ```bash
+  python .claude/skills/device-test/navtest.py --serial <serial> \
+    --trace /sdcard/Download/7thdroid-g1/trace.jsonl .claude/skills/device-test/nav-landscape.json
+  adb pull /sdcard/Download/7thdroid-g1/shots "<scratchpad>"
+  ```
+
+  `nav-landscape.json` and `nav-portrait.json` (portrait stacks the Play buttons, one more Down) cover
+  the tabs' first items, a choice popup and its return, tab memory, the right stick, both ends of
+  Settings, a mod page and back, and two ▲ moves. They expect a fresh scratch home and app: push it
+  again and restart the app between runs. Delete the old `trace.jsonl` first.
 - Touch: `$CTL input tap X Y` in session pixels (`state` → `session.output`), or Android taps
   (`adb shell input tap`, screen pixels) when DroidDeck's touch mode is **direct**; in **touchpad**
   mode a tap clicks wherever the pointer is.
@@ -182,7 +204,9 @@ $CTL run /usr/bin/env HOME=/root/Storage/Download/7thdroid-m1 \
   for the default), `touch direct|touchpad`, `displayResolution.steam screen` (match screen for
   non-tile runs; tiles use `displayResolution.lxqt`). They apply from the next session.
 - DroidDeck rotates a running session, but X11 programs keep their first size (letterboxed) until the
-  next session; test portrait by starting the session in portrait.
+  next session; test portrait by starting the session in portrait: `prefs set session orientation 1
+  --type int` and `prefs set session displayResolution.portrait.steam screen` for a `run` session
+  (without the second it stays 1280x800, letterboxed). Remove both with `--type remove` afterwards.
 
 ## After
 
