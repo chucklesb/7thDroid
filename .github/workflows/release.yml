@@ -8,7 +8,8 @@ name: Release
 # DroidDeck tile is told apart from the release's. DroidDeck's GitHub install passes over pre-releases
 # while a normal release is among the 15 newest, so delete old pre-releases after each release.
 # A normal release's notes are its "## [X.Y.Z]" section of CHANGELOG.md, which must exist; a
-# pre-release lists the commits since the last normal release.
+# pre-release lists the commits since the most recent earlier release, pre-release or normal
+# (packaging/release-notes.py).
 # A pull request only tests and builds; its AppImage is kept as the run's artifact.
 on:
   push:
@@ -121,39 +122,11 @@ jobs:
             echo "Release $tag already exists; bump VERSION for a new one." >&2
             exit 1
           fi
-          cat > notes.md <<'EOF'
-          **7thDroid is experimental software, provided as is, without warranty of any kind. Use it at your own risk.**
-
-          EOF
+          # The notes: a normal release's CHANGELOG.md section (checked before the build), or for a
+          # pre-release the commits since the most recent earlier release of any kind.
+          python3 packaging/release-notes.py --version "$VERSION" --prerelease "$PRERELEASE" \
+            --ref "$GITHUB_REF_NAME" --ffnx dist/FFNx-version.json > notes.md
           extra=()
-          if [ "$PRERELEASE" = true ]; then
-            extra=(--prerelease)
-            cat >> notes.md <<EOF
-          **This is a pre-release for testing, built from \`$GITHUB_REF_NAME\`.** DroidDeck's **Add an app > GitHub** does not offer it.
-          To try it, download the AppImage below and add it in DroidDeck with **Desktop > Add an app > AppImage**.
-          It installs as a separate **7thDroid Canary** tile with a red icon. It shares its install, settings and logs with the 7thDroid tile.
-          EOF
-            # A pre-release lists the commits since the last normal release, without merges and VERSION bumps.
-            base=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' HEAD 2>/dev/null || true)
-            {
-              printf '\n## Changes%s\n\n' "${base:+ since $base}"
-              git log --no-merges --format='- %s' ${base:+"$base..HEAD"} | grep -v '^- Version ' || true
-            } >> notes.md
-          else
-            cat >> notes.md <<'EOF'
-          Install it in DroidDeck: **Desktop > Add an app > GitHub**, then enter this repository's name.
-          Open the new 7thDroid tile: it sets up FINAL FANTASY VII, manages its mods and plays it.
-          EOF
-            # A normal release's notes are its CHANGELOG.md section (checked before the build).
-            {
-              printf '\n'
-              awk -v head="## [$VERSION]" 'index($0, head) == 1 { found = 1 } found && /^## \[/ && index($0, head) != 1 { exit } found' CHANGELOG.md
-            } >> notes.md
-          fi
-          if [ -f dist/FFNx-version.json ]; then
-            ffnx_tag=$(python3 -c 'import json; print(json.load(open("dist/FFNx-version.json"))["tag"])')
-            ffnx_source=$(python3 -c 'import json; print(json.load(open("dist/FFNx-version.json"))["source"])')
-            printf '\nBundled FFNx: %s (GPL-3.0, source: %s)\n' "$ffnx_tag" "$ffnx_source" >> notes.md
-          fi
+          if [ "$PRERELEASE" = true ]; then extra=(--prerelease); fi
           gh release create "$tag" dist/*.AppImage --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "7thDroid $tag" --notes-file notes.md "${extra[@]}"

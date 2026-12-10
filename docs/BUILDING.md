@@ -188,5 +188,8 @@ tiles work on the same install.
 
 Release notes: a normal release uses its `## [X.Y.Z]` section of `CHANGELOG.md` ([Keep a
 Changelog](https://keepachangelog.com/) format), and the workflow stops if that section is missing. A
-pre-release lists the commit subjects since the last normal release, leaving out merges and `VERSION`
-bumps.
+pre-release lists the commit subjects since the most recent earlier release, pre-release or normal,
+leaving out merges and `VERSION` bumps. "Most recent" is by version number, not by history: each
+pre-release is built on a rebuilt `canary` branch, so the previous one is usually not an ancestor.
+`packaging/release-notes.py` writes the notes; title the `VERSION` commit `release: <version>` so it
+is left out. Both kinds end with the bundled FFNx version.
