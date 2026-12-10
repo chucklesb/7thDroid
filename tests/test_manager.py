@@ -866,6 +866,41 @@ class InstalledEditsTest(unittest.TestCase):
         self.assertEqual(self.order(), ["id-a", "id-b", "id-c"])
         self.assertIn("<ExtraProfileItem>keep</ExtraProfileItem>", self.profile_text())
 
+    def test_read_preview_from_the_mod_folder(self):
+        def set_preview(folder, name):
+            path = os.path.join(self.mods, folder, "mod.xml")
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text.replace("</ModInfo>", "<PreviewFile>%s</PreviewFile></ModInfo>" % name))
+
+        set_preview("ModB", r"images\preview.png")
+        os.makedirs(os.path.join(self.mods, "ModB", "images"))
+        with open(os.path.join(self.mods, "ModB", "images", "preview.png"), "wb") as f:
+            f.write(b"picture")
+        set_preview("ModD", "../ModB/images/preview.png")
+        self.assertEqual(self.shop().read_preview("id-b"), b"picture")
+        self.assertIsNone(self.shop().read_preview("id-a"))  # no PreviewFile
+        self.assertIsNone(self.shop().read_preview("id-d"))  # outside its own folder
+
+    def test_move_active_skips_inactive_mods(self):
+        w = self.shop()
+        self.assertEqual(w.active_rank("id-b"), 1)
+        self.assertIsNone(w.active_rank("id-a"))
+        # C passes B, the only active mod before it; the inactive A doesn't count.
+        self.assertEqual(w.move_active("id-c", -1), 1)
+        self.assertEqual(self.order(), ["id-a", "id-c", "id-b"])
+        before = self.profile_text()
+        with self.assertRaises(workshop.WorkshopError):
+            w.move_active("id-c", -1)  # the top of the load order
+        with self.assertRaises(workshop.WorkshopError):
+            w.move_active("id-b", 1)  # the bottom
+        with self.assertRaises(workshop.WorkshopError):
+            w.move_active("id-a", 1)  # not active
+        self.assertEqual(self.profile_text(), before)
+        self.assertEqual(w.move_active("id-c", 1), 2)
+        self.assertEqual(self.order(), ["id-a", "id-b", "id-c"])
+
     def test_move_refuses_to_break_order_constraints(self):
         before = self.profile_text()
         w = self.shop()

@@ -1051,6 +1051,36 @@ class Workshop:
             text = html.unescape(re.sub(r"<[^>]+>", "", text))
         return name, text.strip()
 
+    def read_preview(self, ref):
+        """The bytes of an installed mod's own preview picture (mod.xml's PreviewFile, in its
+        folder or .iro), or None. A preview that is a web address is the caller's to fetch."""
+        mod_id, record = self.resolve_mod(ref)
+        if record is None:
+            return None
+        info = self.mod_info(mod_id)
+        name = (info.preview_file if info is not None else "") or ""
+        name = name.replace("\\", "/").strip().lstrip("/")
+        if not name or name.lower().startswith(("http://", "https://")):
+            return None
+        location = self._location(record)
+        if not location or not os.path.exists(location):
+            return None
+        try:
+            if os.path.isdir(location):
+                path = os.path.join(location, *name.split("/"))
+                if not os.path.realpath(path).startswith(os.path.realpath(location) + os.sep):
+                    return None
+                with open(path, "rb") as f:
+                    return f.read()
+            if location.lower().endswith(".iro"):
+                with IroArchive(location) as archive:
+                    found = {entry.replace("\\", "/").casefold(): entry for entry in archive.names()}
+                    entry = found.get(name.casefold())
+                    return archive.read(entry) if entry is not None else None
+        except (OSError, IroError):
+            return None
+        return None
+
     def mod_code_files(self, ref):
         """The DLLs, assemblies, plugins and programs a mod can run."""
         mod_id, record = self.resolve_mod(ref)
@@ -1261,6 +1291,40 @@ class Workshop:
             raise OrderConstraintError("\n".join(violations))
         profile_file.save()
         return target + 1
+
+    def move_active(self, ref, direction):
+        """Move an active mod past the previous (DIRECTION -1) or next (+1) active mod, skipping
+        inactive ones between them, which don't load and aren't shown in the load order. Returns
+        its new 1-based place among the active mods."""
+        if direction not in (-1, 1):
+            raise WorkshopError("The move needs a direction of -1 or 1.")
+        mod_id, _record = self.resolve_mod(ref)
+        items = self.load_profile().items
+        index = next((i for i, item in enumerate(items)
+                      if item.mod_id.strip().casefold() == mod_id.strip().casefold()), None)
+        if index is None:
+            raise WorkshopError("The mod %s is not in the current profile." % mod_id)
+        if not items[index].active:
+            raise WorkshopError("Only active mods have a place in the load order.")
+        others = [i for i, item in enumerate(items) if item.active and i != index]
+        neighbours = [i for i in others if (i < index if direction < 0 else i > index)]
+        if not neighbours:
+            where = "top" if direction < 0 else "bottom"
+            raise WorkshopError("The mod is already at the %s of the load order." % where)
+        target = max(neighbours) if direction < 0 else min(neighbours)
+        self.move_mod(mod_id, target - index)
+        return self.active_rank(mod_id)
+
+    def active_rank(self, ref):
+        """REF's 1-based place among the profile's active mods, or None when it isn't active."""
+        mod_id, _record = self.resolve_mod(ref)
+        rank = 0
+        for item in self.load_profile().items:
+            if item.active:
+                rank += 1
+                if item.mod_id.strip().casefold() == mod_id.strip().casefold():
+                    return rank
+        return None
 
     def order_violations(self, profile=None):
         """Load-order constraints a profile breaks, as human-readable sentences."""
