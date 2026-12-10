@@ -2,6 +2,73 @@
 # The install task: finding FF7, preparing 7thDroid's prefix, installing and configuring 7th Heaven's files,
 # its launcher and its Steam entry. Running it again updates or repairs the install.
 
+# What a cancelled run may have started. The steps fill these in as they go, so the rollback in
+# cancel_cleanup knows what this run made and what was already there.
+ASSEMBLY_TARGET='' ASSEMBLY_PART='' ASSEMBLY_TARGET_EXISTED=''
+COPY_DEST='' COPY_PART='' COPY_DEST_EXISTED=''
+DISC_UNPACK='' GOG_STAGING='' WINE_STARTED=0
+# 1 means "was already here": until a step says otherwise, the rollback must not remove a prefix.
+START_PREFIX_EXISTED=1 START_STATE_EXISTED=1
+
+# remove_path PATH - a path the cancel rollback owns; empty and missing paths are fine.
+remove_path() {
+  [ -n "${1:-}" ] || return 0
+  [ -e "$1" ] || [ -L "$1" ] || return 0
+  debug "Cancelling: removing $1"
+  rm -rf -- "$1" 2>/dev/null || warn "Could not remove $1."
+}
+
+# stop_prefix_programs COMPATDATA - end programs a cancelled step started in the prefix. They can
+# outlive the task's process group (wineserver daemonizes), so ask Wine to stop them.
+stop_prefix_programs() {
+  local compatdata=${1:-} tool wineserver
+  [ -n "$compatdata" ] && [ -d "$compatdata/pfx" ] || return 0
+  tool=$STEAM_ROOT/compatibilitytools.d/${PROTON_DIR:-}
+  [ -n "${PROTON_DIR:-}" ] || return 0
+  for wineserver in "$tool/files/bin/wineserver" "$tool/files/bin-arm64/wineserver"; do
+    [ -x "$wineserver" ] || continue
+    WINEPREFIX=$compatdata/pfx "$wineserver" -k >/dev/null 2>&1 || true
+    return 0
+  done
+  [ -x "$tool/proton" ] || return 0
+  env STEAM_COMPAT_DATA_PATH="$compatdata" STEAM_COMPAT_CLIENT_INSTALL_PATH="$STEAM_ROOT" \
+    "$tool/proton" runinprefix wineserver -k >/dev/null 2>&1 || true
+}
+
+# cancel_cleanup - the signal trap's work: stop what this run started and undo what it made, while
+# leaving an earlier install exactly as it was. The app has already stopped the task's processes.
+cancel_cleanup() {
+  case ${TASK:-} in install|assemble-1998) ;; *) return 0 ;; esac
+  [ "$WINE_STARTED" = 1 ] && stop_prefix_programs "${COMPATDATA:-$DEDICATED}"
+  remove_path "$DISC_UNPACK"
+  remove_path "$GOG_STAGING"
+  remove_path "$COPY_PART"
+  remove_path "$ASSEMBLY_PART"
+  # A step that finished is part of this run too, but a path that was here before is not.
+  [ "$COPY_DEST_EXISTED" = 1 ] || remove_path "$COPY_DEST"
+  [ "$ASSEMBLY_TARGET_EXISTED" = 1 ] || remove_path "$ASSEMBLY_TARGET"
+  # Temporary files from atomic writes: FFNx's in the game folder, settings.xml's in the workshop.
+  # Only inside 7thDroid's prefix; a game folder outside it belongs to the user or their launcher.
+  local drive=${COMPATDATA:-$DEDICATED}/pfx/drive_c dir
+  case ${GAME_DIR:-} in
+    "$drive"/*) find "$GAME_DIR" -name '*.7thdroid' -delete 2>/dev/null || true ;;
+  esac
+  dir=$drive/$WORKSHOP_FOLDER/7thWorkshop
+  [ -d "$dir" ] && find "$dir" -name '*.7thdroid' -delete 2>/dev/null || true
+  rm -f -- "$CACHE_DIR"/*.part 2>/dev/null
+  rm -f -- "$STATE_FILE.7thdroid" 2>/dev/null
+  # State this run wrote is part of the rollback when there was none before.
+  [ "$START_STATE_EXISTED" = 1 ] || rm -f -- "$STATE_FILE"
+  # A first install leaves no prefix or Proton choice behind; a later one keeps its own.
+  if [ "${TASK:-}" = install ] && [ "$START_PREFIX_EXISTED" != 1 ] && [ -n "${DEDICATED:-}" ] \
+     && [ "$DEDICATED" = "$STEAM_ROOT/steamapps/compatdata/$PREFIX_ID" ]; then
+    stop_prefix_programs "$DEDICATED"
+    info "Removing the prefix this run made: $DEDICATED"
+    rm -rf -- "$DEDICATED" 2>/dev/null || warn "Could not remove $DEDICATED."
+    python "$LIB_DIR/proton_tool.py" forget "$DROIDDECK_BIN" "$PREFIX_ID" >/dev/null 2>&1 || true
+  fi
+}
+
 # The README's warning, before anything is done: a window to confirm, or only text with --yes.
 show_warning() {
   local text
@@ -17,6 +84,11 @@ show_warning() {
 run_install() {
   local labels line pick previous steam_note restore_file status installed_for
   ensure_droiddeck_proton
+
+  # What the rollback treats as this run's work: a cancel must not remove an earlier install.
+  START_STATE_EXISTED=0 START_PREFIX_EXISTED=0
+  [ -f "$STATE_FILE" ] && START_STATE_EXISTED=1
+  [ -d "$DEDICATED" ] && START_PREFIX_EXISTED=1
 
   step "Finding FINAL FANTASY VII"
   APPID='' GAME_COPY=0 FF7_VERSION=''
@@ -46,7 +118,7 @@ run_install() {
   fi
   if [ "$SOURCE_KIND" = cd-assemble ]; then
     GAME_DIR=$(default_1998_dir)
-    if [ -f "$GAME_DIR/ff7.exe" ]; then
+    if game_install_complete "$GAME_DIR"; then
       info "The 1998 game is already assembled in 7thDroid's prefix; using it as it is."
       GAME_EXE=$GAME_DIR/ff7.exe
       SOURCE_KIND=folder

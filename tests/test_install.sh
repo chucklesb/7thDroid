@@ -162,6 +162,63 @@ windowed() {
     timeout 300 bash "$REPO/$script" "${ARGS[@]}" < /dev/null > "$T/out.log" 2>&1
 }
 
+# windowed_start SCRIPT ANSWER... -> the pid of the same kind of run, in a session of its own like
+# the app gives a task, so stop_task can stop it and everything it started.
+windowed_start() {
+  local script=$1 pidfile=$T/task.pid
+  shift
+  printf '%s\n' "$@" > "$T/answers"
+  rm -f "$T/answers.n" "$pidfile"
+  : > "$T/ui.log"
+  SEVENTHDROID_UI_HELPER=$REPO/tests/stubs/ui-helper STUB_UI_LOG=$T/ui.log STUB_UI_ANSWERS=$T/answers SEVENTHDROID_APPIMAGE=1 \
+    setsid bash -c 'echo $$ > "$1"; shift; exec bash "$@"' - "$pidfile" "$REPO/$script" "${ARGS[@]}" \
+    < /dev/null > "$T/out.log" 2>&1 &
+  WINDOWED_WRAPPER=$!
+  local i=0
+  while [ ! -s "$pidfile" ] && [ $i -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
+  [ -s "$pidfile" ] || { echo "the task did not start" >&2; return 1; }
+  echo "$(cat "$pidfile")"
+}
+
+# stop_task PID - what the app's Cancel does: stop the task and everything it started.
+stop_task() { kill -TERM -- "-$1" 2>/dev/null; }
+
+# gone PID - true once it has exited (a zombie waiting for its parent counts as gone).
+gone() {
+  [ -d "/proc/$1" ] || return 0
+  [ "$(awk '{print $3}' "/proc/$1/stat" 2>/dev/null)" = Z ]
+}
+
+# wait_gone PID [SECONDS]
+wait_gone() {
+  local pid=$1 limit=${2:-30} i=0
+  while ! gone "$pid"; do
+    [ $i -ge $((limit * 20)) ] && return 1
+    sleep 0.05; i=$((i + 1))
+  done
+  return 0
+}
+
+# wait_file FILE [SECONDS]
+wait_file() {
+  local file=$1 limit=${2:-20} i=0
+  while [ ! -e "$file" ]; do
+    [ $i -ge $((limit * 20)) ] && return 1
+    sleep 0.05; i=$((i + 1))
+  done
+  return 0
+}
+
+# wait_text FILE TEXT [SECONDS] - until TEXT is in FILE (tee writes the last lines as the task ends).
+wait_text() {
+  local file=$1 text=$2 limit=${3:-10} i=0
+  while ! grep -qF -- "$text" "$file" 2>/dev/null; do
+    [ $i -ge $((limit * 20)) ] && return 1
+    sleep 0.05; i=$((i + 1))
+  done
+  return 0
+}
+
 # rerelease_files DIR - what a headless Play needs of a 2026 or GOG copy: ff7/workingdir with the
 # English data, and the 1.02 executable beside it.
 rerelease_files() {
@@ -608,6 +665,140 @@ check "uninstall succeeds" windowed 7thdroid.sh cancel yes
 check "the game folder went with the prefix" test ! -e "$TARGET"
 check "reinstall succeeds" installer --source "$T/discs"
 check "the game is assembled again" test -f "$TARGET/ff7.exe"
+cleanup
+
+echo "Cancel during the game copy rolls the new prefix back and a retry works"
+fixture
+steam_game "$STEAM_ROOT" 3837340 "FINAL FANTASY VII" FFVII.exe
+mkdir -p "$T/shim"
+cat > "$T/shim/cp" <<'EOF'
+#!/bin/bash
+if [ "${SLOW_COPY:-}" = 1 ] && [ "$1" = "-a" ]; then
+  : > "$SLOW_COPY_STARTED"
+  sleep 60
+fi
+exec /bin/cp "$@"
+EOF
+chmod +x "$T/shim/cp"
+export SLOW_COPY=1 SLOW_COPY_STARTED=$T/copy-started
+PATH=$T/shim:$PATH
+ARGS=(--install --yes --version stable)
+TASK_PID=$(windowed_start 7thdroid.sh)
+check "the copy starts" wait_file "$SLOW_COPY_STARTED" 20
+stop_task "$TASK_PID"
+check "the task stops" wait_gone "$TASK_PID" 30
+check "the log says it was cancelled" wait_text "$T/out.log" "Cancelled." 10
+check "the new prefix is gone" test ! -e "$(own_prefix)"
+check "the Proton choice for it is gone" test -z "$(pinned_dir "$(basename "$(own_prefix)")" 2>/dev/null)"
+check "no install state is left" test ! -e "$T/.local/share/7thdroid/install.env"
+check "no partial game copy is left" test ! -e "$(own_prefix)/pfx/drive_c/FINAL FANTASY VII" -a ! -e "$(own_prefix)/pfx/drive_c/FINAL FANTASY VII.part"
+PATH=${PATH#"$T/shim:"}
+unset SLOW_COPY SLOW_COPY_STARTED
+check "a retry succeeds" installer
+CD=$(own_prefix)
+check "the retry installed the game" test -f "$CD/pfx/drive_c/FINAL FANTASY VII/FFVII.exe"
+cleanup
+
+echo "Cancel during an update keeps the existing prefix and state"
+fixture
+steam_game "$STEAM_ROOT" 3837340 "FINAL FANTASY VII" FFVII.exe
+check "the first install succeeds" installer
+CD=$(own_prefix)
+rm -rf "$CD/pfx/drive_c/FINAL FANTASY VII"
+mkdir -p "$T/shim"
+cat > "$T/shim/cp" <<'EOF'
+#!/bin/bash
+if [ "${SLOW_COPY:-}" = 1 ] && [ "$1" = "-a" ]; then
+  : > "$SLOW_COPY_STARTED"
+  sleep 60
+fi
+exec /bin/cp "$@"
+EOF
+chmod +x "$T/shim/cp"
+export SLOW_COPY=1 SLOW_COPY_STARTED=$T/copy-started
+PATH=$T/shim:$PATH
+ARGS=(--install --yes --version stable)
+TASK_PID=$(windowed_start 7thdroid.sh)
+check "the copy starts" wait_file "$SLOW_COPY_STARTED" 20
+stop_task "$TASK_PID"
+check "the task stops" wait_gone "$TASK_PID" 30
+check "the log says it was cancelled" wait_text "$T/out.log" "Cancelled." 10
+check "the prefix is kept" test -f "$CD/pfx/user.reg"
+check "the install state is kept" test -f "$T/.local/share/7thdroid/install.env"
+check "the partial game copy is gone" test ! -e "$CD/pfx/drive_c/FINAL FANTASY VII" -a ! -e "$CD/pfx/drive_c/FINAL FANTASY VII.part"
+PATH=${PATH#"$T/shim:"}
+unset SLOW_COPY SLOW_COPY_STARTED
+check "a retry succeeds" installer
+check "the game is back" test -f "$CD/pfx/drive_c/FINAL FANTASY VII/FFVII.exe"
+cleanup
+
+echo "Cancel during the FFNx update removes its temporary files and a retry finishes it"
+fixture
+steam_game "$STEAM_ROOT" 3837340 "FINAL FANTASY VII" FFVII.exe
+check "the first install succeeds" installer
+CD=$(own_prefix)
+GAME="$CD/pfx/drive_c/FINAL FANTASY VII"
+old_ffnx "$GAME"
+mkdir -p "$T/shim"
+cat > "$T/shim/python3" <<'EOF'
+#!/bin/bash
+case " $* " in
+  *ffnx.py*install*)
+    : > "$FFNX_PARTIAL"
+    : > "$FFNX_STARTED"
+    sleep 60
+    ;;
+esac
+exec /usr/bin/python3 "$@"
+EOF
+chmod +x "$T/shim/python3"
+export FFNX_STARTED=$T/ffnx-started FFNX_PARTIAL="$GAME/AF3DN.P.7thdroid"
+PATH=$T/shim:$PATH
+ARGS=(--install --yes --version stable --no-backup)
+TASK_PID=$(windowed_start 7thdroid.sh)
+check "the FFNx step starts" wait_file "$FFNX_STARTED" 20
+stop_task "$TASK_PID"
+check "the task stops" wait_gone "$TASK_PID" 30
+check "the log says it was cancelled" wait_text "$T/out.log" "Cancelled." 10
+check "no FFNx temporary file is left" test ! -e "$GAME/AF3DN.P.7thdroid"
+check "the existing install is kept" test -f "$CD/pfx/user.reg" -a -f "$T/.local/share/7thdroid/install.env"
+check "the old FFNx is left as it was" test ! -e "$GAME/FFNx_steam_api.dll"
+PATH=${PATH#"$T/shim:"}
+unset FFNX_STARTED FFNX_PARTIAL
+check "a retry succeeds" installer --no-backup
+check "FFNx was updated" test -f "$GAME/FFNx_steam_api.dll"
+cleanup
+
+echo "Cancel during the 1998 assembly leaves no half game and a retry works"
+fixture
+four_discs "$T"
+mkdir -p "$T/shim"
+cat > "$T/shim/python3" <<'EOF'
+#!/bin/bash
+case " $* " in
+  *"game_install.py install "*)
+    mkdir -p "$ASM_PARTIAL_DIR"
+    printf 'partial' > "$ASM_PARTIAL_DIR/ff7.exe"
+    : > "$ASM_STARTED"
+    sleep 60
+    ;;
+esac
+exec /usr/bin/python3 "$@"
+EOF
+chmod +x "$T/shim/python3"
+export ASM_STARTED=$T/asm-started ASM_PARTIAL_DIR=$T/game.part
+PATH=$T/shim:$PATH
+ARGS=(--assemble-1998 --yes --source "$T/discs" --game-dir "$T/game")
+TASK_PID=$(windowed_start 7thdroid.sh)
+check "the assembly starts" wait_file "$ASM_STARTED" 20
+stop_task "$TASK_PID"
+check "the task stops" wait_gone "$TASK_PID" 30
+check "the log says it was cancelled" wait_text "$T/out.log" "Cancelled." 10
+check "no half assembly is left" test ! -e "$T/game" -a ! -e "$T/game.part"
+PATH=${PATH#"$T/shim:"}
+unset ASM_STARTED ASM_PARTIAL_DIR
+check "a retry succeeds" logged "$T/out2.log" bash "$REPO/7thdroid.sh" --assemble-1998 --yes --source "$T/discs" --game-dir "$T/game"
+check "the retry assembled the game" test -f "$T/game/ff7.exe" -a -f "$T/game/data/field/flevel.lgp"
 cleanup
 
 echo "French 1998 discs are converted to English"

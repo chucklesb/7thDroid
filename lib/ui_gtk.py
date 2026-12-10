@@ -324,6 +324,7 @@ class Window:
         self.button_boxes = []
         self.page_scroller = None
         self.on_cancel = None
+        self.cancelling = False  # a task is being stopped by the app
         self.tabs = []
         self.tab_index = 0
         self.on_tab = None
@@ -995,10 +996,10 @@ class Window:
         if self.autoanswer:
             GLib.timeout_add(60, lambda: (default_reply(), False)[1])
 
-    def waiting_page(self):
+    def waiting_page(self, text="Working…"):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         box.set_valign(Gtk.Align.CENTER)
-        working = label("Working…", "step", xalign=0.5)
+        working = label(text, "step", xalign=0.5)
         working.set_halign(Gtk.Align.CENTER)
         box.pack_start(working, True, True, 0)
         return box
@@ -1213,7 +1214,6 @@ class Window:
         progress = self.progress
         progress["tab"] = position
         progress["shown"] = True
-        self.on_cancel = None
         if progress.get("timer"):
             GLib.source_remove(progress["timer"])
             progress["timer"] = None
@@ -1222,17 +1222,34 @@ class Window:
             self.step_label = label(progress["step"], "step")
             self.detail_label = label(progress["text"])
             self.recent_label = label("\n".join(reversed(progress["recent"])), "recent")
-            page = self.column(heading, self.step_label, self.detail_label, self.recent_label)
+            body = self.column(heading, self.step_label, self.detail_label, self.recent_label)
         else:
             view, scroller, box = self.text_view("")
             progress["view"] = (view, scroller)
             progress["offset"] = 0
-            page = self.column(heading, box, scroll=False, expand_last=True)
+            body = self.column(heading, box, scroll=False, expand_last=True)
             self.page_scroller = scroller
             self.tail_log()
             progress["timer"] = GLib.timeout_add(1000, self.tail_log)
+        # A task the app started can be stopped; while it is stopping there is nothing more to press.
+        text = "" if self.cancelling else self.task_cancel_label()
+        cancel = self.button(text, self.request_cancel) if text else None
+        if cancel is not None:
+            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            page.pack_start(body, True, True, 0)
+            page.pack_start(self.column(self.buttons(cancel), scroll=False), False, False, 0)
+        else:
+            page = body
+        self.on_cancel = self.request_cancel if cancel is not None else None
         self.show(page, tabs=["Progress", "Log"], tab_index=position, on_tab=self.render_progress,
                   title=progress["title"], activity=True)
+
+    def task_cancel_label(self):
+        """The Cancel control's label on the waiting and progress pages; empty when there is no task."""
+        return ""
+
+    def request_cancel(self):
+        """Cancel was chosen for the running task; the app asks first and then stops it."""
 
     def tail_log(self):
         progress = self.progress

@@ -51,7 +51,9 @@ or update available; **Sort** orders by name, author, release date, category or 
 shows its details, description, release notes, links, any requirement warnings and, when the mod
 provides one, a preview; animated previews play.
 **Install**/**Update** downloads from its HTTP or Google Drive link with a progress bar and a cancel
-button while the rest of the app stays usable. Mega links are not supported yet.
+button while the rest of the app stays usable; a cancelled download removes its partial file. The
+button is disabled once the download is being installed, because that step is short and not
+interruptible. Mega links are not supported yet.
 
 Installed mods land in the library as `<ModID>_<Name>_<Version>.iro` or a folder and get a profile
 entry. Local `.iro`, `.zip`, `.7z` and folder mods can be installed too. Updates use a catalog `.irop`
@@ -59,6 +61,13 @@ patch when one is available and fall back to the full version; each mod's update
 Install automatically, or Ignore. An interrupted or unreadable download leaves the library unchanged. A
 catalog's `DownloadSize` is only a hint (catalogs often leave it stale), so the downloaded archive is
 what gets verified.
+
+## Long operations
+
+An install or update shows its progress and a **Cancel installation** button; **B** and Escape ask the
+same question. **Stop** ends the task and the programs it started. Partial files from that attempt are
+removed, and a first install also removes the prefix it made. An earlier install is left as it was, so
+the next install starts from a clean state.
 
 ## Manage
 

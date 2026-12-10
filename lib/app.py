@@ -11,6 +11,7 @@ Run it from 7thdroid.sh, or directly: python3 lib/app.py
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,7 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 import ui_gtk  # noqa: E402
+import ui_model  # noqa: E402
 from manager import (catalog, catalog_store, controls, download, install, paths, prefs,
                      workshop)  # noqa: E402
 from manager.model import OptionValue  # noqa: E402
@@ -78,7 +80,9 @@ class App(ui_gtk.Window):
         self.script = os.path.join(self.root, "7thdroid.sh")
         self.status = {}
         self.task = None
+        self.task_args = []
         self.task_done = None
+        self.cancel_timer = None
         self.menu_tab = 0
         self.menu_item = {}
         self.startup_note = None
@@ -160,17 +164,99 @@ class App(ui_gtk.Window):
             process = subprocess.Popen(["bash", self.script] + args, env=env,
                                        pass_fds=(self.channel.request_fd, self.channel.reply_fd),
                                        stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                                       close_fds=True)
+                                       close_fds=True, start_new_session=True)
         except OSError as e:
             log.close()
             self.show_message("Could not start 7thDroid's task", str(e))
             return
         log.close()
         self.task = process.pid
+        self.task_args = list(args)
         self.task_done = on_success
-        self.on_cancel = None
+        self.cancelling = False
         self.show(self.waiting_page(), title=APP_NAME, activity=True)
+        self.on_cancel = self.request_cancel
         GLib.child_watch_add(process.pid, self.on_task_done)
+
+    def waiting_page(self, text="Working…"):
+        """The page shown before a task's first progress report, with a way to stop it."""
+        page = super().waiting_page(text)
+        cancel = self.task_cancel_label()
+        if not cancel:
+            return page
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        outer.pack_start(page, True, True, 0)
+        outer.pack_start(self.column(self.buttons(self.button(cancel, self.request_cancel)),
+                                     scroll=False), False, False, 0)
+        return outer
+
+    def task_cancel_label(self):
+        if self.task is None or self.cancelling:
+            return ""
+        return ui_model.cancel_words(self.task_args)[0]
+
+    def request_cancel(self):
+        """Ask before stopping the task, so a stray touch does not throw the work away."""
+        if self.task is None or self.cancelling:
+            return
+        _, title = ui_model.cancel_words(self.task_args)
+        if not title:
+            return
+        stop = self.button("Stop", self.cancel_task, primary=True)
+        keep = self.button("Keep installing", self.resume_task)
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.pack_start(self.column(
+            label("Stop the installation?", "page-title"),
+            self.text_card("Partial files from this attempt are removed. What was already installed "
+                           "stays as it is.")), True, True, 0)
+        page.pack_start(self.column(self.buttons(stop, keep), scroll=False), False, False, 0)
+        self.show(page, title=APP_NAME, focus=keep)
+        self.on_cancel = self.resume_task
+
+    def resume_task(self):
+        """Back from the cancel question, to wherever the task was showing."""
+        if self.task is None:
+            self.show_menu(self.menu_tab)
+        elif self.progress is not None:
+            self.render_progress(self.progress["tab"])
+        else:
+            self.show(self.waiting_page(), title=APP_NAME, activity=True)
+            self.on_cancel = self.request_cancel
+
+    def cancel_task(self):
+        """Stop the task and everything it started; the task rolls back its own partial work."""
+        if self.task is None or self.cancelling:
+            return
+        self.cancelling = True
+        try:
+            os.killpg(self.task, signal.SIGTERM)
+        except OSError as e:
+            print("could not signal the task: %s" % e, file=sys.stderr)
+        self.show(self.waiting_page("Cancelling…"), title=APP_NAME, activity=True)
+        self.on_cancel = None
+        self.cancel_timer = GLib.timeout_add_seconds(12, self.force_stop)
+
+    def force_stop(self):
+        """The task did not stop in time; take its whole session down."""
+        self.cancel_timer = None
+        if self.task is not None and self.cancelling:
+            try:
+                os.killpg(self.task, signal.SIGKILL)
+            except OSError:
+                pass
+        return False
+
+    def show_cancelled(self):
+        _, title = ui_model.cancel_words(self.task_args)
+        title = title or "Task cancelled"
+        done = self.button("Continue", lambda: self.show_menu(self.menu_tab), primary=True)
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.pack_start(self.column(label(title, "page-title"),
+                                    self.text_card("The task was stopped. You can start it again "
+                                                   "when you like.")), True, True, 0)
+        page.pack_start(self.column(self.buttons(done), scroll=False), False, False, 0)
+        self.show(page, title=APP_NAME, focus=done)
+        self.on_cancel = lambda: self.show_menu(self.menu_tab)
 
     def drain_replies(self):
         """Drop replies a previous task died before reading, so the next one isn't confused."""
@@ -189,6 +275,11 @@ class App(ui_gtk.Window):
             code = os.waitstatus_to_exitcode(status)
         except ValueError:
             code = status
+        cancelled = self.cancelling and code != 0
+        self.cancelling = False
+        if self.cancel_timer is not None:
+            GLib.source_remove(self.cancel_timer)
+            self.cancel_timer = None
         self.task = None
         self.pending = None
         self.on_cancel = None
@@ -197,6 +288,11 @@ class App(ui_gtk.Window):
             self.win.show_all()
         except Exception:
             pass
+        if cancelled:
+            self.task_done = None
+            self.refresh()
+            self.show_cancelled()
+            return
         callback, self.task_done = self.task_done, None
         if code == 0 and callback is not None:
             try:
@@ -1643,6 +1739,8 @@ class App(ui_gtk.Window):
             path = download.download_to_temp(
                 folder, filename, links, expected_size=state.get("expected") or 0,
                 progress=report, cancel=state["cancel"].is_set)
+            if state["cancel"].is_set():
+                raise download.Cancelled("The download was cancelled.")
             state["phase"] = "Installing"
             GLib.idle_add(self._refresh_download_page)
             if state.get("patch") is not None:
@@ -1650,8 +1748,9 @@ class App(ui_gtk.Window):
                     result = install.Installer(shop).apply_patch_update(mod, path)
                     result.warnings.append("Updated with a patch.")
                 except Exception as patch_error:
-                    state["phase"] = "Patch failed; installing the full update"
+                    state["phase"] = "Downloading the full update"
                     state["total"] = mod.latest.download_size or 0
+                    state["done"] = 0
                     GLib.idle_add(self._refresh_download_page)
                     full = install.downloaded_name(mod, mod.latest.version)
                     full_links = catalog.download_links(mod.latest.links)
@@ -1662,6 +1761,10 @@ class App(ui_gtk.Window):
                     full_path = download.download_to_temp(
                         folder, full, full_links, expected_size=mod.latest.download_size,
                         progress=report, cancel=state["cancel"].is_set)
+                    if state["cancel"].is_set():
+                        raise download.Cancelled("The download was cancelled.")
+                    state["phase"] = "Installing"
+                    GLib.idle_add(self._refresh_download_page)
                     result = install.Installer(shop).install_download(mod, full_path)
                     result.warnings.append(
                         "The patch could not be applied, so the full version was installed.")
@@ -1672,6 +1775,8 @@ class App(ui_gtk.Window):
                         pass
             else:
                 result = install.Installer(shop).install_download(mod, path)
+        except download.Cancelled:
+            GLib.idle_add(self._download_finished, None, None, True)
         except Exception as e:
             GLib.idle_add(self._download_finished, None, str(e))
         else:
@@ -1710,6 +1815,8 @@ class App(ui_gtk.Window):
         else:
             widgets["bar"].set_text(ui_gtk.human_size(done))
         widgets["status"].set_text(state["phase"])
+        widgets["cancel"].set_sensitive(not state["cancel"].is_set()
+                                        and state["phase"].startswith("Download"))
         return False
 
     def cancel_download(self):
@@ -1722,21 +1829,31 @@ class App(ui_gtk.Window):
             self.download_widgets["status"].set_text(state["phase"])
             self.download_widgets["cancel"].set_sensitive(False)
 
-    def _download_finished(self, result, error):
+    def _download_finished(self, result, error, cancelled=False):
         state = self.download
         self.download = None
         self.download_widgets = None
         if state is None:
             return False
-        if state.get("auto") and self.auto_update_queue and error is None:
+        if state.get("auto") and self.auto_update_queue and error is None and not cancelled:
             next_id = self.auto_update_queue.pop(0)
             self.start_install(next_id, automatic=True)
             return False
-        if error:
+        if error or cancelled:
             self.auto_update_queue = []
         self.auto_update_failed = set()
         mod = state["mod"]
         name = mod.name or mod.id
+        if cancelled:
+            done = self.button("Back to catalogs", self.show_catalogs, primary=True)
+            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            page.pack_start(self.column(label("Download cancelled", "page-title"),
+                                        self.text_card("Nothing was added to the library.")),
+                            True, True, 0)
+            page.pack_start(self.column(self.buttons(done), scroll=False), False, False, 0)
+            self.show(page, title="Download", focus=done)
+            self.on_cancel = self.show_catalogs
+            return False
         content = [label(name, "page-title")]
         if error:
             self.error_page("%s was not installed" % name,

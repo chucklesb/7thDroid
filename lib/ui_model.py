@@ -41,3 +41,10 @@ def human_size(size):
         if size < 1024 or unit == "GB":
             return "%.1f %s" % (size, unit)
     return ""
+
+
+def cancel_words(args):
+    """(button label, result title) for a task that can be cancelled; ("", "") for the others."""
+    if "--install" in args:
+        return "Cancel installation", "Installation cancelled"
+    return "", ""

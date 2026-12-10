@@ -1,6 +1,8 @@
 """Tests for assembling a 1998 PC install from the Install Disc and play discs."""
 
+import contextlib
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -268,6 +270,23 @@ class InstallTest(unittest.TestCase):
                          label="FF7DISC%d" % number)
             found = game_install.find_discs(os.path.join(d, "disc2.iso"))
             self.assertEqual(found["missing"], ["FF7INSTALL"])
+
+
+class CompleteCheckTest(unittest.TestCase):
+    """check tells a finished 1998 install from a folder a cancelled run left half written."""
+
+    def check(self, target):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return game_install.main(["check", "--target", target])
+
+    def test_only_a_full_install_is_complete(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = os.path.join(d, "game")
+            self.assertEqual(self.check(target), 1)
+            install_folder(target)
+            self.assertEqual(self.check(target), 0)
+            os.unlink(os.path.join(target, *game_install.REQUIRED_FILES[0].split("/")))
+            self.assertEqual(self.check(target), 1)
 
 
 if __name__ == "__main__":

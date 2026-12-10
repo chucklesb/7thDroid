@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import zipfile
 from decimal import Decimal
@@ -409,6 +410,23 @@ class DownloadTest(unittest.TestCase):
                                  progress=progress)
         with self.assertRaises(download.Cancelled):
             task.run()
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_cancel_shortens_the_retry_wait_and_deletes_the_partial_file(self):
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path, "wb") as f:
+            f.write(b"partial")
+        state = {"cancel": False}
+        timer = threading.Timer(0.1, lambda: state.update(cancel=True))
+        timer.start()
+        task = download.Download([self.base + "/mod"], self.path, cancel=lambda: state["cancel"])
+        start = time.monotonic()
+        try:
+            with self.assertRaises(download.Cancelled):
+                task._pause(5)
+        finally:
+            timer.cancel()
+        self.assertLess(time.monotonic() - start, 1.0)
         self.assertFalse(os.path.exists(self.path))
 
 

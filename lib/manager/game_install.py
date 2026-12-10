@@ -672,6 +672,8 @@ def main(argv=None):
     condor = sub.add_parser("condor")
     condor.add_argument("--target", required=True)
     condor.add_argument("--resources", required=True)
+    check = sub.add_parser("check")
+    check.add_argument("--target", required=True)
     args = parser.parse_args(argv)
     if args.command == "find":
         found = find_discs(args.paths)
@@ -683,6 +685,11 @@ def main(argv=None):
             resources_dir=args.resources)
         print(json.dumps(report, indent=2))
         return 0
+    if args.command == "check":
+        missing = [name for name in ("ff7.exe",) + REQUIRED_FILES
+                   if _ci_relative(args.target, name) is None]
+        print(json.dumps({"complete": not missing, "missing": missing}, indent=2))
+        return 0 if not missing else 1
     if args.command == "patch":
         backup = os.path.join(os.path.abspath(args.target), "7H2.0-BACKUP",
                               time.strftime("%Y%m%d%H%M%S"), "patch")

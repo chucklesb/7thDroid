@@ -302,6 +302,7 @@ fex_run() {
   local compatdata=$1 program=$2 rc
   shift 2
   check_compatdata "$compatdata"
+  WINE_STARTED=1
   run env "${INSTALLER_FEX[@]}" "$PROTON_RUN" --verb run --prefix "${compatdata##*/}" "$program" "$@"
   rc=$?
   wait_prefix_idle "$compatdata"

@@ -140,7 +140,8 @@ for tag, value in values.items():
         text = re.sub(r"<%s>.*?</%s>|<%s\s*/>" % (tag, tag, tag), lambda m: "<%s>%s</%s>" % (tag, value, tag), text, count=1, flags=re.S)
     else:
         text = text.replace("</Settings>", "  <%s>%s</%s>\n</Settings>" % (tag, value, tag))
-with open(target, "w", encoding="utf-8") as f:
+with open(target + ".7thdroid", "w", encoding="utf-8") as f:
     f.write(text)
+os.replace(target + ".7thdroid", target)
 EOF
 }

@@ -26,7 +26,13 @@ start_log() {
   [ -f "$LOG_FILE.1" ] && mv -f -- "$LOG_FILE.1" "$LOG_FILE.2"
   [ -f "$LOG_FILE" ] && mv -f -- "$LOG_FILE" "$LOG_FILE.1"
   : > "$LOG_FILE"
-  exec > >(tee -a "$LOG_FILE") 2>&1
+  # The log writer is kept out of the task's process group: Cancel stops the whole group, and tee
+  # must live long enough to flush the last lines (the cancellation notice, usually).
+  if have setsid; then
+    exec > >(setsid tee -a "$LOG_FILE") 2>&1
+  else
+    exec > >(tee -a "$LOG_FILE") 2>&1
+  fi
   LOG_TEE_PID=$!
 }
 
@@ -36,6 +42,30 @@ finish_log() {
   [ -n "$LOG_TEE_PID" ] || return 0
   exec >&- 2>&-
   wait "$LOG_TEE_PID" 2>/dev/null || true
+}
+
+# A signal (the app's Cancel sends SIGTERM to the task's session) ends the task and undoes the work
+# this run started. cancel_cleanup is the installer's; other tasks have nothing to roll back.
+CANCELLED=0
+cancel_task() {
+  trap - INT TERM
+  CANCELLED=1
+  # No more UI calls: the window may already be gone (the app stops this whole process group),
+  # and the cleanup must finish whether or not it is there.
+  UI_MODE=none UI_PROGRESS=0
+  printf '\n%sCancelled.%s\n' "$C_YELLOW" "$C_RESET" >&2
+  type cancel_cleanup >/dev/null 2>&1 && cancel_cleanup
+  finish_log
+  exit 130
+}
+
+# EXIT runs after a normal task, and again after cancel_task's exit; the UI was already told there.
+finish_task() {
+  local status=$?
+  [ "$CANCELLED" = 1 ] || ui_progress_stop
+  ui_close
+  finish_log
+  exit "$status"
 }
 
 step()  { printf '\n%s==> %s%s\n' "$C_BOLD" "$*" "$C_RESET"; UI_STEP=$*; ui_progress "$*"; }
@@ -157,12 +187,13 @@ python() { python3 -I "$@"; }
 
 save_state() {
   mkdir -p "$DATA_DIR"
-  local name
+  local name temp=$STATE_FILE.7thdroid
   {
     for name in "$@"; do
       printf '%s=%q\n' "$name" "${!name}"
     done
-  } > "$STATE_FILE"
+  } > "$temp" || return 1
+  mv -f -- "$temp" "$STATE_FILE"
 }
 
 load_state() {

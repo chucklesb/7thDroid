@@ -52,6 +52,11 @@ class ModelTest(unittest.TestCase):
         self.assertEqual(ui_model.human_size(1536), "1.5 KB")
         self.assertEqual(ui_model.human_size(3 * 1024 ** 3), "3.0 GB")
 
+    def test_cancel_words(self):
+        self.assertEqual(ui_model.cancel_words(["--install"]),
+                         ("Cancel installation", "Installation cancelled"))
+        self.assertEqual(ui_model.cancel_words(["--backup"]), ("", ""))
+
 
 class MapperTest(unittest.TestCase):
     def test_buttons(self):

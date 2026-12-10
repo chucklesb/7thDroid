@@ -124,7 +124,7 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
    releases and adds a **7thDroid** tile to the Desktop page.
 3. Open the tile. 7thDroid opens full screen; choose **Install**. It first shows its warning, then asks
    its questions one page at a time: which copy of FF7 to use. A file browser opens in Android's
-   Downloads folder when you need to point it at an installer or disc images. While it works, the **Log** tab shows the install log as it is written.
+   Downloads folder when you need to point it at an installer or disc images. While it works, the **Log** tab shows the install log as it is written. A long install can be cancelled from its progress page; it asks first and removes the partial work from that attempt.
 4. When it's done, the app has four tabs: **Play**, **Manage**, **Settings** and **Logs**. Each task returns
    to the tabs when it finishes.
 

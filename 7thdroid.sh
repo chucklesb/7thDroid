@@ -120,7 +120,9 @@ case $TASK in
 esac
 [ "$DRY_RUN" = 1 ] && title="$title (dry run)"
 ui_progress_start "$title"
-trap 'ui_progress_stop; ui_close; finish_log' EXIT
+# lib/common.sh: a signal stops the task and rolls back this run; EXIT closes the way out.
+trap 'cancel_task' INT TERM
+trap 'finish_task' EXIT
 printf '%s%s%s - FINAL FANTASY VII mods on DroidDeck\n' "$C_BOLD" "$APP_NAME" "$C_RESET"
 [ "$TASK" = install ] && show_warning
 info "Log: $LOG_FILE"
@@ -141,6 +143,11 @@ preflight
 
 PREFIX_ID=$(dedicated_prefix_id) || die "Could not work out 7thDroid's prefix id."
 DEDICATED=$(compatdata_for "$PREFIX_ID")
+# Before anything can touch the prefix (the migration below included), remember what was here first,
+# so a cancelled task never rolls back an install it did not make.
+START_PREFIX_EXISTED=0 START_STATE_EXISTED=0
+[ -d "$DEDICATED" ] && START_PREFIX_EXISTED=1
+[ -f "$STATE_FILE" ] && START_STATE_EXISTED=1
 # An install from before the folder was renamed keeps its workshop at C:\7th Heaven; move it once.
 migrate_install "$DEDICATED"
 

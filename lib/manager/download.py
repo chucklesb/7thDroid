@@ -98,9 +98,18 @@ class Download:
                 except (urllib.error.URLError, urllib.error.HTTPError, OSError, ValueError) as e:
                     errors.append("%s: %s" % (url, e))
                     if attempt < self.retries:
-                        time.sleep(min(2.0, 0.5 * (attempt + 1)))
+                        self._pause(min(2.0, 0.5 * (attempt + 1)))
         self._remove()
         raise DownloadError("Could not download the mod. " + "; ".join(errors[-2:]))
+
+    def _pause(self, seconds):
+        """The retry backoff, cut short (and the partial removed) when the download is cancelled."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if self.cancel():
+                self._remove()
+                raise Cancelled("The download was cancelled.")
+            time.sleep(min(0.1, end - time.monotonic()))
 
     def _size(self):
         try:

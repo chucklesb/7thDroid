@@ -66,20 +66,32 @@ ask_missing_discs() {
 # with the prefix and the next install starts from an empty folder.
 default_1998_dir() { game_copy_dir "$DEDICATED"; }
 
+# game_install_complete DIR - an assembled 1998 game with every file the installer needs. ff7.exe
+# alone proves nothing: it is one of the first files a run copies.
+game_install_complete() {
+  [ -d "${1:-}" ] || return 1
+  python "$LIB_DIR/manager/game_install.py" check --target "$1" >/dev/null 2>&1
+}
+
 assemble_1998() {
-  local target=$1 args result resources
+  local target=$1 args result resources disc
   step "Assembling FINAL FANTASY VII (1998)"
   info "Installing from the four PC discs into $target."
-  args=(--target "$target" --install "$CD_INSTALL")
-  local disc
-  for disc in "${CD_PLAY[@]}"; do args+=(--play "$disc"); done
   resources="$(seventh_dir "${COMPATDATA:-$DEDICATED}")/Resources/Languages"
-  [ -d "$resources" ] && args+=(--resources "$resources")
   if [ "$DRY_RUN" = 1 ]; then
     info "Would assemble the 1998 game from $CD_INSTALL and ${#CD_PLAY[@]} play disc(s)."
     GAME_DIR=$target GAME_EXE=$target/ff7.exe SOURCE_KIND=folder FF7_VERSION=Original98
     return 0
   fi
+  # Assemble beside the target and move it into place only when it is complete. A cancelled or
+  # killed run then cannot leave a half game that the next install takes for a finished one
+  # (ff7.exe is copied first, so the old file alone proves nothing).
+  ASSEMBLY_TARGET=$target ASSEMBLY_PART=$target.part
+  [ -e "$target" ] && ASSEMBLY_TARGET_EXISTED=1 || ASSEMBLY_TARGET_EXISTED=0
+  rm -rf -- "$ASSEMBLY_PART"
+  args=(--target "$ASSEMBLY_PART" --install "$CD_INSTALL")
+  for disc in "${CD_PLAY[@]}"; do args+=(--play "$disc"); done
+  [ -d "$resources" ] && args+=(--resources "$resources")
   result=$(python "$LIB_DIR/manager/game_install.py" install "${args[@]}") \
     || die "Could not assemble the 1998 game. See $LOG_FILE."
   printf '%s\n' "$result" | python -c 'import json,sys
@@ -87,6 +99,9 @@ r=json.load(sys.stdin)
 print("Assembled %d files and %d movies (%d required data files)." % (
     r["files"], len(r["movies"]), r["required"]))
 print("Stock executables: " + r["backup"])'
+  rm -rf -- "$target"
+  mv -- "$ASSEMBLY_PART" "$target" || die "Could not move the assembled game to $target."
+  ASSEMBLY_PART=''
   GAME_DIR=$target
   GAME_EXE=$target/ff7.exe
   SOURCE_KIND=folder
@@ -233,10 +248,15 @@ manual_source() {
         info "Disc $i already unpacked."
       else
         info "Unpacking ${iso##*/} (disc $i)"
+        DISC_UNPACK=$dest
         run rm -rf "$dest"
         run mkdir -p "$dest"
-        run sevenzip x -y -o"$dest" "$iso" >/dev/null || die "Could not unpack $iso."
+        if ! run sevenzip x -y -o"$dest" "$iso" >/dev/null; then
+          remove_path "$DISC_UNPACK"; DISC_UNPACK=''
+          die "Could not unpack $iso."
+        fi
         [ "$DRY_RUN" = 1 ] || printf '%s\n' "$iso" > "$dest/.$APP_ID-source"
+        DISC_UNPACK=''
       fi
       dirs+=("$dest")
       i=$((i + 1))
@@ -261,18 +281,22 @@ unpack_gog_setup() {
   fi
   [ "$HAVE_INNOEXTRACT" = 1 ] || return 1
   local staging=$GAME_DIR.$APP_ID-unpack
+  GOG_STAGING=$staging
   info "Unpacking ${GOG_SETUP##*/} with innoextract"
   run rm -rf "$staging"
   run mkdir -p "$staging"
   if ! run "$INNOEXTRACT" --gog --exclude-temp --silent --progress -d "$staging" "$GOG_SETUP"; then
     warn "innoextract could not unpack this installer; it will be run instead."
     run rm -rf "$staging"
+    GOG_STAGING=''
     return 1
   fi
   if [ "$DRY_RUN" = 1 ]; then
+    GOG_STAGING=''
     GAME_EXE=$GAME_DIR/FFVII.exe
   else
     move_unpacked_game "$staging" || return 1
+    GOG_STAGING=''
   fi
   SOURCE_KIND=folder
   ok "Unpacked to $GAME_DIR"
@@ -377,6 +401,8 @@ copy_game() {
   local compatdata=$1 dest need free size where
   dest=$(game_copy_dir "$compatdata")
   case $GAME_DIR in "$compatdata"/*) GAME_COPY=1; return 0 ;; esac
+  COPY_DEST=$dest
+  [ -e "$dest" ] && COPY_DEST_EXISTED=1 || COPY_DEST_EXISTED=0
   if [ -n "$(find_game_exe "$dest" 2>/dev/null)" ]; then
     info "Using the copy of the game already in 7thDroid's prefix."
     GAME_EXE=$(find_game_exe "$dest")
@@ -395,11 +421,13 @@ copy_game() {
   step "Copying FINAL FANTASY VII"
   info "$size to $dest. This takes a few minutes."
   if [ "$DRY_RUN" != 1 ]; then
-    rm -rf -- "$dest.part"
-    mkdir -p "$dest.part"
-    cp -a -- "$GAME_DIR/." "$dest.part/" || { rm -rf -- "$dest.part"; die "Copying the game to $dest failed."; }
+    COPY_PART=$dest.part
+    rm -rf -- "$COPY_PART"
+    mkdir -p "$COPY_PART"
+    cp -a -- "$GAME_DIR/." "$COPY_PART/" || { rm -rf -- "$COPY_PART"; COPY_PART=''; die "Copying the game to $dest failed."; }
     rm -rf -- "$dest"
-    mv -- "$dest.part" "$dest" || die "Could not move the copied game to $dest."
+    mv -- "$COPY_PART" "$dest" || die "Could not move the copied game to $dest."
+    COPY_PART=''
   fi
   GAME_EXE=$dest/${GAME_EXE#"$GAME_DIR"/}
   GAME_DIR=$dest

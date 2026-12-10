@@ -10,6 +10,7 @@ init_prefix() {
   local compatdata=$1 tool=$STEAM_ROOT/compatibilitytools.d/$PROTON_DIR waited=0
   [ -x "$tool/proton" ] || die "DroidDeck-Proton has no proton script in $tool."
   run mkdir -p "$compatdata"
+  WINE_STARTED=1
   run env STEAM_COMPAT_DATA_PATH="$compatdata" STEAM_COMPAT_CLIENT_INSTALL_PATH="$STEAM_ROOT" \
     "$tool/proton" runinprefix wineboot -u || die "Could not create the prefix. See $LOG_FILE."
   # wineboot writes the registry files just after it returns.
