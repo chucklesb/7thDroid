@@ -42,6 +42,7 @@ APP_FLAGS = {
     "setup_later": False,
     "setup_steam_skipped": False,
     "ffnx_debug_logging": False,
+    "show_app_version": True,
 }
 
 SWITCHES = {

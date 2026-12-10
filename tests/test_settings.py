@@ -83,6 +83,13 @@ class PrefsTest(unittest.TestCase):
         self.assertEqual((values["fullscreen"], values["borderless"]), ("false", "true"))
         self.assertEqual(values["speedhack_max"], 1.0)
 
+    def test_app_version_is_shown_by_default_and_can_be_hidden(self):
+        stored = prefs.Prefs(self.path)
+        self.assertTrue(stored.get("show_app_version"))
+        self.assertNotIn("show_app_version", stored.ffnx_values())
+        stored.set("show_app_version", False)
+        self.assertFalse(prefs.Prefs(self.path).get("show_app_version"))
+
     def test_ffnx_debug_logging_switches_the_two_verbose_keys(self):
         stored = prefs.Prefs(self.path)
         self.assertFalse(stored.get("ffnx_debug_logging"))

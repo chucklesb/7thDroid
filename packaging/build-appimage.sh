@@ -68,6 +68,15 @@ fi
 
 # The AppDir: AppRun, the tile's .desktop and icon, the scripts and FFNx.
 cp -r 7thdroid.sh lib assets LICENSE README.md VERSION "$APPDIR/share/7thdroid/"
+# The header shows the short commit for test builds. An explicit BUILD_COMMIT wins; a checkout's
+# HEAD is marked dirty when it differs from the index.
+commit=${BUILD_COMMIT:-}
+if [ -z "$commit" ] && command -v git >/dev/null 2>&1 \
+   && git -C "$(dirname "$0")/.." rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  commit=$(git -C "$(dirname "$0")/.." rev-parse --short=7 HEAD)
+  [ -z "$(git -C "$(dirname "$0")/.." status --porcelain)" ] || commit="$commit-dirty"
+fi
+[ -z "$commit" ] || printf '%s\n' "$commit" > "$APPDIR/share/7thdroid/BUILD_COMMIT"
 case $FFNX_DIR in
   assets/ffnx|./assets/ffnx) ;;
   *)

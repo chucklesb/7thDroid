@@ -107,7 +107,7 @@ the next install starts from a clean state.
 | Controls | Analogue controls, auto run, inverted camera controls, and **Key bindings**. |
 | Graphics | Graphics API, display, resolution, internal resolution, FPS counter, window mode, aspect ratio, antialiasing, vertical uncrop, anisotropic filtering, vertical sync, advanced lighting, NTSC-J gamut and field text box sizing. |
 | Cheats | Speed hack step and limit. Random battles, auto-attack, skip movies and soft reset are only switched in the game; the page shows their keys. |
-| Debug | Debug info, driver version and graphics API overlays, and detailed FFNx logs for problem reports. |
+| Debug | 7thDroid version in the header, debug info, driver version and graphics API overlays, and detailed FFNx logs for problem reports. |
 
 Turning auto-activation off, or leaving the code warning on, means a mod copied into the library is
 listed but not enabled.

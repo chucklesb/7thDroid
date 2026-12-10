@@ -60,6 +60,8 @@ CONTROL_SWITCHES = (
 )
 
 DEBUG_SWITCHES = (
+    ("show_app_version", "Show 7thDroid version",
+     "Shows the build version in the top-right corner of the header"),
     ("show_stats", "Show debug info", None),
     ("show_version", "Show driver version", None),
     ("show_renderer_backend", "Show graphics API", None),
@@ -816,6 +818,8 @@ class App(ui_gtk.Window):
         except OSError as e:
             self.settings_error("Could not save the setting", str(e))
             return False
+        if key == "show_app_version":
+            self.set_version_visible(value)
         return True
 
     def save_option(self, name, value):

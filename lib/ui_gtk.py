@@ -40,6 +40,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
+import build_info  # noqa: E402
 import ui_gamepad  # noqa: E402
 from manager import prefs  # noqa: E402
 from ui_model import friendly_path, human_size, list_folder, log_excerpt  # noqa: E402
@@ -79,6 +80,7 @@ label {{ color: {text}; }}
 .muted {{ color: {muted}; }}
 .header {{ padding: {pad_s}px 0; background-color: {background}; }}
 .app-title {{ font-weight: 700; font-size: {title}px; }}
+.app-version {{ color: {muted}; font-size: {font_s}px; }}
 .page-title {{ font-weight: 700; font-size: {font_xl}px; }}
 .error-title {{ color: {error}; }}
 .good-title {{ color: {good}; }}
@@ -361,6 +363,11 @@ class Window:
         tab_scroller.add(self.tab_box)
         self.header.pack_start(self.title, False, False, 0)
         self.header.pack_start(tab_scroller, True, True, 0)
+        self.version = label(build_info.version_text(), "app-version", wrap=False)
+        self.version.set_valign(Gtk.Align.CENTER)
+        self.show_app_version = prefs.Prefs().get("show_app_version")
+        self.version.set_visible(self.show_app_version and bool(self.version.get_text()))
+        self.header.pack_end(self.version, False, False, 0)
         header_area.pack_start(self.header, False, False, 0)
         self.progress_line = ProgressLine()
         self.progress_line.set_thickness(self.px(5))
@@ -407,6 +414,10 @@ class Window:
 
     def px(self, value):
         return max(1, int(round(value * (self.scale or 1.0))))
+
+    def set_version_visible(self, visible):
+        self.show_app_version = bool(visible)
+        self.version.set_visible(self.show_app_version and bool(self.version.get_text()))
 
     def set_dark(self, dark):
         self.dark = bool(dark)
