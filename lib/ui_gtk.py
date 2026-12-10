@@ -42,7 +42,7 @@ from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 import ui_gamepad  # noqa: E402
 from manager import prefs  # noqa: E402
-from ui_model import friendly_path, human_size, list_folder  # noqa: E402
+from ui_model import friendly_path, human_size, list_folder, log_excerpt  # noqa: E402
 
 APP_NAME = "7thDroid"
 
@@ -1159,8 +1159,26 @@ class Window:
         self.message(request, request.get("title") or "Done", "good-title", "Continue")
 
     def handle_error(self, request):
-        self.message(request, request.get("title") or "Something went wrong", "error-title", "OK",
-                     save_logs=True)
+        """text, title, log: what went wrong, then the end of the task's log. Reply ok or save-logs."""
+        title = request.get("title") or "Something went wrong"
+        excerpt, truncated = log_excerpt(request.get("log") or "")
+        if not excerpt:
+            self.message(request, title, "error-title", "OK", save_logs=True)
+            return
+        heading = label(title, "page-title error-title")
+        ok = self.button("OK", lambda: self.answer("ok"), primary=True)
+        save = self.button("Save logs", lambda: self.answer("save-logs"))
+        note = label("Log truncated; showing the last 100 lines.", "muted") if truncated else None
+        _view, scroller, box = self.text_view(excerpt)
+        body = self.column(heading, self.text_card(request.get("text", "")), note, box,
+                           scroll=False, expand_last=True)
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.pack_start(body, True, True, 0)
+        page.pack_start(self.column(self.buttons(ok, save), scroll=False), False, False, 0)
+        self.page_scroller = scroller
+        self.on_cancel = lambda: self.answer("ok")
+        self.show(page, focus=ok)
+        self.wait_for_user(request.get("op"), lambda: self.answer("ok"))
 
     # ---- progress -----------------------------------------------------------------------------
 

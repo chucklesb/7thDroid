@@ -115,7 +115,7 @@ make_backup() {
   local what="your saves, settings, profiles and controls"
   BACKUP_FILE=''
   load_state || { warn "There is no install to back up ($STATE_FILE)."; return 1; }
-  step "Backing up"
+  step "Collecting the files"
   dir=$(backup_dir)
   workshop=$(seventh_workshop) save=$(ff7_save_dir) game=$(ff7_game_dir)
   specs=("workshop/settings.xml=$workshop/settings.xml" "workshop/library.xml=$workshop/library.xml"
@@ -184,7 +184,7 @@ choose_backup() {
 # Returns 2, having changed nothing, when the backup is damaged or incomplete.
 restore_backup() {
   local file=$1 parts version workshop lib game save status
-  step "Restoring a backup"
+  step "Unpacking the backup"
   parts=$(manifest_value "$file" PARTS)
   [ -n "$parts" ] || { warn "$file is not a $APP_NAME backup."; return 1; }
   workshop=$(seventh_workshop) game=$(ff7_game_dir) save=$(ff7_save_dir)

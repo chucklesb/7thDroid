@@ -98,4 +98,6 @@ action already used is cleared there. The built-in presets are never changed: yo
 
 ## Logs
 
-**Show the last log** and **Save logs**.
+**Show the last log** opens the latest install log, including the one a failed install leaves behind.
+**Save logs** gathers DroidDeck's, 7thDroid's, 7th Heaven's and FFNx's logs into one redacted `.zip` in
+`Documents/7thDroid Logs`; it works before anything is installed.

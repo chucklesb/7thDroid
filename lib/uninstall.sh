@@ -17,7 +17,7 @@ remove_tree() {
 }
 
 uninstall() {
-  step "Uninstalling"
+  step "Preparing to uninstall"
   local prefix=$STEAM_ROOT/steamapps/compatdata/$PREFIX_ID
   if load_state 2>/dev/null && [ -n "${COMPATDATA:-}" ] && [ "$COMPATDATA" != "$prefix" ]; then
     info "An older $APP_NAME installed into $COMPATDATA. That prefix is not removed; delete it yourself if you no longer need it."

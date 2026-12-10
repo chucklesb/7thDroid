@@ -63,7 +63,7 @@ write_log_info() {
 save_logs() {
   local dir stamp out info items=() f s d name
   LOGS_FILE=''
-  step "Saving logs"
+  step "Collecting the logs"
   add() { [ -e "$2" ] && items+=("$1=$2"); return 0; }
   info=$(mktemp) || return 1
   write_log_info "$info"

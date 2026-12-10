@@ -57,6 +57,39 @@ class ModelTest(unittest.TestCase):
                          ("Cancel installation", "Installation cancelled"))
         self.assertEqual(ui_model.cancel_words(["--backup"]), ("", ""))
 
+    def test_log_excerpt(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "install.log")
+
+            def write(lines):
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write("\n".join(lines))
+
+            write(["line %d" % i for i in range(1, 6)])
+            self.assertEqual(ui_model.log_excerpt(path),
+                             ("\n".join("line %d" % i for i in range(1, 6)), False))
+
+            write(["line %d" % i for i in range(1, 101)])
+            text, truncated = ui_model.log_excerpt(path)
+            self.assertEqual(len(text.splitlines()), 100)
+            self.assertFalse(truncated)
+
+            write(["line %d" % i for i in range(1, 102)])
+            text, truncated = ui_model.log_excerpt(path)
+            self.assertEqual(text.splitlines()[0], "line 2")
+            self.assertEqual(text.splitlines()[-1], "line 101")
+            self.assertEqual(len(text.splitlines()), 100)
+            self.assertTrue(truncated)
+
+            # A log larger than the read window starts mid-file: the partial first line is dropped.
+            write(["x" * 1024 for _ in range(300)])
+            text, truncated = ui_model.log_excerpt(path)
+            self.assertTrue(truncated)
+            self.assertEqual(len(text.splitlines()), 100)
+            self.assertEqual(text.splitlines()[0], "x" * 1024)
+
+            self.assertEqual(ui_model.log_excerpt(os.path.join(d, "missing")), ("", False))
+
 
 class MapperTest(unittest.TestCase):
     def test_buttons(self):
@@ -253,7 +286,11 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(self.ask(op="progress", step="Step two"), "ok")
         self.assertEqual(self.ask(op="progress_end"), "ok")
         self.assertEqual(self.ask(op="info", text="Note"), "ok")
-        self.assertEqual(self.ask(op="error", text="It broke"), "ok")
+        log = os.path.join(self.dir, "install.log")
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("\n".join("line %d" % i for i in range(1, 151)))
+        self.assertEqual(self.ask(op="error", text="It broke", log=log), "ok")
+        self.assertEqual(self.ask(op="error", text="It broke again"), "ok")
         self.assertEqual(self.ask(op="done", text="Finished"), "ok")
         self.assertTrue(self.ask(op="nonsense").startswith("error"))
         self.assertEqual(self.ask(op="close"), "ok")

@@ -127,7 +127,7 @@ play_game() {
     ok "Dry run: FINAL FANTASY VII was not started."
     return 0
   fi
-  step "The game is running"
+  step "Launching the game"
   # The game and its Wine processes can outlive the game itself. Give them the log file rather than
   # the task's stdout pipe, or tee never sees EOF and the app's task never finishes.
   (
@@ -135,7 +135,7 @@ play_game() {
     run env "${game_env[@]}" "$PROTON_RUN" --prefix "$PREFIX_ID" "${options[@]}" "$game_exe" >>"$LOG_FILE" 2>&1
   )
   status=$?
-  [ "$status" -eq 0 ] || warn "FINAL FANTASY VII exited with status $status."
+  step "The game has exited (status $status). Cleaning up…"
 
   [ -f "$backup" ] && run mv -f -- "$backup" "$toml"
   # The loader writes startup complete to AppLoader.log once its hooks are in. Without the line
@@ -146,5 +146,5 @@ play_game() {
   fi
   python "$LIB_DIR/launch.py" cleanup "$game_folder" \
     || warn "Could not remove the mod loader's files from the game folder."
-  ok "FINAL FANTASY VII has exited."
+  ok "Finished."
 }

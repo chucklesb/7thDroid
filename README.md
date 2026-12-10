@@ -101,7 +101,7 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
   - FFNx settings restored before FFNx is installed apply from the launch after it is installed.
   - Each backup is read back right after it is saved, and again before a restore changes anything, so a damaged or incomplete one (from a full card, say) is caught instead of half-restored.
   - Backups are never deleted automatically; remove old ones in Android's Documents folder.
-- **Logs:** **Save logs** (on the **Logs** tab, even before anything is installed) gathers, in one `.zip` in `Documents/7thDroid Logs`:
+- **Logs:** **Show the last log** opens the latest install log, including one left by a failed install. **Save logs** (on the **Logs** tab, even before anything is installed) gathers, in one `.zip` in `Documents/7thDroid Logs`:
   - DroidDeck's three newest session logs (desktop, Steam and app sessions alike), and its recent tool and store logs;
   - 7thDroid's install logs (the last three runs), launch logs (the last two launches) and its window's log;
   - 7th Heaven's `applog.txt`, its settings and its installer log;

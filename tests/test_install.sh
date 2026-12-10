@@ -1045,6 +1045,10 @@ ARGS=(--uninstall)
 # back up first: yes; include the mods: yes; remove: yes
 check "uninstall, backing up first" windowed 7thdroid.sh yes yes yes
 check "the backup and mods questions come first" bash -c "grep '^question' '$T/ui.log' | head -n 2 | tail -n 1 | grep -q 'Include.*your.*mods'"
+check "the backup step says what it does" grep -q '^progress-line Collecting the files |' "$T/ui.log"
+check "the backup step is not the page heading" bash -c "! grep -q '^progress-line Backing up |' '$T/ui.log'"
+check "the uninstall step says what it does" grep -q '^progress-line Preparing to uninstall |' "$T/ui.log"
+check "the uninstall step is not the page heading" bash -c "! grep -q '^progress-line Uninstalling |' '$T/ui.log'"
 check "a second backup" test "$(backups | wc -l)" -eq 2
 check "the done text names it" grep -q "Your.*backup.*is.*$T/backups/7thDroid-" "$T/ui.log"
 check "prefix removed" test ! -e "$CD"
@@ -1053,6 +1057,8 @@ ARGS=(--install --version stable)
 # warning: Continue; the Steam copy; restore: the older backup (the list is newest first after "Don't restore")
 check "reinstall with a restore" windowed 7thdroid.sh yes 0 2
 check "the restore was offered" grep -qF "Don't restore" "$T/ui.log"
+check "the restore step says what it does" grep -q '^progress-line Unpacking the backup |' "$T/ui.log"
+check "the restore step is not the page heading" bash -c "! grep -q '^progress-line Restoring a backup |' '$T/ui.log'"
 check "the done window names the release as people do" grep -q 'set.*up.*for.*FINAL.*FANTASY.*VII.*Steam.*2026.*release' "$T/ui.log"
 check "and never by 7th Heaven's internal name" bash -c "! grep -q SteamReRelease '$T/ui.log'"
 check "saves restored into workingdir" grep -qx slot1 "$WD/save/save00.ff7"
@@ -1143,6 +1149,8 @@ ARGS=(--uninstall)
 windowed 7thdroid.sh yes yes
 check "uninstall stops" test $? -ne 0
 check "says so" grep -q 'The backup failed, so nothing was removed' "$T/out.log"
+check "a die that names the log still points to Save logs" bash -c "grep '^error' '$T/ui.log' | grep -q 'Save.*logs.*collects.*every.*log'"
+check "and does not name the path twice" test "$(grep '^error' "$T/ui.log" | sed 's/ | log: [^|]*//' | grep -o 'install\.log' | wc -l)" -eq 1
 check "nothing removed" test -f "$(own_prefix)/pfx/drive_c/7thDroid/7thWorkshop/settings.xml"
 cleanup
 
@@ -1180,6 +1188,8 @@ fixture
 steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
 ARGS=(--save-logs)
 check "save logs before installing" windowed 7thdroid.sh
+check "the save logs step says what it does" grep -q '^progress-line Collecting the logs |' "$T/ui.log"
+check "the save logs step is not the page heading" bash -c "! grep -q '^progress-line Saving logs |' '$T/ui.log'"
 check "a bundle without an install" bash -c "python3 -c 'import sys, zipfile; print(zipfile.ZipFile(sys.argv[1]).read(\"info.txt\").decode())' \"\$(find '$T/logs' -name '*.zip' | head -n1)\" | grep -q '7thDroid is not set up'"
 rm -f "$T/logs"/*.zip
 check "installer succeeds" installer
@@ -1276,6 +1286,9 @@ WD="$CD/pfx/drive_c/FINAL FANTASY VII/ff7/workingdir"
 ffnx_download
 : > "$STUB_LOG"
 check "play installs FFNx and starts the game" play
+check "the launch is named as a launch" grep -q 'Launching the game' "$T/play.log"
+check "the exit status is shown" grep -q 'The game has exited (status 0). Cleaning up…' "$T/play.log"
+check "the end says finished" bash -c "tail -n 1 '$T/play.log' | grep -qx '    Finished\.'"
 check "FFNx installed" test -f "$WD/FFNx_steam_api.dll"
 check "the game started" grep -q $'^waitforexitandrun\t'"${CD##*/}"$'\tff7_en.exe' "$STUB_LOG"
 check "Vulkan in place of Auto" grep -q '^renderer_backend = 5' "$WD/FFNx.toml"
@@ -1367,7 +1380,8 @@ export DROIDDECK_PROTON_RUN=$T/none
 ARGS=(--install)
 windowed 7thdroid.sh yes
 check "installer stops" test $? -ne 0
-check "the log is named once" test "$(grep '^error' "$T/ui.log" | grep -o 'install\.log' | wc -l)" -eq 1
+check "the log is named once in the text" test "$(grep '^error' "$T/ui.log" | sed 's/ | log: [^|]*//' | grep -o 'install\.log' | wc -l)" -eq 1
+check "the error page receives the log" grep -q '^error | log: .*/install\.log' "$T/ui.log"
 check "the error window points to Save logs" bash -c "grep '^error' '$T/ui.log' | grep -q 'Save.*logs.*collects.*every.*log'"
 cleanup
 

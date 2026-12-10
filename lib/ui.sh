@@ -216,17 +216,21 @@ ui_progress_stop() {
 ui_error() {
   ui_progress_stop
   [ "$UI_MODE" = gui ] || return 0
-  local text=$1
+  local original=$1 text=$1
   [[ $text == *"$LOG_FILE"* ]] || text="$text
 
-The log is $LOG_FILE
-Use Save logs on this page; it collects every log, redacted."
-  ui_request "{\"op\":\"error\",\"text\":$(ui_str "$text")}"
+The full log is $LOG_FILE."
+  text="$text
+
+Save logs collects every log, redacted."
+  ui_request "{\"op\":\"error\",\"log\":$(ui_str "$LOG_FILE"),\"text\":$(ui_str "$text")}"
   if [ "$UI_REPLY" = save-logs ]; then
     if save_logs; then
       ui_request "{\"op\":\"info\",\"title\":\"Logs saved\",\"text\":$(ui_str "The redacted bundle is in $LOGS_FILE")}"
     else
-      ui_request "{\"op\":\"error\",\"text\":$(ui_str "The logs could not be saved. $text")}"
+      ui_request "{\"op\":\"error\",\"text\":$(ui_str "The logs could not be saved.
+
+$original")}"
     fi
   fi
 }

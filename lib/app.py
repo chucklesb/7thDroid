@@ -414,9 +414,16 @@ class App(ui_gtk.Window):
                           "Your own game files are not touched"),
         ]
 
+    def log_available(self):
+        """True when there is a non-empty log to show, install or not (a failed install leaves one)."""
+        try:
+            return os.path.getsize(self.status.get("log_file", "")) > 0
+        except OSError:
+            return False
+
     def tab_logs(self, keep):
         content = []
-        if self.status.get("installed"):
+        if self.log_available():
             content.append(self.menu_row(keep, "Show the last log", self.show_log))
         content.append(self.menu_row(keep, "Save logs", self.save_logs,
                                      "A redacted bundle in Documents/7thDroid Logs"))

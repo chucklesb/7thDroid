@@ -48,3 +48,31 @@ def cancel_words(args):
     if "--install" in args:
         return "Cancel installation", "Installation cancelled"
     return "", ""
+
+
+LOG_EXCERPT_LINES = 100
+LOG_EXCERPT_BYTES = 256 * 1024
+
+
+def log_excerpt(path, lines=LOG_EXCERPT_LINES, max_bytes=LOG_EXCERPT_BYTES):
+    """The last LINES lines of PATH, and whether anything before them was left out.
+
+    Reads only the end of the file, so a big log stays cheap. A read that starts mid-line drops that
+    partial line rather than showing half of it."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            start = max(0, f.tell() - max_bytes)
+            f.seek(start)
+            data = f.read()
+    except OSError:
+        return "", False
+    text = data.decode("utf-8", "replace")
+    truncated = start > 0
+    rows = text.splitlines()
+    if truncated and rows:
+        rows = rows[1:]
+    if len(rows) > lines:
+        rows = rows[-lines:]
+        truncated = True
+    return "\n".join(rows), truncated
