@@ -9,6 +9,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = os.path.join(REPO, "lib")
@@ -256,6 +257,19 @@ class InstallTest(unittest.TestCase):
                              [os.path.basename(cue)])
             self.assertEqual(found["missing"], ["FF7DISC2", "FF7DISC3"])
 
+    def test_toc_and_mds_sheets_bring_their_data_files(self):
+        from test_disc import make_mds, make_toc
+        with tempfile.TemporaryDirectory() as d:
+            toc, _bin = make_toc(d, label="FF7DISC1", stem="disc1")
+            make_mds(d, label="FF7DISC2", stem="disc2")
+            make_mds(d, label="FF7DISC3", stem="disc3")
+            make_mds(d, label="FF7INSTALL", stem="install")
+            found = game_install.find_discs(toc)
+            self.assertTrue(found["install"].endswith("install.mds"))
+            self.assertEqual([os.path.basename(path) for path in found["play"]],
+                             ["disc1.toc", "disc2.mds", "disc3.mds"])
+            self.assertEqual(found["missing"], [])
+
     def test_the_missing_discs_are_named(self):
         with tempfile.TemporaryDirectory() as d:
             make_iso(os.path.join(d, "install.iso"), label="FF7INSTALL")
@@ -270,6 +284,37 @@ class InstallTest(unittest.TestCase):
                          label="FF7DISC%d" % number)
             found = game_install.find_discs(os.path.join(d, "disc2.iso"))
             self.assertEqual(found["missing"], ["FF7INSTALL"])
+
+
+class DiscCheckPatchTest(unittest.TestCase):
+    def test_patches_a_known_disc_check_once_and_leaves_unknown_files_alone(self):
+        old = bytes.fromhex("a138059a00")
+        new = bytes.fromhex("b801000000")
+        with tempfile.TemporaryDirectory() as d:
+            path = write(os.path.join(d, "ff7.exe"), b"head" + old + b"tail")
+            with open(path, "rb") as f:
+                data = f.read()
+            sha = sha1(data)
+            result_sha = sha1(data.replace(old, new))
+            with mock.patch.dict(game_install.DISC_CHECK, {sha: old}, clear=True), \
+                    mock.patch.dict(game_install.DISC_CHECK_RESULT, {sha: result_sha}, clear=True):
+                self.assertEqual(game_install.apply_disc_check_patch(d), "patched")
+                with open(path, "rb") as f:
+                    self.assertEqual(f.read(), data.replace(old, new))
+                self.assertEqual(game_install.apply_disc_check_patch(d), "current")
+            with open(path, "wb") as f:
+                f.write(b"not a known build")
+            self.assertEqual(game_install.apply_disc_check_patch(d), "unknown")
+
+    def test_a_no_cd_patched_file_is_current_for_the_1_02_patch(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = write(os.path.join(d, "ff7.exe"), b"already patched")
+            with open(path, "rb") as f:
+                sha = sha1(f.read())
+            with mock.patch.dict(game_install.DISC_CHECK_RESULT, {"unused": sha}, clear=True):
+                report = game_install.apply_english_patch(d)
+            self.assertEqual(report["current"], ["ff7.exe"])
+            self.assertEqual(report["patched"], [])
 
 
 class CompleteCheckTest(unittest.TestCase):

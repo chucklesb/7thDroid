@@ -16,7 +16,8 @@ The shell task `7thdroid.sh --play` uses this to copy the loader (our own `dinpu
 start without a loader. `warnings` prints one line per problem the active mods will have.
 `check-log` runs after the game exits and says on stderr (exit 1) when the native loader's log does
 not show a clean start. `game-prepare` is 7th Heaven's first-Play preparation: the 2026/GOG
-workingdir executables, `direct` folders, the 4 GB patch, the control file and Steam app ids.
+workingdir executables, `direct` folders, the 4 GB patch, the control file, Steam app ids and the
+1998 CD-check patch.
 """
 
 import argparse
@@ -32,7 +33,7 @@ sys.path.insert(0, HERE)
 
 import regedit  # noqa: E402
 
-from manager import loader, loader_profile, movies, paths, runtime, workshop  # noqa: E402
+from manager import game_install, loader, loader_profile, movies, paths, runtime, workshop  # noqa: E402
 
 
 class LaunchError(Exception):
@@ -391,6 +392,8 @@ def game_prepare(shop, dry_run=False, vanilla=False):
         "input": copy_input_config(shop, folder, dry_run),
         "hext": remove_hext(folder, dry_run),
     }
+    if version == "Original98":
+        report["disc_check"] = "dry-run" if dry_run else game_install.apply_disc_check_patch(folder)
     report["movies"], report["movies_error"] = copy_movies(folder, dry_run)
     if report["english"] == "missing" and mods:
         raise LaunchError(
@@ -570,6 +573,10 @@ def main(argv=None):
             print("4 GB patch: %s" % {"patched": "applied", "already": "already applied",
                                       "dry-run": "would apply",
                                       "not-pe": "not a Windows executable"}[report["4gb"]])
+            if "disc_check" in report and report["disc_check"] not in ("dry-run", "missing"):
+                print("Disc check: %s" % {
+                    "patched": "patched", "current": "already patched",
+                    "unknown": "left as it is (unknown executable)"}[report["disc_check"]])
             if report["hext"] != "none":
                 print("FFNx hext patches: %s" % {"removed": "removed",
                                                  "would-remove": "would remove"}[report["hext"]])

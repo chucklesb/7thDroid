@@ -205,22 +205,123 @@ def make_iso_tree(path, label, files):
     return path
 
 
-def make_bin_and_cue(folder, label="FF7DISC1", data=b"RIFF-movie"):
+def _raw_from_iso(path, data_offset=16):
+    with open(path, "rb") as f:
+        iso = f.read()
+    raw = bytearray()
+    for offset in range(0, len(iso), SECTOR):
+        chunk = iso[offset:offset + SECTOR]
+        raw += b"\x00" * data_offset
+        raw += chunk
+        raw += b"\x00" * (2352 - data_offset - len(chunk))
+    return bytes(raw)
+
+
+def make_bin_and_cue(folder, label="FF7DISC1", data=b"RIFF-movie", stem="disc"):
     os.makedirs(folder, exist_ok=True)
     iso = make_iso(os.path.join(folder, "source.iso"), label=label, data=data)
-    with open(iso, "rb") as f:
-        raw = f.read()
+    raw = _raw_from_iso(iso)
     os.unlink(iso)
-    bin_path = os.path.join(folder, "disc.bin")
+    bin_path = os.path.join(folder, stem + ".bin")
     with open(bin_path, "wb") as f:
-        for offset in range(0, len(raw), SECTOR):
-            f.write(b"\x00" * 16)
-            f.write(raw[offset:offset + SECTOR])
-            f.write(b"\x00" * 288)
-    cue_path = os.path.join(folder, "disc.cue")
+        f.write(raw)
+    cue_path = os.path.join(folder, stem + ".cue")
     with open(cue_path, "w", encoding="ascii") as f:
-        f.write('FILE "disc.bin" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n')
+        f.write('FILE "%s" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n'
+                % os.path.basename(bin_path))
     return cue_path, bin_path
+
+
+def make_toc(folder, label="FF7DISC1", data=b"RIFF-movie", mode="MODE1/2352",
+             stem="disc", audio_tracks=0, extra_data=False, leading_audio=0):
+    """A cdrdao TOC and its raw BIN, with optional audio and a later data track."""
+    os.makedirs(folder, exist_ok=True)
+    iso = make_iso(os.path.join(folder, "source.iso"), label=label, data=data)
+    first = _raw_from_iso(iso, data_offset=24 if mode == "MODE2/2352" else 16)
+    os.unlink(iso)
+    image = bytearray(b"\x00" * 2352 * leading_audio)
+    start = len(image)
+    image += first
+    tracks = []
+    if leading_audio:
+        tracks.append(("AUDIO", 0, len(image) - start, "AUDIO"))
+        tracks.append((mode, start, len(first), "DATA"))
+    else:
+        tracks.append((mode, 0, len(first), "DATA"))
+        start = 0
+    for _ in range(audio_tracks):
+        offset = len(image)
+        image += b"\x00" * 2352 * 3
+        tracks.append(("AUDIO", offset, 2352 * 3, "AUDIO"))
+    if extra_data:
+        offset = len(image)
+        image += first
+        tracks.append((mode, offset, len(first), "DATA"))
+    bin_path = os.path.join(folder, stem + ".toc.bin")
+    with open(bin_path, "wb") as f:
+        f.write(image)
+    toc_path = os.path.join(folder, stem + ".toc")
+    lines = ["CD_ROM", ""]
+    for number, (kind, offset, _length, _role) in enumerate(tracks, 1):
+        raw_kind = "MODE2_RAW" if kind == "MODE2/2352" else "MODE1_RAW"
+        lines += ["// Track %d" % number,
+                  "TRACK " + (raw_kind if kind != "AUDIO" else "AUDIO")]
+        if kind == "AUDIO":
+            lines += ["NO COPY", "NO PRE_EMPHASIS", "TWO_CHANNEL_AUDIO"]
+        else:
+            lines += ["NO COPY"]
+        if offset:
+            lines.append('DATAFILE "%s" #%d' % (os.path.basename(bin_path), offset))
+        else:
+            lines.append('DATAFILE "%s"' % os.path.basename(bin_path))
+        lines.append("")
+    with open(toc_path, "w", encoding="ascii") as f:
+        f.write("\n".join(lines))
+    return toc_path, bin_path
+
+
+def make_mds(folder, label="FF7DISC1", data=b"RIFF-movie", mode="MODE1/2352",
+             stem="disc", leading_audio=0, audio_tracks=0):
+    """An Alcohol MDS/MDF pair, enough to exercise the track table."""
+    os.makedirs(folder, exist_ok=True)
+    iso = make_iso(os.path.join(folder, "source.iso"), label=label, data=data)
+    first = _raw_from_iso(iso, data_offset=24 if mode == "MODE2/2352" else 16)
+    os.unlink(iso)
+    image = bytearray(b"\x00" * 2352 * leading_audio)
+    start = len(image)
+    image += first
+    tracks = []
+    if leading_audio:
+        tracks.append((0xA9, 0, start, "AUDIO"))
+        tracks.append((0xEC if mode == "MODE2/2352" else 0xAA, start, len(first), "DATA"))
+    else:
+        tracks.append((0xEC if mode == "MODE2/2352" else 0xAA, 0, len(first), "DATA"))
+    for _ in range(audio_tracks):
+        offset = len(image)
+        image += b"\x00" * 2352 * 3
+        tracks.append((0xA9, offset, 2352 * 3, "AUDIO"))
+    mdf_path = os.path.join(folder, stem + ".mdf")
+    with open(mdf_path, "wb") as f:
+        f.write(image)
+    total = len(image) // 2352
+    mds = bytearray(0x160 + 0x50 * len(tracks))
+    mds[0:16] = b"MEDIA DESCRIPTOR"
+    mds[0x10:0x12] = b"\x01\x03"
+    mds[0x50:0x54] = (0x58).to_bytes(4, "little")
+    session = 0x58
+    mds[session + 4:session + 8] = total.to_bytes(4, "little")
+    mds[session + 0x0c:session + 0x0e] = (1).to_bytes(2, "little")
+    mds[session + 0x0e:session + 0x10] = len(tracks).to_bytes(2, "little")
+    for index, (kind, offset, _length, _role) in enumerate(tracks):
+        block = 0x160 + index * 0x50
+        mds[block] = kind
+        mds[block + 2:block + 4] = (0x14).to_bytes(2, "little")
+        mds[block + 4:block + 8] = (index + 1).to_bytes(4, "little")
+        mds[block + 0x28:block + 0x2c] = offset.to_bytes(4, "little")
+    mds_path = os.path.join(folder, stem + ".mds")
+    with open(mds_path, "wb") as f:
+        f.write(mds)
+    return mds_path, mdf_path
 
 
 class DiscImageTest(unittest.TestCase):
@@ -244,6 +345,47 @@ class DiscImageTest(unittest.TestCase):
                 self.assertEqual(image.read_file("ff7/movies/bike.avi"), b"raw movie")
             with disc.DiscImage(_bin) as image:
                 self.assertEqual(image.read_file("ff7/movies/bike.avi"), b"raw movie")
+
+    def test_reads_toc_with_audio_and_a_later_data_track(self):
+        with tempfile.TemporaryDirectory() as d:
+            toc, _bin = make_toc(os.path.join(d, "disc"), data=b"toc movie",
+                                 audio_tracks=2, extra_data=True)
+            with disc.DiscImage(toc) as image:
+                self.assertEqual(image.volume_label, "FF7DISC1")
+                self.assertEqual(image.sector_size, 2352)
+                self.assertEqual(image.read_file("ff7/movies/bike.avi"), b"toc movie")
+
+    def test_reads_toc_whose_data_track_follows_audio(self):
+        with tempfile.TemporaryDirectory() as d:
+            toc, _bin = make_toc(os.path.join(d, "disc"), data=b"later movie",
+                                 leading_audio=3)
+            with disc.DiscImage(toc) as image:
+                self.assertEqual(image.volume_label, "FF7DISC1")
+                self.assertEqual(image.read_file("ff7/movies/bike.avi"), b"later movie")
+
+    def test_reads_mds_mdf_mode1_and_mode2(self):
+        with tempfile.TemporaryDirectory() as d:
+            mds, _mdf = make_mds(os.path.join(d, "disc"), data=b"mds movie")
+            with disc.DiscImage(mds) as image:
+                self.assertEqual(image.volume_label, "FF7DISC1")
+                self.assertEqual((image.sector_size, image.data_offset), (2352, 16))
+                self.assertEqual(image.read_file("ff7/movies/bike.avi"), b"mds movie")
+            mds2, _mdf2 = make_mds(os.path.join(d, "disc2"), data=b"mode 2 movie",
+                                   mode="MODE2/2352", stem="other")
+            with disc.DiscImage(mds2) as image:
+                self.assertEqual((image.sector_size, image.data_offset), (2352, 24))
+                self.assertEqual(image.read_file("ff7/movies/bike.avi"), b"mode 2 movie")
+            with disc.DiscImage(_mdf) as image:
+                self.assertEqual(image.read_file("ff7/movies/bike.avi"), b"mds movie")
+            with disc.DiscImage(_mdf2) as image:
+                self.assertEqual(image.read_file("ff7/movies/bike.avi"), b"mode 2 movie")
+
+    def test_reads_mds_mdf_whose_data_track_follows_audio(self):
+        with tempfile.TemporaryDirectory() as d:
+            mds, _mdf = make_mds(os.path.join(d, "disc"), data=b"later mds",
+                                 leading_audio=2)
+            with disc.DiscImage(mds) as image:
+                self.assertEqual(image.read_file("ff7/movies/bike.avi"), b"later mds")
 
     def test_short_or_bad_image_has_a_clear_error(self):
         with tempfile.TemporaryDirectory() as d:
@@ -274,6 +416,17 @@ class MovieImageImportTest(unittest.TestCase):
             game = os.path.join(d, "game")
             os.makedirs(os.path.join(game, "data", "movies"))
             copied, _missing = movies.import_movies(source, game)
+            self.assertEqual(copied, ["bike.avi"])
+
+    def test_a_folder_prefers_toc_and_mds_sheets_over_their_data_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            source = os.path.join(d, "images")
+            toc, _bin = make_toc(source, data=b"toc movie", stem="one")
+            mds, _mdf = make_mds(source, data=b"mds movie", stem="two")
+            self.assertEqual(movies.image_files(source), [toc, mds])
+            game = os.path.join(d, "game")
+            os.makedirs(os.path.join(game, "data", "movies"))
+            copied, _missing = movies.import_movies(toc, game)
             self.assertEqual(copied, ["bike.avi"])
 
     def test_non_ff7_disc_is_refused_when_picked_directly(self):

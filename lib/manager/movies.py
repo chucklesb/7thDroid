@@ -244,14 +244,17 @@ def copy_language_movies(game_folder):
     return copied
 
 
-IMAGE_SUFFIXES = (".cue", ".bin", ".iso")
+IMAGE_SUFFIXES = disc.IMAGE_SUFFIXES
 
 
 def image_files(source):
-    """CUE/BIN/ISO files to try: SOURCE itself or the images directly inside a folder."""
+    """Image files to try: SOURCE itself or the images directly inside a folder.
+
+    A CUE/TOC/MDS sheet is preferred over its BIN/MDF data file, which is the same disc.
+    """
     source = os.fspath(source)
     if os.path.isfile(source):
-        return [source] if source.lower().endswith(IMAGE_SUFFIXES) else []
+        return [source] if disc.is_image(source) else []
     try:
         names = sorted(os.listdir(source), key=str.casefold)
     except OSError:
@@ -259,20 +262,24 @@ def image_files(source):
     images = []
     referenced = set()
     for name in names:
-        if name.lower().endswith(".cue"):
-            path = os.path.join(source, name)
-            images.append(path)
-            try:
-                with open(path, "r", encoding="latin-1") as f:
-                    for line in f:
-                        if line.strip().upper().startswith("FILE "):
-                            referenced.add(line.split('"')[1].casefold()
-                                            if '"' in line else line.split()[1].casefold())
-            except OSError:
-                pass
+        path = os.path.join(source, name)
+        if not disc.is_sheet(path):
+            continue
+        images.append(path)
+        try:
+            referenced.add(disc.data_path(path).casefold())
+        except disc.DiscError:
+            pass
     for name in names:
-        if name.lower().endswith((".bin", ".iso")) and name.casefold() not in referenced:
-            images.append(os.path.join(source, name))
+        path = os.path.join(source, name)
+        if not disc.is_image(path) or disc.is_sheet(path):
+            continue
+        try:
+            key = disc.data_path(path).casefold()
+        except disc.DiscError:
+            key = os.path.realpath(path).casefold()
+        if key not in referenced:
+            images.append(path)
     return images
 
 
@@ -296,7 +303,7 @@ def _import_from_disc(path, folder, todo, direct):
 def import_movies(source, game_folder, progress=None):
     """Copy required movies that are missing from GAME_FOLDER out of SOURCE.
 
-    SOURCE can be a CUE/BIN/ISO image, a folder with those images, the movie folder itself, a
+    SOURCE can be a CUE/TOC/MDS/BIN/MDF/ISO image, a folder with those images, the movie folder itself, a
     folder named movies, or a disc layout with `ff7/movies`. Existing files are never overwritten.
     Returns (copied, still_missing).
     """

@@ -29,10 +29,10 @@ mods into the game with its own mod loader (a single `dinput.dll`, see [docs/LOA
    If none is found, you give it a path to one of these:
    - an installed game folder;
    - a GOG installer (`setup_final_fantasy_vii_*.exe`);
-   - the 1998 CD-ROM release, as `.cue`/`.bin`/`.iso` disc images or folders copied from the
-     discs. Picking one image finds the other discs in its folder, and a missing one is asked for;
-     a complete set is assembled straight from the discs. Copied folders with no play discs still
-     run the original `setup.exe`.
+   - the 1998 CD-ROM release, as `.cue`/`.bin`, cdrdao `.toc`/`.toc.bin`, Alcohol `.mds`/`.mdf`
+     or `.iso` disc images, or folders copied from the discs. Picking one image finds the other
+     discs in its folder, and a missing one is asked for; a complete set is assembled straight from
+     the discs. Copied folders with no play discs still run the original `setup.exe`.
 2. **Prepares a Proton prefix of its own**, made by [DroidDeck-Proton](https://github.com/Droid-Deck/DroidDeck-Proton).
    - It copies the game (3–4 GB) into the prefix and uses the copy (`C:\FINAL FANTASY VII`), so the original game files are never changed. The copy is part of the prefix, so uninstalling removes it.
    - No other prefix is touched, including the one Steam made for FF7, so vanilla FF7 from Steam keeps working as before.
@@ -90,8 +90,8 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
   Enhanced Stock UI's battle view.
 - **FFNx settings:** the **Settings** tab's graphics, controls, speed hack and debug choices are written to
   `FFNx.toml` just before each launch, so they replace what the file had for those keys; everything else in
-  it is kept. Graphics API **Auto** means Vulkan, since FFNx's own Auto picks Direct3D 12 and crashes under
-  DroidDeck. FFNx's Steam Compatibility is on when the game is started under Steam and off otherwise.
+  it is kept. Graphics API **Auto** means Vulkan, 7thDroid's chosen default, instead of letting FFNx's own
+  Auto choose. FFNx's Steam Compatibility is on when the game is started under Steam and off otherwise.
 - **FFNx:** 7thDroid installs FFNx during first-run setup from the copy bundled in the AppImage (the
   newest stable release when the AppImage was built), so setup works offline. **Manage > Update FFNx**
   downloads the newest stable release when you want it; an FFNx older than 1.25 is also updated during
@@ -144,7 +144,9 @@ offers to back up first, and its backups are kept.
 ## Troubleshooting
 
 To report a problem, choose **Save logs** on the **Logs** tab or on an error page, and attach the `.zip` it
-saves in `Documents/7thDroid Logs`.
+saves in `Documents/7thDroid Logs`. For a graphics or FFNx problem, turn on
+**Settings > Debug > Detailed FFNx logs** before playing; that adds the renderer's diagnostics to
+`FFNx.log`.
 
 - **The Steam entry doesn't start.** It is a Linux script. If Steam tries to run it with Proton, open its Properties → Compatibility and turn off the forced compatibility tool.
 - **The Steam entry wasn't added.** Steam has to be closed while it is written. Choose **Manage > Add to Steam**, and 7thDroid asks you to close Steam.

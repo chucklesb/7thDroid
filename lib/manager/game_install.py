@@ -176,6 +176,15 @@ def _source_label(source):
         return ""
 
 
+def _candidate_key(candidate):
+    if os.path.isdir(candidate):
+        return "folder:" + os.path.realpath(candidate).casefold()
+    try:
+        return "image:" + disc.data_path(candidate).casefold()
+    except disc.DiscError:
+        return "path:" + os.path.realpath(candidate).casefold()
+
+
 def find_discs(path):
     """The install disc and play discs in a folder or list of files, by volume label.
 
@@ -193,7 +202,7 @@ def find_discs(path):
                 candidates.append(entry)
         else:
             candidates.append(entry)
-            if entry.lower().endswith((".cue", ".bin", ".iso")):
+            if disc.is_image(entry):
                 folders.add(os.path.dirname(os.path.abspath(entry)))
     for folder in folders:
         try:
@@ -202,41 +211,30 @@ def find_discs(path):
             continue
         for name in names:
             full = os.path.join(folder, name)
-            if name.lower().endswith((".cue", ".bin", ".iso")):
+            if disc.is_image(full):
                 candidates.append(full)
             elif os.path.isdir(full) and _source_label(full):
                 candidates.append(full)
-    seen = set()
+    # A sheet and its data file are the same disc. Keep the sheet, which knows the track layout.
+    chosen = {}
+    for candidate in candidates:
+        label = _source_label(candidate)
+        if not label:
+            continue
+        key = _candidate_key(candidate)
+        previous = chosen.get(key)
+        if previous is None or (disc.is_sheet(candidate) and not disc.is_sheet(previous[1])):
+            chosen[key] = (label.upper(), candidate)
     install = None
     play = []
     unknown = []
-    for candidate in candidates:
-        if candidate in seen:
-            continue
-        seen.add(candidate)
-        label = _source_label(candidate)
-        if label.upper() == INSTALL_LABEL:
+    for label, candidate in chosen.values():
+        if label == INSTALL_LABEL:
             install = candidate
-        elif label.upper() in PLAY_LABELS or label.upper().startswith("FF7DISC"):
-            play.append((label.upper(), candidate))
-        elif label:
+        elif label in PLAY_LABELS or label.startswith("FF7DISC"):
+            play.append((label, candidate))
+        else:
             unknown.append((label, candidate))
-    # A CUE and its BIN are the same disc; keep the CUE.
-    referenced = set()
-    for _label, candidate in play:
-        if candidate.lower().endswith(".cue"):
-            try:
-                with open(candidate, "r", encoding="latin-1") as f:
-                    for line in f:
-                        if line.strip().upper().startswith("FILE "):
-                            name = line.split('"')[1] if '"' in line else line.split()[1]
-                            referenced.add(os.path.join(os.path.dirname(candidate),
-                                                        os.path.basename(name)).casefold())
-            except OSError:
-                pass
-    play = [(label, candidate) for label, candidate in play
-            if not (candidate.lower().endswith(".bin")
-                    and os.path.abspath(candidate).casefold() in referenced)]
     play.sort(key=lambda item: item[0])
     found = set()
     unnamed = 0
@@ -435,6 +433,26 @@ PATCH_DIR = os.environ.get("SEVENTHDROID_PATCH_DIR") or os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "assets", "patches")
 PATCHED_FILES = ("ff7.exe", "FF7Config.exe")
 
+# The 1998 game asks for a CD even when every file is installed. The known 1.02 builds all start
+# their disc-check function with a load of the result and a return; replacing that five-byte load
+# with `mov eax, 1` makes the check pass without a drive. The source hashes identify each build,
+# and the result hashes keep the patch idempotent. This is the patch from PCGamingWiki for 1.02.
+DISC_CHECK = {
+    "141822081b3f24ea70be35d59449e0ca098881e3": bytes.fromhex("a138059a00"),  # English
+    "684a0e87840138b4e02fc8edb9ae2e2591ce4982": bytes.fromhex("a138059a00"),  # official 1.02
+    "d50c4ee34c33f08ebe7462a6c71b18b256831373": bytes.fromhex("a128239a00"),  # French
+    "ac9d2e6dd5dc276c9590df6f61829bad72a31dff": bytes.fromhex("a1f8129a00"),  # German
+    "8350c071d3ef7652a51cdfd76c28e40de5e4c6ff": bytes.fromhex("a1882d9a00"),  # Spanish
+}
+DISC_CHECK_RESULT = {
+    "141822081b3f24ea70be35d59449e0ca098881e3": "2d79b75e24cf9795d852c9c0a9646b4c797fd6ab",
+    "684a0e87840138b4e02fc8edb9ae2e2591ce4982": "8e3bd5d5398fc788df24e68c6978f124fe3b79e8",
+    "d50c4ee34c33f08ebe7462a6c71b18b256831373": "4b5358e5f4901f141b6924c34ac7021f5e6e338e",
+    "ac9d2e6dd5dc276c9590df6f61829bad72a31dff": "b346e16968483d964be878f817503961ce82d3e8",
+    "8350c071d3ef7652a51cdfd76c28e40de5e4c6ff": "8f694c3b3391f55c7284d0fd32ef756189ee2c5a",
+}
+DISC_CHECK_PATCHED = bytes.fromhex("b801000000")
+
 
 def load_patches(patch_dir=None):
     """The patch table: dicts with `file`, `from` and `to` (SHA-1 hex), `patch` (a path) and `note`."""
@@ -475,7 +493,10 @@ def apply_english_patch(target, patch_dir=None, backup=None):
         if path is None:
             continue
         sha = _file_sha1(path)
-        if any(entry["file"] == name and entry["to"] == sha for entry in entries):
+        if any(entry["file"] == name and (
+                entry["to"] == sha
+                or (name == "ff7.exe" and sha in DISC_CHECK_RESULT.values()))
+               for entry in entries):
             report["current"].append(name)
             continue
         entry = next((e for e in entries if e["file"] == name and e["from"] == sha), None)
@@ -501,6 +522,37 @@ def apply_english_patch(target, patch_dir=None, backup=None):
         os.replace(temporary, path)
         report["patched"].append(name)
     return report
+
+
+def apply_disc_check_patch(target, backup=None):
+    """Make the known 1.02 executable pass FF7's CD check without a disc drive.
+
+    Only a file whose SHA-1 is one of the known 1.02 builds is touched; an unknown or already
+    patched file is left alone. Returns "patched", "current", "unknown" or "missing".
+    """
+    path = _ci_file(os.fspath(target), "ff7.exe")
+    if path is None:
+        return "missing"
+    with open(path, "rb") as f:
+        original = f.read()
+    sha = hashlib.sha1(original).hexdigest()
+    if sha in DISC_CHECK_RESULT.values():
+        return "current"
+    old = DISC_CHECK.get(sha)
+    if old is None or original.count(old) != 1:
+        return "unknown"
+    result = original.replace(old, DISC_CHECK_PATCHED)
+    expected = DISC_CHECK_RESULT.get(sha)
+    if expected is not None and hashlib.sha1(result).hexdigest() != expected:
+        raise GameInstallError("Could not patch the FF7 disc check: the result has an unexpected hash.")
+    if backup and not os.path.exists(os.path.join(backup, "ff7.exe")):
+        os.makedirs(backup, exist_ok=True)
+        shutil.copy2(path, os.path.join(backup, "ff7.exe"))
+    temporary = path + ".7thdroid"
+    with open(temporary, "wb") as f:
+        f.write(result)
+    os.replace(temporary, path)
+    return "patched"
 
 
 def _copy_from_source(source, destination, files, wanted, progress=None):
@@ -620,6 +672,7 @@ def install_from_discs(target, install_source, play_sources, patch_dir=None, pro
             if source:
                 shutil.copy2(source, os.path.join(backup, name))
         patch_report = apply_english_patch(target, patch_dir)
+        disc_check = apply_disc_check_patch(target)
         copied_movies, missing_movies = _copy_movies(target, play_sources, progress)
         cache = []
         for pattern in ("S*D.P", "T*D.P"):
@@ -640,6 +693,7 @@ def install_from_discs(target, install_source, play_sources, patch_dir=None, pro
             "backup": backup,
             "patched": patch_report["patched"],
             "unpatched": patch_report["unknown"],
+            "disc_check": disc_check,
             "files": copied + data_copied,
             "bytes": total + data_bytes,
             "movies": copied_movies,
@@ -693,7 +747,9 @@ def main(argv=None):
     if args.command == "patch":
         backup = os.path.join(os.path.abspath(args.target), "7H2.0-BACKUP",
                               time.strftime("%Y%m%d%H%M%S"), "patch")
-        print(json.dumps(apply_english_patch(args.target, args.patches, backup), indent=2))
+        report = apply_english_patch(args.target, args.patches, backup)
+        report["disc_check"] = apply_disc_check_patch(args.target, backup)
+        print(json.dumps(report, indent=2))
         return 0
     if args.command == "condor":
         print(json.dumps(translate_condor(args.target, args.resources)))

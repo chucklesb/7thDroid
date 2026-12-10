@@ -32,11 +32,13 @@ exits.
 Each start first prepares the game folder: the 2026 and GOG releases' executables, the 4 GB patch, the
 mod folders, the selected controls preset, and any movies the 2026 release keeps under
 `data/lang-*/movies`. FFNx's `hext` folder is deleted from the game folder, as 7th Heaven does at every
-start: those patches fit the stock game code and break mods that move it. For a 1998 install it also
-exposes a labelled `FF7DISC1` CD drive, so the game's disc check passes without a disc.
+start: those patches fit the stock game code and break mods that move it. A 1998 install also gets
+its known 1.02 disc check patched to pass, so it does not need a disc; a labelled `FF7DISC1` drive
+remains as a fallback for an executable 7thDroid does not recognise.
 
-The installer assembles a 1998 game from images (`.cue`, `.bin` or `.iso`) or copied folders of the
-Install Disc and play discs, movies included, and always into 7thDroid's prefix (`C:\FINAL FANTASY VII`),
+The installer assembles a 1998 game from images (`.cue`/`.bin`, cdrdao `.toc`/`.toc.bin`, Alcohol
+`.mds`/`.mdf` or `.iso`) or copied folders of the Install Disc and play discs, movies included, and
+always into 7thDroid's prefix (`C:\FINAL FANTASY VII`),
 like the other releases. Picking one image is enough: the other discs in its folder are found, and a
 missing one is asked for. Steam's, GOG's and other launchers' game folders are never changed. The stock
 executables are kept in `7H2.0-BACKUP`, and
@@ -105,7 +107,7 @@ the next install starts from a clean state.
 | Controls | Analogue controls, auto run, inverted camera controls, and **Key bindings**. |
 | Graphics | Graphics API, display, resolution, internal resolution, FPS counter, window mode, aspect ratio, antialiasing, vertical uncrop, anisotropic filtering, vertical sync, advanced lighting, NTSC-J gamut and field text box sizing. |
 | Cheats | Speed hack step and limit. Random battles, auto-attack, skip movies and soft reset are only switched in the game; the page shows their keys. |
-| Debug | Debug info, driver version and graphics API overlays. |
+| Debug | Debug info, driver version and graphics API overlays, and detailed FFNx logs for problem reports. |
 
 Turning auto-activation off, or leaving the code warning on, means a mod copied into the library is
 listed but not enabled.

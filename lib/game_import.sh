@@ -10,7 +10,10 @@
 FF7_CD_LABELS=(FF7DISC1 FF7DISC2 FF7DISC3)
 
 is_iso() { [[ ${1,,} == *.iso ]]; }
-is_image() { [[ ${1,,} == *.iso || ${1,,} == *.cue || ${1,,} == *.bin ]]; }
+is_image() {
+  [[ ${1,,} == *.iso || ${1,,} == *.cue || ${1,,} == *.bin || ${1,,} == *.toc
+     || ${1,,} == *.mds || ${1,,} == *.mdf ]]
+}
 is_exe() { [[ ${1,,} == *.exe ]]; }
 
 # cd_scan PATHS... - find_discs over PATHS: CD_INSTALL, CD_PLAY and CD_MISSING. Returns 0 when the
@@ -54,7 +57,7 @@ ask_missing_discs() {
     [ "$ASSUME_YES" != 1 ] || die "The 1998 discs are incomplete: $names. Give all four with --source."
     can_ask
     ui_paths reply "Choose the missing 1998 disc image(s): $names" files \
-      "Disc images | *.cue *.CUE *.bin *.BIN *.iso *.ISO"
+      "Disc images | *.cue *.CUE *.bin *.BIN *.toc *.TOC *.mds *.MDS *.mdf *.MDF *.iso *.ISO"
     mapfile -t picked <<< "$reply"
     [ -n "${picked[0]:-}" ] || die "No disc image was given."
     __isos+=("${picked[@]}")
@@ -164,13 +167,13 @@ pick_source() {
   choose kind "Where is your copy of FINAL FANTASY VII?" \
     "An installed game folder (copied from a PC or another launcher)" \
     "A GOG installer (setup_final_fantasy_vii_....exe)" \
-    "1998 CD-ROM disc images (.cue, .bin or .iso)" \
+    "1998 CD-ROM disc images (.cue, .bin, .toc, .mds, .mdf or .iso)" \
     "Folders copied from the 1998 CD-ROMs"
   case $kind in
     0) ui_paths reply "Choose the folder that holds FF7's .exe" folder ;;
     1) ui_paths reply "Choose the GOG installer" file "GOG installer | *.exe *.EXE" ;;
     2) ui_paths reply "Choose a 1998 disc image; the other discs in its folder are found for you" files \
-         "Disc images | *.cue *.CUE *.bin *.BIN *.iso *.ISO" ;;
+         "Disc images | *.cue *.CUE *.bin *.BIN *.toc *.TOC *.mds *.MDS *.mdf *.MDF *.iso *.ISO" ;;
     3) ui_paths reply "Choose the disc folders (select all discs)" folders ;;
   esac
   mapfile -t __paths <<< "$reply"
@@ -198,7 +201,7 @@ manual_source() {
       fi
       local image entry
       if has_disc_children "$path"; then
-        while IFS= read -r image; do isos+=("$image"); done < <(find "$path" -maxdepth 1 -type f \( -iname '*.iso' -o -iname '*.cue' -o -iname '*.bin' \) | sort)
+        while IFS= read -r image; do isos+=("$image"); done < <(find "$path" -maxdepth 1 -type f \( -iname '*.iso' -o -iname '*.cue' -o -iname '*.bin' -o -iname '*.toc' -o -iname '*.mds' -o -iname '*.mdf' \) | sort)
         for entry in "$path"/*/; do
           [ -d "${entry%/}" ] || continue
           if is_cd_install "${entry%/}" || is_cd_play_disc "${entry%/}"; then
@@ -215,7 +218,7 @@ manual_source() {
         dirs+=("$path")
         continue
       fi
-      while IFS= read -r image; do isos+=("$image"); done < <(find "$path" -maxdepth 1 -type f \( -iname '*.iso' -o -iname '*.cue' -o -iname '*.bin' \) | sort)
+      while IFS= read -r image; do isos+=("$image"); done < <(find "$path" -maxdepth 1 -type f \( -iname '*.iso' -o -iname '*.cue' -o -iname '*.bin' -o -iname '*.toc' -o -iname '*.mds' -o -iname '*.mdf' \) | sort)
       [ ${#isos[@]} -gt 0 ] || die "$path has no FF7 executable, disc images or disc contents."
     elif is_image "$path"; then
       isos+=("$path")

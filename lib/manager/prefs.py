@@ -41,6 +41,7 @@ CHOICES = {
 APP_FLAGS = {
     "setup_later": False,
     "setup_steam_skipped": False,
+    "ffnx_debug_logging": False,
 }
 
 SWITCHES = {
@@ -150,4 +151,7 @@ class Prefs:
         if not step or limit <= 1.0:
             step, limit = SPEEDHACK_STEP, 1.0  # a limit of 1× leaves the speed hack nothing to do
         values["speedhack_step"], values["speedhack_max"] = step, limit
+        debug = self.get("ffnx_debug_logging")
+        values["more_debug"] = "true" if debug else "false"
+        values["renderer_debug"] = "true" if debug else "false"
         return values

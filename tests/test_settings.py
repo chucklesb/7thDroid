@@ -78,9 +78,22 @@ class PrefsTest(unittest.TestCase):
         values = stored.ffnx_values()
         self.assertNotIn("dark_theme", values)
         self.assertNotIn("warn_mod_code", values)
+        self.assertNotIn("ffnx_debug_logging", values)
         self.assertEqual((values["window_size_x"], values["window_size_y"]), (1920, 1080))
         self.assertEqual((values["fullscreen"], values["borderless"]), ("false", "true"))
         self.assertEqual(values["speedhack_max"], 1.0)
+
+    def test_ffnx_debug_logging_switches_the_two_verbose_keys(self):
+        stored = prefs.Prefs(self.path)
+        self.assertFalse(stored.get("ffnx_debug_logging"))
+        values = stored.ffnx_values()
+        self.assertEqual((values["more_debug"], values["renderer_debug"]),
+                         ("false", "false"))
+        stored.set("ffnx_debug_logging", True)
+        values = prefs.Prefs(self.path).ffnx_values()
+        self.assertEqual((values["more_debug"], values["renderer_debug"]),
+                         ("true", "true"))
+        self.assertNotIn("ffnx_debug_logging", values)
 
     def test_ffnx_toml_takes_the_values_and_keeps_its_layout(self):
         text = ('# driver\r\nrenderer_backend = 0 # api\r\nshow_fps = false\r\n'
