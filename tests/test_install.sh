@@ -34,6 +34,8 @@ fixture() {
   export DROIDDECK_APPS_DIR=$T/opt/droiddeck-apps
   export DROIDDECK_BIN=$DD_BIN DROIDDECK_PROTON_EXTRA=$REPO/tests/stubs/droiddeck-proton-extra
   export FFNX_API=file://$REPO/tests/fixtures/ffnx
+  # A developer's local assets/ffnx must not change what these tests exercise.
+  export SEVENTHDROID_FFNX_DIR=$T/ffnx-bundle
   export SEVENTHDROID_BACKUP_DIR=$T/backups SEVENTHDROID_LOGS_DIR=$T/logs DROIDDECK_LOG_DIR=$T/ddlogs REDACT_ROOT=$T
   unset STUB_PROTON_EXTRA_FAIL DROIDDECK_STEAM_SHORTCUTS STUB_INNO_LAYOUT
   mkdir -p "$STEAM_ROOT/steamapps" "$DROIDDECK_APPS_DIR" "$STEAM_ROOT/config" "$STEAM_ROOT/userdata/12345/config"
@@ -110,6 +112,21 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
 ' "$XDG_CACHE_HOME/7thdroid/FFNx-Steam-v1.25.2.0.zip" || exit 2
 }
 
+# ffnx_bundle_fixture VARIANT [TAG] - a minimal extracted FFNx bundle in this fixture's home.
+ffnx_bundle_fixture() {
+  local variant=$1 tag=${2:-1.25.2} dir=$SEVENTHDROID_FFNX_DIR/$1
+  mkdir -p "$dir/shaders"
+  case $variant in
+    FFNx-FF7_1998) echo 'bundled 1998 driver' > "$dir/FFNx.dll" ;;
+    FFNx-Steam) echo 'bundled steam driver' > "$dir/AF3DN.P" ;;
+  esac
+  echo 'bundled api' > "$dir/FFNx_steam_api.dll"
+  echo 'bundled shader' > "$dir/shaders/a.bin"
+  echo 'bundled debug symbols' > "$dir/FFNx.pdb"
+  printf 'renderer_backend = 0\nbundle_key = true\n' > "$dir/FFNx.toml"
+  printf '{"tag":"%s"}\n' "$tag" > "$SEVENTHDROID_FFNX_DIR/version.json"
+}
+
 # old_ffnx DIR - FFNx 1.24 as 7th Heaven 4.5 installed it on the first Play: steam_api.dll, not
 # FFNx_steam_api.dll.
 old_ffnx() {
@@ -170,14 +187,14 @@ windowed_start() {
   printf '%s\n' "$@" > "$T/answers"
   rm -f "$T/answers.n" "$pidfile"
   : > "$T/ui.log"
+  # shellcheck disable=SC2016 # $$ and $1 expand in the inner bash
   SEVENTHDROID_UI_HELPER=$REPO/tests/stubs/ui-helper STUB_UI_LOG=$T/ui.log STUB_UI_ANSWERS=$T/answers SEVENTHDROID_APPIMAGE=1 \
     setsid bash -c 'echo $$ > "$1"; shift; exec bash "$@"' - "$pidfile" "$REPO/$script" "${ARGS[@]}" \
     < /dev/null > "$T/out.log" 2>&1 &
-  WINDOWED_WRAPPER=$!
   local i=0
   while [ ! -s "$pidfile" ] && [ $i -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
   [ -s "$pidfile" ] || { echo "the task did not start" >&2; return 1; }
-  echo "$(cat "$pidfile")"
+  cat "$pidfile"
 }
 
 # stop_task PID - what the app's Cancel does: stop the task and everything it started.
@@ -1010,6 +1027,81 @@ windowed 7thdroid.sh
 check "play stops when FFNx can't be updated" test $? -ne 0
 check "says why" grep -qF 'FFNx could not be installed or updated' "$T/ui.log"
 check "the game is not started" bash -c "! grep -q $'^waitforexitandrun' '$STUB_LOG'"
+cleanup
+
+echo "FFNx installs from the bundled copy with the network off"
+fixture
+steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
+check "installer succeeds" installer
+CD=$(own_prefix)
+GAME="$CD/pfx/drive_c/FINAL FANTASY VII"
+ffnx_bundle_fixture FFNx-Steam
+export FFNX_API=file://$T/nowhere
+check "install-ffnx succeeds offline" bash -c "bash '$REPO/7thdroid.sh' --install-ffnx --yes > '$T/out.log' 2>&1"
+check "says the bundled copy was used" grep -q 'Using the bundled FFNx 1.25.2' "$T/out.log"
+check "the bundle's driver is installed" grep -qx 'bundled steam driver' "$GAME/AF3DN.P"
+check "the bundle's API is installed" grep -qx 'bundled api' "$GAME/FFNx_steam_api.dll"
+check "the bundle's subfolders are unpacked" test -f "$GAME/shaders/a.bin"
+check "the bundle's PDB is skipped" test ! -e "$GAME/FFNx.pdb"
+check "status reports the bundled tag and a current FFNx" bash -c "bash '$REPO/7thdroid.sh' --status | python3 -c 'import json, sys; d = json.load(sys.stdin); assert d[\"ffnx_bundle_tag\"] == \"1.25.2\", d; assert d[\"ffnx_state\"] == \"current\", d; assert d[\"ffnx_installed\"], d'"
+check "the Steam launcher copy has no FFNx bundle" bash -c "bash '$REPO/7thdroid.sh' --steam-shortcut --yes > '$T/out.log' 2>&1 && test ! -e '$T/.local/share/7thdroid/7thdroid/assets/ffnx'"
+
+echo "Update FFNx downloads the newest stable release"
+export FFNX_API=file://$REPO/tests/fixtures/ffnx
+ffnx_download
+check "update-ffnx succeeds" bash -c "bash '$REPO/7thdroid.sh' --update-ffnx --yes > '$T/out.log' 2>&1"
+check "the downloaded driver replaced the bundled one" grep -qx 'FFNx 1.25.2' "$GAME/AF3DN.P"
+check "the update says what it installed" grep -q 'Updated FFNx in .* to 1.25.2' "$T/out.log"
+cleanup
+
+echo "Play repairs an old FFNx from the bundle with the network off"
+fixture
+steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
+check "installer succeeds" installer
+CD=$(own_prefix)
+GAME="$CD/pfx/drive_c/FINAL FANTASY VII"
+old_ffnx "$GAME"
+ffnx_bundle_fixture FFNx-Steam
+export FFNX_API=file://$T/nowhere
+check "play with an old FFNx uses the bundle" play
+check "the bundled driver replaced the old one" grep -qx 'bundled steam driver' "$GAME/AF3DN.P"
+check "the FFNx settings were kept" grep -q '^renderer_backend = 5' "$GAME/FFNx.toml"
+cleanup
+
+echo "Cancel during install-ffnx removes its temporary files"
+fixture
+steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
+check "installer succeeds" installer
+CD=$(own_prefix)
+GAME="$CD/pfx/drive_c/FINAL FANTASY VII"
+ffnx_bundle_fixture FFNx-Steam
+mkdir -p "$T/shim"
+cat > "$T/shim/python3" <<'EOF'
+#!/bin/bash
+case " $* " in
+  *ffnx.py*install*)
+    : > "$FFNX_PARTIAL"
+    : > "$FFNX_STARTED"
+    sleep 60
+    ;;
+esac
+exec /usr/bin/python3 "$@"
+EOF
+chmod +x "$T/shim/python3"
+export FFNX_STARTED=$T/ffnx-install-started FFNX_PARTIAL="$GAME/AF3DN.P.7thdroid"
+PATH=$T/shim:$PATH
+ARGS=(--install-ffnx --yes)
+TASK_PID=$(windowed_start 7thdroid.sh)
+check "the FFNx install starts" wait_file "$FFNX_STARTED" 20
+stop_task "$TASK_PID"
+check "the task stops" wait_gone "$TASK_PID" 30
+check "the log says it was cancelled" wait_text "$T/out.log" "Cancelled." 10
+check "no FFNx temporary file is left" test ! -e "$FFNX_PARTIAL"
+check "the driver is not half installed" test ! -e "$GAME/AF3DN.P"
+PATH=${PATH#"$T/shim:"}
+unset FFNX_STARTED FFNX_PARTIAL
+check "a retry succeeds" bash -c "bash '$REPO/7thdroid.sh' --install-ffnx --yes > '$T/out.log' 2>&1"
+check "the retry installed the bundle" grep -qx 'bundled steam driver' "$GAME/AF3DN.P"
 cleanup
 
 echo "Backup and restore: 2026 release copied into the prefix, with mods"

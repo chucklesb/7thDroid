@@ -55,6 +55,8 @@ CD_DISCS=() CD_DRIVES=() CD_INSTALL='' CD_PLAY=() CD_MISSING=() ASSEMBLED_1998='
 while [ $# -gt 0 ]; do
   case $1 in
     --install) TASK=install ;;
+    --install-ffnx) TASK=install-ffnx ;;
+    --update-ffnx) TASK=update-ffnx ;;
     --assemble-1998) TASK=assemble-1998 ;;
     --steam-shortcut) TASK='steam-shortcut' ;;
     --uninstall) TASK=uninstall ;;
@@ -110,6 +112,8 @@ esac
 start_log
 case $TASK in
   install) title="Installing" ;;
+  install-ffnx) title="Installing FFNx" ;;
+  update-ffnx) title="Updating FFNx" ;;
   uninstall) title="Uninstalling" ;;
   backup) title="Backing up" ;;
   restore) title="Restoring a backup" ;;
@@ -156,6 +160,16 @@ case $TASK in
     uninstall && ui_done "$APP_NAME's install is removed. Your FF7 game files were not touched.${BACKUP_FILE:+
 
 Your backup is $BACKUP_FILE. Install again to restore it.}" ;;
+  install-ffnx)
+    load_state || die "No earlier install found ($STATE_FILE). Install first."
+    [ "$COMPATDATA" = "$DEDICATED" ] || die "The last install was made by an older $APP_NAME. Run Update or repair once."
+    ensure_ffnx "$COMPATDATA" || die "FFNx could not be installed. See the log."
+    ui_done "FFNx is installed and ready." ;;
+  update-ffnx)
+    load_state || die "No earlier install found ($STATE_FILE). Install first."
+    [ "$COMPATDATA" = "$DEDICATED" ] || die "The last install was made by an older $APP_NAME. Run Update or repair once."
+    update_ffnx "$COMPATDATA" || die "FFNx could not be updated. See the log."
+    ui_done "FFNx was updated to the newest stable release." ;;
   steam-shortcut)
     load_state || die "No earlier install found ($STATE_FILE). Install first."
     [ "$COMPATDATA" = "$DEDICATED" ] || die "The last install was made by an older $APP_NAME. Run Update or repair once."

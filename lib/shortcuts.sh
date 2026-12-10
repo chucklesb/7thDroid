@@ -33,10 +33,17 @@ copy_launcher_tree() {
     info "Would install $APP_NAME's launcher into $dest."
     return 0
   fi
+  local entry
   run mkdir -p "$dest"
   run rm -rf -- "$dest/lib" "$dest/assets"
   run cp -a -- "$LIB_DIR" "$dest/lib"
-  run cp -a -- "$ASSETS_DIR" "$dest/assets"
+  # The Steam entry only runs the app; Play uses the FFNx already in the game folder. Copying the
+  # bundled driver here would duplicate ~88 MB on the device for no benefit, so skip it.
+  run mkdir -p "$dest/assets"
+  for entry in "$ASSETS_DIR"/*; do
+    [ "$(basename "$entry")" = ffnx ] && continue
+    run cp -a -- "$entry" "$dest/assets/"
+  done
   run cp -f -- "$SELF" "$dest/7thdroid.sh"
   run cp -f -- "$ROOT_DIR/VERSION" "$dest/VERSION"
   run find "$dest" -type d -name __pycache__ -prune -exec rm -rf -- {} +

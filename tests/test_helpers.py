@@ -247,6 +247,67 @@ class FfnxTest(unittest.TestCase):
         self.touch("FFNx_steam_api.dll")
         self.assertEqual(self.driver()[1], "current")
 
+    def release_folder(self):
+        source = os.path.join(self.dir.name, "release")
+        os.makedirs(os.path.join(source, "shaders"))
+        with open(os.path.join(source, "shaders", "a.bin"), "wb") as f:
+            f.write(b"shader")
+        with open(os.path.join(source, "AF3DN.P"), "wb") as f:
+            f.write(b"driver")
+        with open(os.path.join(source, "FFNx_steam_api.dll"), "wb") as f:
+            f.write(b"api")
+        with open(os.path.join(source, "FFNx.pdb"), "wb") as f:
+            f.write(b"debug symbols")
+        with open(os.path.join(source, "FFNx.toml"), "w", newline="") as f:
+            f.write("renderer_backend = 0\nnew_key = true\n")
+        return source
+
+    def test_install_from_a_folder_skips_debug_symbols_and_keeps_settings(self):
+        with open(self.toml, "w", newline="") as f:
+            f.write("renderer_backend = 5\n")
+        source = self.release_folder()
+        result = self.tool("install", source, self.game)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(self.game, "shaders", "a.bin")))
+        self.assertTrue(os.path.isfile(os.path.join(self.game, "FFNx_steam_api.dll")))
+        self.assertFalse(os.path.exists(os.path.join(self.game, "FFNx.pdb")))
+        self.assertIn("renderer_backend = 5", self.read())
+        self.assertIn("new_key = true", self.read())
+        self.assertTrue(os.path.isfile(self.toml + ".7thdroid-bak"))
+
+    def test_install_from_a_zip_skips_debug_symbols(self):
+        import zipfile
+        archive = os.path.join(self.dir.name, "FFNx-Steam.zip")
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr("AF3DN.P", b"driver")
+            z.writestr("FFNx_steam_api.dll", b"api")
+            z.writestr("FFNx.pdb", b"debug symbols")
+            z.writestr("shaders/a.bin", b"shader")
+        result = self.tool("install", archive, self.game)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(self.game, "shaders", "a.bin")))
+        self.assertFalse(os.path.exists(os.path.join(self.game, "FFNx.pdb")))
+
+    def test_install_rejects_a_symlink_in_a_folder(self):
+        source = self.release_folder()
+        try:
+            os.symlink(os.path.join(self.dir.name, "outside"), os.path.join(source, "link"))
+        except OSError:
+            self.skipTest("no symlinks here")
+        result = self.tool("install", source, self.game)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("symbolic link", result.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.dir.name, "outside")))
+
+    def test_install_copy_order_puts_the_driver_and_api_last(self):
+        ffnx = load_lib("ffnx")
+        names = ["shaders/a.bin", "FFNx_steam_api.dll", "AF3DN.P", "FFNx.toml",
+                 "FFNx.pdb", "COPYING.TXT"]
+        ordered = sorted(names, key=ffnx._order)
+        self.assertLess(ordered.index("shaders/a.bin"), ordered.index("AF3DN.P"))
+        self.assertLess(ordered.index("FFNx.toml"), ordered.index("AF3DN.P"))
+        self.assertEqual(ordered[-2:], ["AF3DN.P", "FFNx_steam_api.dll"])
+
     def test_set_applies_only_existing_keys(self):
         import json
         updates = os.path.join(self.dir.name, "flags.json")

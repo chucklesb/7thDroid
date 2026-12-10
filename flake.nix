@@ -17,6 +17,8 @@
               || rel == "lib" || pkgs.lib.hasPrefix "lib/" rel
               || rel == "assets" || pkgs.lib.hasPrefix "assets/" rel
               || rel == "tests" || pkgs.lib.hasPrefix "tests/" rel)
+             # The FFNx bundle is fetched by packaging/fetch-ffnx.py; the loader build never uses it.
+             && rel != "assets/ffnx" && !(pkgs.lib.hasPrefix "assets/ffnx/" rel)
              # A `make` run on this machine leaves host binaries in loader/build. A `path:` flake
              # copies ignored files too, and make would treat them as up to date in the sandbox.
              && rel != "loader/build" && !(pkgs.lib.hasPrefix "loader/build/" rel);

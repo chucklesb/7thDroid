@@ -59,6 +59,18 @@ class PrefsTest(unittest.TestCase):
         stored.set("speedhack_max", 4.0)
         self.assertEqual(stored.get("speedhack_step"), prefs.SPEEDHACK_STEP)
 
+    def test_app_flags_stay_out_of_ffnx_values(self):
+        stored = prefs.Prefs(self.path)
+        self.assertFalse(stored.get("setup_later"))
+        self.assertFalse(stored.get("setup_steam_skipped"))
+        stored.set("setup_later", True)
+        stored.set("setup_steam_skipped", True)
+        again = prefs.Prefs(self.path)
+        self.assertTrue(again.get("setup_later"))
+        self.assertTrue(again.get("setup_steam_skipped"))
+        self.assertNotIn("setup_later", again.ffnx_values())
+        self.assertNotIn("setup_steam_skipped", again.ffnx_values())
+
     def test_ffnx_values_leave_out_the_apps_own_settings(self):
         stored = prefs.Prefs(self.path)
         stored.set("window_mode", "borderless")

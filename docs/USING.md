@@ -6,6 +6,23 @@ cancels or goes back, **LB/RB** or **L2/R2** switch tabs, and the right stick sc
 back returns to the tab and item you left, and **B** on a tab asks before exiting. The window follows
 the session's shape, landscape or portrait, at any resolution.
 
+## First run
+
+The first time 7thDroid opens it shows **Set up 7thDroid**, a four-step checklist:
+
+1. **FINAL FANTASY VII** — choose your copy or the 1998 discs. This is the only step that blocks
+   everything else.
+2. **FFNx** — installed from the copy bundled in the AppImage, so it works with the network off.
+   The page names the bundled version.
+3. **Mod catalogs** — fetches the subscribed catalogs once. If the network is off, use **Retry** or
+   continue; **Catalogs > Refresh catalogs** does it later.
+4. **Steam shortcut** — optional. It adds 7thDroid to Steam's library; **Not now** skips it and can
+   be undone with **Manage > Add to Steam**.
+
+The page resumes at the first unfinished step after the app is closed. **Later** leaves setup without
+blocking Play and puts a **Finish setup** row on the Play tab. The game and FFNx steps can be
+cancelled like any other install.
+
 ## Play
 
 **Play with mods** starts FINAL FANTASY VII with the current profile; **Play without mods** starts it
@@ -74,6 +91,8 @@ the next install starts from a clean state.
 - **Update or repair** runs the installer again over the install, refreshing 7thDroid's files and
   settings. A game already in the prefix is kept as it is; uninstall first to replace it, including to
   assemble the 1998 discs from scratch.
+- **Update FFNx** downloads the newest stable FFNx driver and installs it, keeping your FFNx settings.
+  The copy bundled in the AppImage is used for setup and repairs; this is the explicit update path.
 - **Add to Steam** adds 7thDroid to Steam's library (Steam copies of FF7).
 - **Back up**, **Restore a backup** and **Uninstall**.
 

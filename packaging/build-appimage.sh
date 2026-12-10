@@ -35,8 +35,45 @@ rm -rf build
 mkdir -p build/AppDir/share/7thdroid dist
 APPDIR=build/AppDir
 
-# The AppDir: AppRun, the tile's .desktop and icon, and the scripts.
+# FFNx: the build resolves the newest stable release unless FFNX_DIR points at a prepared tree.
+# The fetch leaves out FFNx.pdb and writes version.json/NOTICE.txt beside the two variants.
+FFNX_DIR=${FFNX_DIR:-}
+if [ -z "$FFNX_DIR" ]; then
+  FFNX_DIR=assets/ffnx
+  command -v python3 >/dev/null 2>&1 || { echo "python3 is needed to fetch FFNx." >&2; exit 1; }
+  if [ "${FFNX_OFFLINE:-0}" = 1 ]; then
+    python3 packaging/fetch-ffnx.py --dest "$FFNX_DIR" --offline
+  else
+    python3 packaging/fetch-ffnx.py --dest "$FFNX_DIR"
+  fi
+fi
+for file in "$FFNX_DIR/version.json" "$FFNX_DIR/FFNx-FF7_1998/FFNx.dll" \
+            "$FFNX_DIR/FFNx-FF7_1998/FFNx_steam_api.dll" "$FFNX_DIR/FFNx-FF7_1998/FFNx.toml" \
+            "$FFNX_DIR/FFNx-Steam/AF3DN.P" "$FFNX_DIR/FFNx-Steam/FFNx_steam_api.dll" \
+            "$FFNX_DIR/FFNx-Steam/FFNx.toml"; do
+  [ -f "$file" ] || { echo "The FFNx bundle is incomplete: $file is missing." >&2; exit 1; }
+done
+if find "$FFNX_DIR" -iname 'FFNx.pdb' -print -quit | grep -q .; then
+  echo "FFNx.pdb must not be bundled." >&2
+  exit 1
+fi
+ffnx_tag=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["tag"])' "$FFNX_DIR/version.json") \
+  || { echo "The FFNx version.json is unreadable." >&2; exit 1; }
+ffnx_1998=$(sha256sum "$FFNX_DIR/FFNx-FF7_1998/FFNx.dll" | cut -d' ' -f1)
+ffnx_steam=$(sha256sum "$FFNX_DIR/FFNx-Steam/AF3DN.P" | cut -d' ' -f1)
+echo "FFNx: $ffnx_tag ($(du -sh "$FFNX_DIR" | cut -f1) of bundle)"
+if [ "$ffnx_1998" != "$ffnx_steam" ]; then
+  echo "Note: the FFNx drivers differ between variants; the image will be about 17 MB larger." >&2
+fi
+
+# The AppDir: AppRun, the tile's .desktop and icon, the scripts and FFNx.
 cp -r 7thdroid.sh lib assets LICENSE README.md VERSION "$APPDIR/share/7thdroid/"
+case $FFNX_DIR in
+  assets/ffnx|./assets/ffnx) ;;
+  *)
+    rm -rf "$APPDIR/share/7thdroid/assets/ffnx"
+    cp -a "$FFNX_DIR" "$APPDIR/share/7thdroid/assets/ffnx" ;;
+esac
 
 # The native mod loader is a 32-bit dinput.dll that Nix builds (flake.nix); it is not in git. Use
 # $LOADER_DLL or assets/loader/dinput.dll if there is one, and build it otherwise.
@@ -48,6 +85,8 @@ if [ ! -f "$LOADER_DLL" ]; then
 fi
 [ "$(head -c 2 "$LOADER_DLL")" = MZ ] || { echo "$LOADER_DLL is not a Windows DLL." >&2; exit 1; }
 mkdir -p "$APPDIR/share/7thdroid/assets/loader"
+# assets/loader/dinput.dll may already have been copied from a source checkout, read-only.
+rm -f "$APPDIR/share/7thdroid/assets/loader/dinput.dll"
 cp "$LOADER_DLL" "$APPDIR/share/7thdroid/assets/loader/dinput.dll"
 find "$APPDIR" -name __pycache__ -type d -prune -exec rm -rf {} +
 cp packaging/AppRun "$APPDIR/AppRun"
@@ -77,6 +116,7 @@ echo "$RUNTIME_SHA256  build/runtime" | sha256sum -c - >/dev/null \
   || { echo "The runtime from $RUNTIME_URL doesn't have the pinned SHA-256." >&2; exit 1; }
 cat build/runtime build/image.sqfs > "dist/$OUTNAME"
 chmod 755 "dist/$OUTNAME"
+cp "$FFNX_DIR/version.json" dist/FFNx-version.json
 
 # Smoke test: unpack it as DroidDeck does when its own runtime can't (always, without proot):
 # unsquashfs at the end of the ELF runtime, and 7-Zip.
@@ -98,6 +138,14 @@ grep -qx "Name=$APP_TITLE" "$root"/*.desktop || { echo "the AppImage is not name
 find "$root" -maxdepth 8 -name "$ICON_NAME.png" | grep -q . || { echo "no $ICON_NAME.png in the AppImage" >&2; exit 1; }
 [ -z "$(find "$root" -type f -links +1)" ] || { echo "the image has hard links" >&2; exit 1; }
 [ -s "$root/share/7thdroid/assets/loader/dinput.dll" ] || { echo "the mod loader is not in the AppImage" >&2; exit 1; }
+[ -s "$root/share/7thdroid/assets/ffnx/FFNx-FF7_1998/FFNx.dll" ] \
+  || { echo "the 1998 FFNx bundle is not in the AppImage" >&2; exit 1; }
+[ -s "$root/share/7thdroid/assets/ffnx/FFNx-Steam/AF3DN.P" ] \
+  || { echo "the Steam FFNx bundle is not in the AppImage" >&2; exit 1; }
+[ -s "$root/share/7thdroid/assets/ffnx/NOTICE.txt" ] \
+  || { echo "the FFNx notice is not in the AppImage" >&2; exit 1; }
+[ -z "$(find "$root/share/7thdroid/assets/ffnx" -iname 'FFNx.pdb' -print -quit)" ] \
+  || { echo "FFNx.pdb is in the AppImage" >&2; exit 1; }
 bash "$root/share/7thdroid/7thdroid.sh" --help >/dev/null
 python3 -c 'import ast, sys
 for path in sys.argv[1:]:
@@ -109,4 +157,8 @@ if command -v 7z >/dev/null 2>&1; then
     echo "Note: 7-Zip can't unpack it (DroidDeck tries unsquashfs first, which can)." >&2
   fi
 fi
-echo "Built dist/$OUTNAME ($(wc -c < "dist/$OUTNAME") bytes)"
+size=$(wc -c < "dist/$OUTNAME" | tr -d ' ')
+echo "Built dist/$OUTNAME ($size bytes)"
+if [ "$size" -gt 41943040 ]; then
+  echo "Note: the AppImage is larger than 40 MB; check whether the FFNx debug symbols slipped in." >&2
+fi

@@ -38,7 +38,7 @@ stop_prefix_programs() {
 # cancel_cleanup - the signal trap's work: stop what this run started and undo what it made, while
 # leaving an earlier install exactly as it was. The app has already stopped the task's processes.
 cancel_cleanup() {
-  case ${TASK:-} in install|assemble-1998) ;; *) return 0 ;; esac
+  case ${TASK:-} in install|install-ffnx|update-ffnx|assemble-1998) ;; *) return 0 ;; esac
   [ "$WINE_STARTED" = 1 ] && stop_prefix_programs "${COMPATDATA:-$DEDICATED}"
   remove_path "$DISC_UNPACK"
   remove_path "$GOG_STAGING"

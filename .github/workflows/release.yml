@@ -81,11 +81,17 @@ jobs:
       - name: Build the mod loader
         run: echo "LOADER_DLL=$(nix build path:.#dinput --no-link --print-out-paths)/dinput.dll" >> "$GITHUB_ENV"
       - name: Build the AppImage
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # Set this repository variable to pin a known-good FFNx instead of the latest stable.
+          FFNX_TAG: ${{ vars.FFNX_TAG }}
         run: /bin/sh packaging/build-appimage.sh
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: AppImage-aarch64
-          path: dist/*.AppImage
+          path: |
+            dist/*.AppImage
+            dist/FFNx-version.json
 
   release:
     if: >-
@@ -143,6 +149,11 @@ jobs:
               printf '\n'
               awk -v head="## [$VERSION]" 'index($0, head) == 1 { found = 1 } found && /^## \[/ && index($0, head) != 1 { exit } found' CHANGELOG.md
             } >> notes.md
+          fi
+          if [ -f dist/FFNx-version.json ]; then
+            ffnx_tag=$(python3 -c 'import json; print(json.load(open("dist/FFNx-version.json"))["tag"])')
+            ffnx_source=$(python3 -c 'import json; print(json.load(open("dist/FFNx-version.json"))["source"])')
+            printf '\nBundled FFNx: %s (GPL-3.0, source: %s)\n' "$ffnx_tag" "$ffnx_source" >> notes.md
           fi
           gh release create "$tag" dist/*.AppImage --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "7thDroid $tag" --notes-file notes.md "${extra[@]}"

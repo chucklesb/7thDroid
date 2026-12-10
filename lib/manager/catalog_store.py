@@ -188,6 +188,20 @@ class CatalogStore:
     def sources(self):
         return self._read_index()["sources"]
 
+    def has_cache(self):
+        """True when at least one subscribed catalog has a non-empty cached copy."""
+        for entry in self.sources():
+            try:
+                if os.path.getsize(self._source_file(entry)) > 0:
+                    return True
+            except OSError:
+                pass
+        return False
+
+    def last_success(self):
+        """The newest LastSuccessfulCheck in the index, or an empty string."""
+        return max((entry.get("last_success", "") for entry in self.sources()), default="")
+
     def _source_file(self, entry):
         return os.path.join(self.folder, entry.get("file", ""))
 

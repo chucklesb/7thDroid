@@ -190,7 +190,11 @@ class CatalogStoreTest(unittest.TestCase):
         return Subscription(name=name, url=url)
 
     def test_refresh_caches_and_loads_without_network(self):
+        self.assertFalse(self.store.has_cache())
+        self.assertEqual(self.store.last_success(), "")
         result = self.store.refresh([self.subscription()], fetcher=self.fetcher)
+        self.assertTrue(self.store.has_cache())
+        self.assertTrue(self.store.last_success())
         self.assertEqual(self.requests, ["https://example.com/catalog.xml"])
         self.assertEqual(result.fetched, ["Example"])
         self.assertEqual(result.failed, [])

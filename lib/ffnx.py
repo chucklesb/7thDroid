@@ -4,7 +4,7 @@
     ffnx.py settings SETTINGS_XML DRIVE_C STEAM
     ffnx.py exists SETTINGS_XML DRIVE_C
     ffnx.py driver SETTINGS_XML DRIVE_C
-    ffnx.py install ZIP FOLDER
+    ffnx.py install SOURCE FOLDER
     ffnx.py merge NEW OLD
     ffnx.py set TOML JSON
     ffnx.py path SETTINGS_XML DRIVE_C TAG
@@ -21,8 +21,10 @@ exists - only checks for that FFNx.toml (exit 0, or 3).
 driver - prints FOLDER, STATE and ASSET_PREFIX, tab-separated. STATE is none (no FFNx yet),
   old (no FFNx_steam_api.dll: FFNx 1.24 or older, which 7th Heaven 4.6 refuses to launch) or current.
   ASSET_PREFIX names the FFNx release zip that fits.
-install - unpacks an FFNx release into FOLDER as 7th Heaven's updater does, then gives the new
-  FFNx.toml the values the old one had, for every key both have. The old file is kept beside it.
+install - unpacks an FFNx release zip, or copies an extracted release folder, into FOLDER. FFNx.pdb
+  (debug symbols) is left out. The new FFNx.toml keeps the values the old one had, for every key
+  both have, and the old file is kept beside it. The driver and FFNx_steam_api.dll are copied last,
+  so an interrupted install never looks current.
 merge - gives NEW (an FFNx.toml) the values of OLD in the same way.
 set - applies the JSON object of key -> value/list to an existing FFNx.toml. Only keys already
   in the file are changed, like 7th Heaven's FFNxConfigManager.HasKey check.
@@ -179,33 +181,103 @@ def write(path, text):
     os.replace(path + ".7thdroid", path)
 
 
-def install(archive, folder):
+def _skip(relative):
+    """FFNx.pdb is 160 MB of debug symbols; nothing at runtime reads it."""
+    return os.path.basename(relative).casefold() == "ffnx.pdb"
+
+
+def _order(relative):
+    """Common files first, the driver next and FFNx_steam_api.dll last.
+
+    `driver` calls a folder current only when both the driver and FFNx_steam_api.dll exist, so a
+    cancelled install that got as far as the driver still looks old and is retried."""
+    name = os.path.basename(relative).casefold()
+    if name == "ffnx_steam_api.dll":
+        return (2, relative)
+    if name in ("ffnx.dll", "af3dn.p"):
+        return (1, relative)
+    return (0, relative)
+
+
+def _copy(source, target):
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with source as src, open(target + ".7thdroid", "wb") as dst:
+        while True:
+            chunk = src.read(1 << 20)
+            if not chunk:
+                break
+            dst.write(chunk)
+    os.replace(target + ".7thdroid", target)
+
+
+def _install_zip(archive, top):
+    with zipfile.ZipFile(archive) as z:
+        entries = [entry for entry in z.infolist() if not entry.is_dir()]
+        dirs = [entry for entry in z.infolist() if entry.is_dir()]
+        for entry in entries + dirs:
+            target = os.path.realpath(os.path.join(top, entry.filename))
+            if os.path.isabs(entry.filename) or not (target == top or target.startswith(top + os.sep)):
+                print("%s: %s is outside the game folder" % (archive, entry.filename), file=sys.stderr)
+                return 1
+        for entry in sorted(dirs, key=lambda entry: entry.filename):
+            os.makedirs(os.path.join(top, entry.filename), exist_ok=True)
+        for entry in sorted(entries, key=lambda entry: _order(entry.filename)):
+            if _skip(entry.filename):
+                continue
+            with z.open(entry) as source:
+                _copy(source, os.path.join(top, entry.filename))
+    return 0
+
+
+def _install_folder(source, top):
+    files = []
+    for root, folders, names in os.walk(source, followlinks=False):
+        for name in list(folders):
+            path = os.path.join(root, name)
+            if os.path.islink(path):
+                print("%s: %s is a symbolic link" % (source, path), file=sys.stderr)
+                return 1
+        for name in names:
+            path = os.path.join(root, name)
+            relative = os.path.relpath(path, source)
+            if os.path.islink(path):
+                print("%s: %s is a symbolic link" % (source, path), file=sys.stderr)
+                return 1
+            if not os.path.isfile(path):
+                print("%s: %s is not a regular file" % (source, path), file=sys.stderr)
+                return 1
+            files.append(relative)
+    for relative in files:
+        target = os.path.realpath(os.path.join(top, relative))
+        if os.path.isabs(relative) or not (target == top or target.startswith(top + os.sep)):
+            print("%s: %s is outside the game folder" % (source, relative), file=sys.stderr)
+            return 1
+    for relative in sorted(files, key=_order):
+        if _skip(relative):
+            continue
+        path = os.path.join(source, relative)
+        with open(path, "rb") as handle:
+            _copy(handle, os.path.join(top, relative))
+    return 0
+
+
+def install(source, folder):
     toml = os.path.join(folder, "FFNx.toml")
     old = None
     if os.path.isfile(toml):
         with open(toml, encoding="utf-8", errors="replace", newline="") as f:
             old = f.read()
     top = os.path.realpath(folder)
-    with zipfile.ZipFile(archive) as z:
-        entries = z.infolist()
-        for entry in entries:
-            target = os.path.realpath(os.path.join(top, entry.filename))
-            if os.path.isabs(entry.filename) or not (target == top or target.startswith(top + os.sep)):
-                print("%s: %s is outside the game folder" % (archive, entry.filename), file=sys.stderr)
-                return 1
-        for entry in entries:
-            target = os.path.join(top, entry.filename)
-            if entry.is_dir():
-                os.makedirs(target, exist_ok=True)
-                continue
-            os.makedirs(os.path.dirname(target), exist_ok=True)
-            with z.open(entry) as src, open(target + ".7thdroid", "wb") as dst:
-                while True:
-                    chunk = src.read(1 << 20)
-                    if not chunk:
-                        break
-                    dst.write(chunk)
-            os.replace(target + ".7thdroid", target)
+    os.makedirs(top, exist_ok=True)
+    if os.path.isdir(source):
+        status = _install_folder(source, top)
+    elif os.path.isfile(source):
+        status = _install_zip(source, top)
+    else:
+        print("%s: no such FFNx release" % source, file=sys.stderr)
+        return 1
+    if status != 0:
+        return status
     if old is not None and os.path.isfile(toml):
         write(toml + ".7thdroid-bak", old)
         with open(toml, encoding="utf-8", errors="replace", newline="") as f:

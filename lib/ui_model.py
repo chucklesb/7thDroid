@@ -45,9 +45,40 @@ def human_size(size):
 
 def cancel_words(args):
     """(button label, result title) for a task that can be cancelled; ("", "") for the others."""
+    if "--install-ffnx" in args:
+        return "Cancel FFNx install", "FFNx installation cancelled"
+    if "--update-ffnx" in args:
+        return "Cancel FFNx update", "FFNx update cancelled"
     if "--install" in args:
         return "Cancel installation", "Installation cancelled"
     return "", ""
+
+
+def setup_steps(status, catalogs_cached, steam_shortcut, steam_skipped):
+    """The four first-run steps as dictionaries; only steam is optional."""
+    return [
+        {"key": "game", "title": "FINAL FANTASY VII",
+         "done": bool(status.get("installed")), "optional": False},
+        {"key": "ffnx", "title": "FFNx",
+         "done": status.get("ffnx_state") == "current", "optional": False},
+        {"key": "catalogs", "title": "Mod catalogs",
+         "done": bool(catalogs_cached), "optional": False},
+        {"key": "steam", "title": "Steam shortcut",
+         "done": bool(steam_shortcut or steam_skipped), "optional": True},
+    ]
+
+
+def setup_required_done(steps):
+    """True when every step that is not optional is done."""
+    return all(step["done"] for step in steps if not step["optional"])
+
+
+def setup_next(steps):
+    """The first unfinished step, optional ones included, or None."""
+    for step in steps:
+        if not step["done"]:
+            return step
+    return None
 
 
 LOG_EXCERPT_LINES = 100

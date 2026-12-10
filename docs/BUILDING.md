@@ -13,6 +13,7 @@ On the build machine:
 - Linux with Bash and Python 3.
 - `git`, so the build can stamp the source date.
 - `curl`, for the pinned AppImage runtime.
+- Network access: the build downloads the pinned AppImage runtime and FFNx's latest stable release.
 - `mksquashfs` and `unsquashfs` from `squashfs-tools`.
 - `p7zip` (`7z`) for the second unpacking check.
 - A DroidDeck checkout for the test suite. It supplies the helper scripts that choose Proton and
@@ -94,17 +95,38 @@ as `0.2.0-beta.1` produces `dist/7thDroid-Canary-<version>-aarch64.AppImage` ins
 
 The script:
 
+- fetches FFNx's latest stable release, verifies both FF7 assets' SHA-256, and extracts them into
+  the git-ignored `assets/ffnx/` without `FFNx.pdb`;
 - copies `7thdroid.sh`, `lib/`, `assets/`, `README.md`, `LICENSE` and `VERSION` into the AppDir;
 - adds the mod loader as `assets/loader/dinput.dll`, from `LOADER_DLL`, else from `assets/loader/dinput.dll`,
   else built with `nix build path:.#dinput` (so Nix is needed unless one of the first two exists);
 - checks that the image contains no hard links and no ELF programs of its own;
-- builds a SquashFS image with fixed owner and timestamps, so the same sources give the same bytes;
+- builds a SquashFS image with fixed owner and timestamps, so the same sources and bundled FFNx
+  give the same bytes;
 - downloads the pinned `runtime-aarch64` from the AppImage type2-runtime release and verifies its
   SHA-256;
-- unpacks the result with `unsquashfs`, runs `7thdroid.sh --help`, parses every Python file, and
-  tries a second unpack with 7-Zip.
+- unpacks the result with `unsquashfs`, checks the FFNx bundle and that no PDB is present, runs
+  `7thdroid.sh --help`, parses every Python file, and tries a second unpack with 7-Zip.
 
 `build/` and `dist/` are ignored by git. The script replaces both.
+
+### FFNx in the AppImage
+
+`packaging/fetch-ffnx.py` resolves `releases/latest` (GitHub excludes drafts and pre-releases; the
+script asserts both), downloads `FFNx-FF7_1998` and `FFNx-Steam`, verifies the API's SHA-256 digest,
+and writes `assets/ffnx/version.json` and `NOTICE.txt`. `FFNx.pdb` is left out: it is 160 MB of debug
+symbols. The two variant drivers are the same bytes under different names, so SquashFS stores them
+once; the image grows by about 20 MB, not 133 MB.
+
+- `FFNX_TAG=1.25.2` pins a version (a reproducible build or a rollback). Without it, every build
+  uses the newest stable release.
+- `FFNX_DIR=/path/to/tree` uses an already-prepared bundle and skips the network. The directory must
+  have both variant folders, `version.json` and `NOTICE.txt`.
+- `FFNX_OFFLINE=1` reuses `assets/ffnx` without resolving latest. It fails if the tree is incomplete.
+
+The build records the resolved tag in `assets/ffnx/version.json` (and `dist/FFNx-version.json`), and
+the release notes name the bundled version. The runtime installer uses this copy first; the network
+is only used for **Manage > Update FFNx** or when the bundle is absent.
 
 ### Testing the AppImage on a device
 

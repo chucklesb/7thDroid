@@ -82,6 +82,7 @@ class App(ui_gtk.Window):
         self.task = None
         self.task_args = []
         self.task_done = None
+        self.task_failed = None
         self.cancel_timer = None
         self.menu_tab = 0
         self.menu_item = {}
@@ -97,6 +98,9 @@ class App(ui_gtk.Window):
         self.catalog_sort = "name"
         self.catalog_sort_desc = False
         self.catalog_refreshing = False
+        self.catalog_fetching = 0
+        self.catalog_generation = 0
+        self.catalog_next = None
         self.auto_update_queue = []
         self.auto_update_failed = set()
         self.control_edit = None
@@ -114,7 +118,7 @@ class App(ui_gtk.Window):
         if self.status.get("legacy"):
             self.migrate_install()
         self.startup_note = self.startup_note or self.auto_import()
-        self.show_menu()
+        self.show_start()
 
     # ---- status and tasks -------------------------------------------------------------------
 
@@ -145,7 +149,7 @@ class App(ui_gtk.Window):
         os.makedirs(state, exist_ok=True)
         return os.path.join(state, "app.log")
 
-    def start_task(self, args, on_success=None):
+    def start_task(self, args, on_success=None, on_failure=None):
         if self.task is not None:
             return
         if self.download is not None or self.catalog_refreshing:
@@ -173,6 +177,7 @@ class App(ui_gtk.Window):
         self.task = process.pid
         self.task_args = list(args)
         self.task_done = on_success
+        self.task_failed = on_failure
         self.cancelling = False
         self.show(self.waiting_page(), title=APP_NAME, activity=True)
         self.on_cancel = self.request_cancel
@@ -249,14 +254,23 @@ class App(ui_gtk.Window):
     def show_cancelled(self):
         _, title = ui_model.cancel_words(self.task_args)
         title = title or "Task cancelled"
-        done = self.button("Continue", lambda: self.show_menu(self.menu_tab), primary=True)
+        done = self.button("Continue", self.after_cancel, primary=True)
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.column(label(title, "page-title"),
                                     self.text_card("The task was stopped. You can start it again "
                                                    "when you like.")), True, True, 0)
         page.pack_start(self.column(self.buttons(done), scroll=False), False, False, 0)
         self.show(page, title=APP_NAME, focus=done)
-        self.on_cancel = lambda: self.show_menu(self.menu_tab)
+        self.on_cancel = self.after_cancel
+
+    def after_cancel(self):
+        """A cancelled setup step goes back to the checklist; others return to the menu."""
+        if "--update-ffnx" in self.task_args:
+            self.show_menu(self.menu_tab)
+        elif self.setup_needed():
+            self.show_setup()
+        else:
+            self.show_menu(self.menu_tab)
 
     def drain_replies(self):
         """Drop replies a previous task died before reading, so the next one isn't confused."""
@@ -289,11 +303,12 @@ class App(ui_gtk.Window):
         except Exception:
             pass
         if cancelled:
-            self.task_done = None
+            self.task_done = self.task_failed = None
             self.refresh()
             self.show_cancelled()
             return
         callback, self.task_done = self.task_done, None
+        failure, self.task_failed = self.task_failed, None
         if code == 0 and callback is not None:
             try:
                 callback()
@@ -301,6 +316,15 @@ class App(ui_gtk.Window):
                 import traceback
                 traceback.print_exc()
                 self.refresh()
+                self.show_menu(self.menu_tab)
+            return
+        if code != 0 and failure is not None:
+            self.refresh()
+            try:
+                failure(code)
+            except Exception:
+                import traceback
+                traceback.print_exc()
                 self.show_menu(self.menu_tab)
             return
         self.refresh()
@@ -322,6 +346,224 @@ class App(ui_gtk.Window):
         self.show(page, title=APP_NAME, focus=stay)
         self.on_cancel = lambda: self.show_menu(self.menu_tab or 0)
 
+    # ---- first-run setup --------------------------------------------------------------------
+
+    def show_start(self):
+        if self.setup_needed():
+            self.show_setup()
+        else:
+            self.show_menu()
+
+    def setup_steps(self):
+        return ui_model.setup_steps(
+            self.status, self.catalogs_done(), bool(self.status.get("steam_shortcut")),
+            prefs.Prefs().get("setup_steam_skipped"))
+
+    def catalogs_cached(self):
+        try:
+            return self.catalog_cache().has_cache()
+        except Exception:
+            return False
+
+    def catalogs_done(self):
+        """Cached catalogs, or no subscriptions at all: there is nothing to fetch."""
+        if self.catalogs_cached():
+            return True
+        try:
+            return not self.shop().settings.subscriptions
+        except (KeyError, workshop.WorkshopError, OSError):
+            return False
+
+    def setup_required_done(self):
+        return ui_model.setup_required_done(self.setup_steps())
+
+    def setup_needed(self):
+        if not self.status.get("installed"):
+            return True
+        if prefs.Prefs().get("setup_later"):
+            return False
+        return not self.setup_required_done()
+
+    def setup_summary(self):
+        steps = self.setup_steps()
+        required = [step for step in steps if not step["optional"]]
+        done = len([step for step in required if step["done"]])
+        return "%d of %d setup steps done" % (done, len(required))
+
+    def setup_detail(self, step):
+        key = step["key"]
+        if key == "game":
+            if step["done"]:
+                return "%s. Tap to update or repair." % (
+                    self.status.get("ff7_release") or "FINAL FANTASY VII is installed")
+            return "Choose your copy of FINAL FANTASY VII."
+        if key == "ffnx":
+            if not self.status.get("installed"):
+                return "Install the game first."
+            tag = self.status.get("ffnx_bundle_tag")
+            included = ("FFNx %s is included." % tag if tag else "The bundled FFNx is included.")
+            state = self.status.get("ffnx_state")
+            if state == "current":
+                return "Installed. " + included
+            if state == "old":
+                return "An older FFNx is installed; tap to update it. " + included
+            if self.status.get("ffnx_bundle"):
+                return "Not installed yet. " + included
+            return "Not installed yet; it will be downloaded."
+        if key == "catalogs":
+            if not self.status.get("installed"):
+                return "Install the game first."
+            if self.catalog_refreshing:
+                return "Fetching the catalogs…"
+            if self.catalogs_cached():
+                try:
+                    count = len(self.catalog_cache().sources())
+                    last = self.catalog_cache().last_success()
+                except Exception:
+                    count, last = 0, ""
+                detail = "%d subscribed catalog%s" % (count, "" if count == 1 else "s")
+                if last:
+                    detail += ", last fetched %s" % last.replace("T", " ")
+                return detail
+            if self.catalogs_done():
+                return "No subscriptions yet; add one under Catalogs > Subscriptions."
+            return "Download the mod catalogs so Catalogs can show mods."
+        if key == "steam":
+            if not self.status.get("installed"):
+                return "Install the game first."
+            if self.status.get("steam_shortcut"):
+                return "7thDroid is in Steam's library."
+            if not self.status.get("shortcuts_tool"):
+                return "DroidDeck's Steam shortcut helper is missing."
+            return "Optional: add 7thDroid to Steam for the overlay and achievements."
+        return ""
+
+    def setup_action(self, step):
+        key = step["key"]
+        if key == "game":
+            return self.setup_install_game
+        if key == "ffnx":
+            return self.setup_install_ffnx if self.status.get("installed") else None
+        if key == "catalogs":
+            return self.setup_fetch_catalogs if self.status.get("installed") else None
+        if key == "steam":
+            if (not self.status.get("installed") or step["done"]
+                    or not self.status.get("shortcuts_tool")):
+                return None
+            return self.setup_add_steam
+        return None
+
+    def show_setup(self, note=None):
+        self.refresh()
+        steps = self.setup_steps()
+        required_done = ui_model.setup_required_done(steps)
+        next_step = ui_model.setup_next(steps)
+        content = [label("Set up 7thDroid", "page-title"),
+                   label("FINAL FANTASY VII, FFNx and the mod catalogs. Only the game is required.",
+                         "muted")]
+        if self.status.get("status_error"):
+            content.append(self.hero("!", "Could not read the install",
+                                     self.status["status_error"], ready=False))
+        if note:
+            content.append(self.text_card(note))
+        for index, step in enumerate(steps, 1):
+            status = "Done" if step["done"] else (
+                "Optional" if step["optional"] else
+                ("Next" if step is next_step else "To do"))
+            title = "%d. %s" % (index, step["title"])
+            action = self.setup_action(step)
+            detail = self.setup_detail(step)
+            if action is None:
+                content.append(self.info_row(title, detail, value=status))
+            else:
+                content.append(self.row(title, action, detail=detail,
+                                        suffix=label(status, "value")))
+        primary = None
+        secondary = None
+        if not self.status.get("installed"):
+            primary = self.button("Install FINAL FANTASY VII", self.setup_install_game, primary=True)
+            content.append(self.buttons(primary))
+            content.append(self.buttons(self.button("Quit", self.quit)))
+        elif not required_done:
+            key = next((step["key"] for step in steps
+                        if not step["done"] and not step["optional"]), "")
+            if key == "ffnx":
+                primary = self.button("Install FFNx", self.setup_install_ffnx, primary=True)
+            elif key == "catalogs":
+                primary = self.button("Fetch catalogs", self.setup_fetch_catalogs, primary=True)
+            else:
+                primary = self.button("Continue setup", self.show_setup, primary=True)
+            secondary = self.button("Later", self.later_setup)
+            content.append(self.buttons(primary, secondary))
+        elif next_step is not None and next_step["key"] == "steam":
+            primary = self.button("Add to Steam", self.setup_add_steam, primary=True)
+            secondary = self.button("Not now", self.setup_skip_steam)
+            content.append(self.buttons(primary, secondary))
+        else:
+            primary = self.button("Play with mods", self.play, primary=True)
+            secondary = self.button("Go to 7thDroid", lambda: self.show_menu(0))
+            content.append(self.buttons(primary, secondary))
+        if self.log_available():
+            content.append(self.row("Save logs", self.save_logs,
+                                    detail="A redacted bundle in Documents/7thDroid Logs"))
+        self.show(self.column(*content), title=APP_NAME, focus=primary)
+        self.on_cancel = self.setup_cancel
+
+    def setup_cancel(self):
+        if self.status.get("installed"):
+            self.later_setup()
+        else:
+            self.confirm_quit()
+
+    def later_setup(self):
+        prefs.Prefs().set("setup_later", True)
+        self.show_menu(0)
+
+    def setup_finished(self):
+        prefs.Prefs().set("setup_later", False)
+        self.refresh()
+        self.show_setup()
+
+    def setup_failed(self, _code):
+        self.refresh()
+        self.show_setup(note="That setup step did not finish. The log has the details; you can "
+                             "try again or continue later.")
+
+    def setup_install_game(self):
+        self.start_task(["--install"], on_success=self.setup_finished,
+                        on_failure=self.setup_failed)
+
+    def setup_install_ffnx(self):
+        self.start_task(["--install-ffnx"], on_success=self.setup_finished,
+                        on_failure=self.setup_failed)
+
+    def setup_add_steam(self):
+        self.start_task(["--steam-shortcut"], on_success=self.setup_finished,
+                        on_failure=self.setup_failed)
+
+    def setup_skip_steam(self):
+        prefs.Prefs().set("setup_steam_skipped", True)
+        self.show_setup(note="The Steam entry is optional. You can add it later from Manage > "
+                             "Add to Steam.")
+
+    def setup_fetch_catalogs(self):
+        self.refresh_catalogs(next_page=self.setup_catalogs_finished, setup=True)
+
+    def setup_catalogs_finished(self, _store, result, error):
+        if error:
+            self.show_setup(note="Could not fetch the catalogs: %s. You can retry, or continue "
+                                 "and fetch them later from Catalogs." % error)
+        elif result is not None and result.failed:
+            self.show_setup(note="Fetched %d catalog%s; could not fetch: %s." % (
+                len(result.fetched), "" if len(result.fetched) == 1 else "s",
+                ", ".join(name for name, _message in result.failed)))
+        elif result is not None:
+            self.show_setup(note="Fetched %d catalog%s." % (
+                len(result.fetched), "" if len(result.fetched) == 1 else "s"))
+        else:
+            self.show_setup()
+        return False
+
     # ---- menu -------------------------------------------------------------------------------
 
     def tab_names(self):
@@ -330,6 +572,9 @@ class App(ui_gtk.Window):
         return ["Install", "Logs"]
 
     def show_menu(self, index=None):
+        if not self.status.get("installed"):
+            self.show_setup()
+            return
         if index is None:
             index = self.menu_tab or 0
         names = self.tab_names()
@@ -387,8 +632,11 @@ class App(ui_gtk.Window):
         content = [self.status_card(keep)]
         if self.startup_note:
             content.append(self.text_card(self.startup_note))
+        content += [self.buttons(modded, vanilla)]
+        if not self.setup_required_done():
+            content.append(self.menu_row(keep, "Finish setup", self.show_setup,
+                                         self.setup_summary()))
         content += [
-            self.buttons(modded, vanilla),
             self.section("Mods"),
             self.menu_row(keep, "Installed mods", self.show_installed, self.profile_detail()),
             self.menu_row(keep, "Profiles", self.show_profiles, self.profiles_detail()),
@@ -398,11 +646,17 @@ class App(ui_gtk.Window):
         return content
 
     def tab_manage(self, keep):
+        bundle = self.status.get("ffnx_bundle_tag")
+        ffnx_detail = "Download the newest stable FFNx driver"
+        if bundle:
+            ffnx_detail += " (bundled %s)" % bundle
         return [
             self.section("Install"),
             self.menu_row(keep, "Update or repair",
                           lambda: self.start_task(["--install"]),
                           "Run the installer again to refresh 7thDroid's files"),
+            self.menu_row(keep, "Update FFNx", lambda: self.start_task(["--update-ffnx"]),
+                          ffnx_detail),
             self.menu_row(keep, "Add to Steam", lambda: self.start_task(["--steam-shortcut"]),
                           "Play from Steam for the overlay and achievements"),
             self.section("Backup"),
@@ -2014,8 +2268,11 @@ class App(ui_gtk.Window):
         self.catalog_cache_store = None
         self.show_subscriptions(note="Added the subscription. Refresh the catalogs to fetch it.")
 
-    def refresh_catalogs(self):
+    def refresh_catalogs(self, next_page=None, setup=False):
         if self.catalog_refreshing:
+            if setup:
+                self.show_setup(note="A catalog fetch is already running. You can skip it and "
+                                     "try again when it finishes.")
             return
         if self.download is not None:
             self.show_message("A download is running",
@@ -2024,23 +2281,56 @@ class App(ui_gtk.Window):
             return
         self.refresh()
         if not self.status.get("installed"):
-            self.show_message("Catalogs", NOT_SET_UP)
+            if setup:
+                self.show_setup(note=NOT_SET_UP)
+            else:
+                self.show_message("Catalogs", NOT_SET_UP)
             return
         try:
             subscriptions = self.shop().settings.subscriptions
         except (KeyError, workshop.WorkshopError) as e:
-            self.show_message("Could not read the subscriptions", str(e))
+            if setup:
+                self.show_setup(note="Could not read the subscriptions: %s" % e)
+            else:
+                self.show_message("Could not read the subscriptions", str(e))
             return
         if not subscriptions:
-            self.show_subscriptions(note="Add a subscription first.")
+            if setup:
+                self.show_setup(note="No catalogs are subscribed. Add one under Catalogs > "
+                                     "Subscriptions.")
+            else:
+                self.show_subscriptions(note="Add a subscription first.")
             return
         self.catalog_refreshing = True
-        self.show_loading_page("Refreshing catalogs",
-                               "Each subscription is fetched once. The big catalogs can take a "
-                               "minute; the last good copy is kept when a fetch fails.")
-        threading.Thread(target=self._refresh_worker, daemon=True).start()
+        self.catalog_fetching += 1
+        generation = self.catalog_fetching
+        self.catalog_generation = generation
+        self.catalog_next = next_page
+        if setup:
+            self.show_catalog_wait_page()
+        else:
+            self.show_loading_page("Refreshing catalogs",
+                                   "Each subscription is fetched once. The big catalogs can take a "
+                                   "minute; the last good copy is kept when a fetch fails.")
+        threading.Thread(target=self._refresh_worker, args=(generation,), daemon=True).start()
 
-    def _refresh_worker(self):
+    def show_catalog_wait_page(self):
+        content = [
+            label("Fetching the catalogs", "page-title"),
+            label("Each subscription is fetched once. The big catalogs can take a minute.",
+                  "muted"),
+            self.text_card("You can skip this and fetch them later from Catalogs."),
+            self.buttons(self.button("Skip for now", self.skip_catalog_fetch)),
+        ]
+        self.show(self.column(*content), title=APP_NAME, activity=True)
+        self.on_cancel = self.skip_catalog_fetch
+
+    def skip_catalog_fetch(self):
+        self.catalog_generation += 1
+        self.catalog_next = None
+        self.show_setup(note="Catalog fetch skipped. You can fetch them later from Catalogs.")
+
+    def _refresh_worker(self, generation):
         try:
             w = workshop.Workshop(self.status["compatdata"]).load()
             store = catalog_store.CatalogStore()
@@ -2048,16 +2338,26 @@ class App(ui_gtk.Window):
             w.settings.set_subscriptions(result.subscriptions)
             w.settings.save()
         except Exception as e:
-            GLib.idle_add(self._refresh_finished, None, None, str(e))
+            GLib.idle_add(self._refresh_finished, None, None, str(e), generation)
         else:
-            GLib.idle_add(self._refresh_finished, store, result, None)
+            GLib.idle_add(self._refresh_finished, store, result, None, generation)
 
-    def _refresh_finished(self, store, result, error):
-        self.catalog_refreshing = False
+    def _refresh_finished(self, store, result, error, generation):
+        if generation == self.catalog_fetching:
+            self.catalog_refreshing = False
+        if generation != self.catalog_generation:
+            return False
+        callback, self.catalog_next = self.catalog_next, None
         if error:
-            self.show_message("Could not refresh the catalogs", error)
+            if callback is not None:
+                callback(None, None, error)
+            else:
+                self.show_message("Could not refresh the catalogs", error)
             return False
         self.catalog_cache_store = store
+        if callback is not None:
+            callback(store, result, None)
+            return False
         if store is not None:
             lines = ["Updated %d catalog%s." % (len(result.fetched),
                                                 "" if len(result.fetched) == 1 else "s")]

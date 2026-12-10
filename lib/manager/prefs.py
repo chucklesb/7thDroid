@@ -37,6 +37,12 @@ CHOICES = {
                             (10.0, "10×"))),
 }
 
+# App-only flags: never written to FFNx.toml.
+APP_FLAGS = {
+    "setup_later": False,
+    "setup_steam_skipped": False,
+}
+
 SWITCHES = {
     "warn_mod_code": True,
     "dark_theme": True,
@@ -82,10 +88,16 @@ class Prefs:
             pass
 
     def default(self, key):
-        return CHOICES[key][0] if key in CHOICES else SWITCHES[key]
+        if key in CHOICES:
+            return CHOICES[key][0]
+        if key in SWITCHES:
+            return SWITCHES[key]
+        return APP_FLAGS[key]
 
     def get(self, key):
         value = self.values.get(key, self.default(key))
+        if key in APP_FLAGS:
+            return value if isinstance(value, bool) else APP_FLAGS[key]
         if key in SWITCHES:
             return value if isinstance(value, bool) else SWITCHES[key]
         if key == "display_index":

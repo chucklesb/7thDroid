@@ -92,9 +92,11 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
   `FFNx.toml` just before each launch, so they replace what the file had for those keys; everything else in
   it is kept. Graphics API **Auto** means Vulkan, since FFNx's own Auto picks Direct3D 12 and crashes under
   DroidDeck. FFNx's Steam Compatibility is on when the game is started under Steam and off otherwise.
-- **FFNx:** 7thDroid installs FFNx before the first play, from FFNx's latest stable release. One older
-  than 1.25 is updated during **Update or repair** or before a launch; your FFNx settings are kept, and the
-  old `FFNx.toml` is saved beside the new one as `FFNx.toml.7thdroid-bak`.
+- **FFNx:** 7thDroid installs FFNx during first-run setup from the copy bundled in the AppImage (the
+  newest stable release when the AppImage was built), so setup works offline. **Manage > Update FFNx**
+  downloads the newest stable release when you want it; an FFNx older than 1.25 is also updated during
+  **Update or repair** or before a launch. Your FFNx settings are kept, and the old `FFNx.toml` is saved
+  beside the new one as `FFNx.toml.7thdroid-bak`.
 - **Backups:** **Back up** saves your FF7 saves, settings, profiles, controls presets and FFNx settings, and, if you want, your mods, as one `.tar` file in Android's Documents folder (`Documents/7thDroid Backups`). That folder outlives uninstalling 7thDroid and reinstalling DroidDeck, and you can copy it to a PC.
   - 7thDroid also offers a backup before **Update or repair** and before uninstalling, and offers to restore one after a fresh install.
   - **Restore a backup** puts everything back into the current install, keeping its game and mod-library locations. Saves from a different FF7 release are left out unless you ask for them, since they don't always carry over.
@@ -148,7 +150,7 @@ saves in `Documents/7thDroid Logs`.
 - **The Steam entry wasn't added.** Steam has to be closed while it is written. Choose **Manage > Add to Steam**, and 7thDroid asks you to close Steam.
 - **FF7 says "Steam must be running".** Steam Compatibility was left on in `FFNx.toml`. Play once from 7thDroid: it sets it to match how the game is started.
 - **Achievements don't unlock.** They need a Steam copy of FF7, 7thDroid started from Steam's library, and Steam online.
-- **"Could not find file '…\FFNx_steam_api.dll'" when launching the game.** The game folder has an FFNx older than 1.25. Run **Manage > Update or repair**, and 7thDroid updates it.
+- **"Could not find file '…\FFNx_steam_api.dll'" when launching the game.** The game folder has an FFNx older than 1.25. Run **Manage > Update FFNx** or **Update or repair**, and 7thDroid updates it.
 - **Mods don't load.** Please report it, with the saved logs.
 - **An earlier 7thDroid installed into Steam's FF7 prefix.** That prefix is left as it is. If vanilla FF7 misbehaves, delete `~/.local/share/Steam/steamapps/compatdata/39140` (or `3837340`) and Steam recreates it the next time the game starts.
 - **Paths to DroidDeck's helpers changed.** Each one can be overridden: `DROIDDECK_BIN` (the folder with DroidDeck's helper scripts), `DROIDDECK_PROTON_RUN`, `DROIDDECK_PROTON_EXTRA`, `DROIDDECK_INNOEXTRACT`, `DROIDDECK_MSITOOLS`, `DROIDDECK_STEAM_SHORTCUTS`, `DROIDDECK_APPS_DIR` (where earlier versions' tiles are removed from) and `STEAM_ROOT`.
@@ -222,3 +224,8 @@ GPL-3.0. See [LICENSE](LICENSE).
 7thDroid bundles 7th Heaven's controls presets, language files and variable table in
 `assets/7th-heaven/`, which are distributed under the Microsoft Public License (MS-PL); see `assets/7th-heaven/LICENSE.txt`. They are a separate component and
 not part of 7thDroid's GPL-3.0 code.
+
+The AppImage also bundles FFNx, the FINAL FANTASY VII graphics and audio driver, under GPL-3.0 (the
+same licence as 7thDroid). FFNx's `COPYING.TXT` ships in each variant folder, and the AppImage's
+`assets/ffnx/NOTICE.txt` names the exact source tag. The bundled copies leave out `FFNx.pdb`, the
+release's debug symbols; every other file is as published.

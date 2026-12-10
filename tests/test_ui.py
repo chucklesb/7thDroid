@@ -55,7 +55,29 @@ class ModelTest(unittest.TestCase):
     def test_cancel_words(self):
         self.assertEqual(ui_model.cancel_words(["--install"]),
                          ("Cancel installation", "Installation cancelled"))
+        self.assertEqual(ui_model.cancel_words(["--install-ffnx"]),
+                         ("Cancel FFNx install", "FFNx installation cancelled"))
+        self.assertEqual(ui_model.cancel_words(["--update-ffnx"]),
+                         ("Cancel FFNx update", "FFNx update cancelled"))
         self.assertEqual(ui_model.cancel_words(["--backup"]), ("", ""))
+
+    def test_setup_steps(self):
+        no_game = {"installed": False, "ffnx_state": ""}
+        steps = ui_model.setup_steps(no_game, False, False, False)
+        self.assertEqual([step["key"] for step in steps],
+                         ["game", "ffnx", "catalogs", "steam"])
+        self.assertFalse(ui_model.setup_required_done(steps))
+        self.assertEqual(ui_model.setup_next(steps)["key"], "game")
+
+        installed = {"installed": True, "ffnx_state": "current"}
+        steps = ui_model.setup_steps(installed, True, False, False)
+        self.assertTrue(ui_model.setup_required_done(steps))
+        self.assertEqual(ui_model.setup_next(steps)["key"], "steam")
+        self.assertTrue(steps[-1]["optional"])
+
+        steps = ui_model.setup_steps(installed, True, False, True)
+        self.assertTrue(ui_model.setup_required_done(steps))
+        self.assertIsNone(ui_model.setup_next(steps))
 
     def test_log_excerpt(self):
         with tempfile.TemporaryDirectory() as d:

@@ -7,3 +7,5 @@ dist/
 
 # The native mod loader is built by Nix and bundled by packaging/build-appimage.sh.
 assets/loader/dinput.dll
+# FFNx is fetched by packaging/fetch-ffnx.py and bundled by packaging/build-appimage.sh.
+assets/ffnx/
