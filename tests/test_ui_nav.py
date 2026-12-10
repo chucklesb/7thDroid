@@ -1,0 +1,426 @@
+"""Controller navigation in the real app window: the selection, the scroll position and the page memory.
+
+The app runs in this process on a fixture prefix (no 7thdroid.sh, no game); a test presses pad
+buttons through the same pad_action the controller uses and reads where the selection went. Needs
+GTK 3 for Python and a display; skipped without them:
+
+    xvfb-run -a python3 -m unittest tests.test_ui_nav
+"""
+
+import base64
+import gc
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LIB = os.path.join(os.path.dirname(HERE), "lib")
+sys.path.insert(0, LIB)
+sys.path.insert(0, HERE)
+
+try:
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk
+
+    GTK = Gtk.init_check()[0]
+except (ImportError, ValueError):
+    GTK = False
+
+if GTK:
+    import app  # noqa: E402
+    import ui_gtk  # noqa: E402
+    from manager import prefs, workshop  # noqa: E402
+    from manager import catalog_store, paths  # noqa: E402
+    from test_manager import CATALOG, SETTINGS, write_test_mod  # noqa: E402
+
+# Twelve mods; every third is inactive, so the active list has gaps in the profile's order.
+MODS = [("m%02d" % n, "Mod %02d" % n, n % 3 != 0) for n in range(1, 13)]
+
+LIBRARY_ITEM = """
+    <InstalledItem>
+      <ModID>{id}</ModID>
+      <CachedDetails><ID>{id}</ID><Name>{name}</Name><Author>A</Author>
+        <LatestVersion><Version>1.0</Version></LatestVersion></CachedDetails>
+      <CachePreview></CachePreview><UpdateType>Notify</UpdateType>
+      <Versions><InstalledVersion><VersionDetails><Version>1.0</Version></VersionDetails>
+        <InstalledLocation>{id}</InstalledLocation></InstalledVersion></Versions>
+    </InstalledItem>"""
+
+PROFILE_ITEM = """
+    <ProfileItem><ModID>{id}</ModID><Settings /><Name>{name}</Name>
+      <Category>Gameplay</Category><IsModActive>{active}</IsModActive></ProfileItem>"""
+
+
+def build_prefix(root):
+    """A prefix with settings, a library of MODS and a profile listing them; returns compatdata."""
+    compatdata = os.path.join(root, "compatdata", "123")
+    workshop_dir = os.path.join(compatdata, "pfx", "drive_c", "7thDroid", "7thWorkshop")
+    mods = os.path.join(compatdata, "pfx", "drive_c", "mods")
+    os.makedirs(os.path.join(workshop_dir, "profiles"))
+    with open(os.path.join(workshop_dir, "settings.xml"), "w", encoding="utf-8") as f:
+        f.write(SETTINGS.replace(r"C:\7thDroid\mods", r"C:\mods"))
+    for mod_id, name, _active in MODS:
+        write_test_mod(os.path.join(mods, mod_id), mod_id, name, "Gameplay")
+    with open(os.path.join(workshop_dir, "library.xml"), "w", encoding="utf-8") as f:
+        f.write('<?xml version="1.0" encoding="utf-8"?>\n<Library><Items>%s\n</Items></Library>\n' % "".join(
+            LIBRARY_ITEM.format(id=mod_id, name=name) for mod_id, name, _active in MODS))
+    with open(os.path.join(workshop_dir, "profiles", "Default.xml"), "w", encoding="utf-8") as f:
+        f.write('<?xml version="1.0" encoding="utf-8"?>\n<Profile><Items>%s\n</Items></Profile>\n' % "".join(
+            PROFILE_ITEM.format(id=mod_id, name=name, active="true" if active else "false")
+            for mod_id, name, active in MODS))
+    return compatdata
+
+
+if GTK:
+    class FixtureApp(app.App):
+        """The app with a fixed status instead of `7thdroid.sh --status`."""
+
+        def __init__(self, status):
+            self.fixture_status = status
+            super().__init__()
+
+        def refresh(self):
+            self.status = dict(self.fixture_status)
+
+
+@unittest.skipUnless(GTK, "needs GTK 3 for Python and a display (xvfb-run)")
+class NavigationTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        env = {"SEVENTHDROID_UI_WINDOWED": "1"}
+        for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"):
+            env[name] = os.path.join(self.dir, name.lower())
+        patcher = mock.patch.dict(os.environ, env)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        prefs.Prefs().set("setup_later", True)  # straight to the menu
+        self.compatdata = build_prefix(self.dir)
+        ui_gtk.Window.TRANSITION_MS = 0
+        self.app = FixtureApp({"installed": True, "compatdata": self.compatdata,
+                               "ffnx_state": "current"})
+        self.settle()
+
+    def tearDown(self):
+        self.app.touch = None  # the gesture goes before its window, so GTK can unhook it cleanly
+        gc.collect()
+        self.app.win.destroy()
+        shutil.rmtree(self.app.fifo_dir, ignore_errors=True)
+        self.settle()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    # ---- helpers ------------------------------------------------------------------------------
+
+    def settle(self):
+        """Run the main loop until the page is laid out and nothing is left to do."""
+        quiet = 0
+        deadline = time.monotonic() + 5
+        while quiet < 2 and time.monotonic() < deadline:
+            busy = False
+            while Gtk.events_pending():
+                Gtk.main_iteration_do(False)
+                busy = True
+            self.app.win.check_resize()  # a layout waiting for the next frame happens now
+            if busy or self.app.settling is not None:
+                quiet = 0
+                time.sleep(0.004)  # a new page waits for the next frame's layout
+            else:
+                quiet += 1
+                time.sleep(0.001)
+
+    def press(self, *actions):
+        for action in actions:
+            self.app.pad_action(action)
+            self.settle()
+
+    def focus(self):
+        return ui_gtk.nav_key(self.app.win.get_focus())
+
+    def scroll(self):
+        return self.app.shown["scroller"].get_vadjustment().get_value()
+
+    def bottom(self):
+        adjustment = self.app.shown["scroller"].get_vadjustment()
+        return adjustment.get_upper() - adjustment.get_page_size()
+
+    def walk(self, action, limit=120):
+        """Press ACTION until neither the selection nor the page moves; the keys passed on the way.
+        (A press can scroll instead of moving: text between two controls is shown first.)"""
+        seen = [self.focus()]
+        for _ in range(limit):
+            place = self.scroll()
+            self.press(action)
+            if self.focus() == seen[-1] and self.scroll() == place:
+                return seen
+            if self.focus() != seen[-1]:
+                seen.append(self.focus())
+        self.fail("the selection never stopped moving")
+
+    def go_to(self, key, action="down"):
+        for _ in range(120):
+            if self.focus() == key:
+                return
+            before = self.focus(), self.scroll()
+            self.press(action)
+            if (self.focus(), self.scroll()) == before:
+                break
+        self.fail("%s not reached (at %s)" % (key, self.focus()))
+
+    def tab(self, name):
+        names = self.app.tab_names()
+        self.app.show_menu(names.index(name))
+        self.settle()
+
+    def cache_catalog(self):
+        """The example catalog in the catalog cache (its preview left out: no network)."""
+        cache = os.path.join(paths.cache_dir(), "catalogs")
+        os.makedirs(cache)
+        with open(os.path.join(cache, "a.xml"), "w", encoding="utf-8") as f:
+            f.write(CATALOG.replace("<PreviewImage>https://example.com/preview.png</PreviewImage>", ""))
+        with open(os.path.join(cache, "index.json"), "w", encoding="utf-8") as f:
+            json.dump({"version": catalog_store.INDEX_VERSION,
+                       "sources": [{"file": "a.xml", "name": "Example"}]}, f)
+        self.app.catalog_cache().load()
+
+    def active_order(self):
+        profile = workshop.Workshop(self.compatdata).load().load_profile()
+        return [item.mod_id for item in profile.items if item.active]
+
+    # ---- tests --------------------------------------------------------------------------------
+
+    def test_first_visit_selects_the_first_control(self):
+        self.assertEqual(self.app.page_key, "menu/Play")
+        self.assertEqual(self.focus(), "Play with mods")
+        self.press("next_tab")
+        self.assertEqual(self.app.page_key, "menu/Manage")
+        self.assertEqual(self.focus(), "Update or repair")
+        self.press("next_tab")
+        self.assertEqual(self.focus(), "AutoActiveNewMods")
+        self.assertEqual(self.scroll(), 0)
+
+    def test_the_selection_stops_at_both_ends_and_passes_every_control(self):
+        self.tab("Settings")
+        self.press("up")
+        self.assertEqual(self.focus(), "AutoActiveNewMods")
+        down = self.walk("down")
+        self.assertEqual(down[-1], "ffnx_debug_logging")
+        self.assertAlmostEqual(self.scroll(), self.bottom(), delta=1)
+        self.press("down")
+        self.assertEqual(self.focus(), "ffnx_debug_logging")
+        controls = [ui_gtk.nav_key(w) for w in self.app._controls(self.app.nav_root())]
+        self.assertEqual(down, controls)  # one line at a time, nothing skipped
+        up = self.walk("up")
+        self.assertEqual(up, list(reversed(down)))
+        self.assertEqual(self.scroll(), 0)  # the first line shows the top of the page
+
+    def test_a_choice_popup_returns_to_its_row_at_the_same_scroll(self):
+        self.tab("Settings")
+        self.go_to("renderer_backend")
+        place = self.scroll()
+        self.assertGreater(place, 0)
+        self.press("activate")
+        self.assertIsNotNone(self.app.popup)
+        self.press("down", "activate")  # pick another graphics API
+        self.assertIsNone(self.app.popup)
+        self.assertEqual(self.focus(), "renderer_backend")
+        self.assertEqual(self.scroll(), place)
+        self.press("activate", "cancel")  # B closes it the same way
+        self.assertEqual(self.focus(), "renderer_backend")
+        self.assertEqual(self.scroll(), place)
+
+    def test_a_tapped_row_is_where_its_popup_returns(self):
+        self.tab("Settings")  # the selection is on the first switch, at the top
+        target = next(w for w in self.app._controls(self.app.nav_root())
+                      if ui_gtk.nav_key(w) == "renderer_backend")
+        self.app._reveal(target)  # scrolled there by a finger, not by the pad
+        self.settle()
+        place = self.scroll()
+        self.assertGreater(place, 0)
+        self.app._touched()
+        target.clicked()  # the tap
+        self.settle()
+        self.assertIsNotNone(self.app.popup)
+        self.app.cancel()  # a tap outside the box
+        self.settle()
+        self.assertEqual(self.focus(), "renderer_backend")
+        self.assertEqual(self.scroll(), place)
+
+    def test_after_a_stick_scroll_the_dpad_starts_from_what_is_on_screen(self):
+        self.tab("Settings")
+        for _ in range(60):
+            self.app.scroll(1.0)  # the right stick
+        self.settle()
+        place = self.scroll()
+        self.assertGreater(place, 300)
+        self.press("down")
+        focused = self.app.win.get_focus()
+        scroller = self.app.shown["scroller"]
+        self.assertTrue(self.app._in_view(focused, full=True),
+                        (self.focus(), place, self.scroll(), self.app._span(focused, scroller)))
+        self.assertNotEqual(self.focus(), "AutoActiveNewMods")
+        self.assertEqual(self.scroll(), place)  # no jump back to the old selection
+        first = self.focus()
+        for _ in range(30):
+            self.app.scroll(1.0)
+        self.settle()
+        self.press("up")
+        self.assertTrue(self.app._in_view(self.app.win.get_focus(), full=True))
+        self.assertNotEqual(self.focus(), first)
+
+    def test_a_selection_half_off_screen_moves_without_moving_the_page(self):
+        self.tab("Settings")
+        self.go_to("renderer_backend")
+        scroller = self.app.shown["scroller"]
+        following = next(w for w in self.app._controls(self.app.nav_root())
+                         if ui_gtk.nav_key(w) == "display_index")
+        # The stick stopped with the selection's last few pixels showing: the next row is whole,
+        # but inside the margin a normal move keeps.
+        scroller.get_vadjustment().set_value(self.app._span(following, scroller)[0] - 4)
+        self.settle()
+        self.assertTrue(self.app._in_view(self.app.win.get_focus()))
+        place = self.scroll()
+        self.press("down")
+        self.assertEqual(self.focus(), "display_index")
+        self.assertTrue(self.app._in_view(self.app.win.get_focus(), full=True))
+        self.assertEqual(self.scroll(), place)
+
+    def test_coming_back_restores_the_selection_and_the_scroll(self):
+        self.go_to("Installed mods")
+        self.press("activate")
+        self.assertEqual(self.app.page_key, "installed")
+        self.assertEqual(self.focus(), "mod/m01")  # the first control on a first visit
+        self.press("down", "down", "down", "down", "down", "down")
+        here, place = self.focus(), self.scroll()
+        self.assertTrue(here.startswith("mod/"))
+        self.press("activate")
+        self.assertEqual(self.app.page_key, "%s" % here)  # the mod's page: mod/<id>
+        self.assertEqual(self.focus(), "toggle")
+        self.press("cancel")
+        self.assertEqual(self.app.page_key, "installed")
+        self.assertEqual((self.focus(), self.scroll()), (here, place))
+        self.press("cancel")
+        self.assertEqual((self.app.page_key, self.focus()), ("menu/Play", "Installed mods"))
+        # Each tab keeps its own place.
+        self.tab("Settings")
+        self.press("down", "down", "down")
+        settings = self.focus()
+        self.press("next_tab", "prev_tab")
+        self.assertEqual(self.focus(), settings)
+
+    def test_left_and_right_stay_in_a_line_and_up_returns_to_the_same_column(self):
+        self.assertEqual(self.focus(), "Play with mods")
+        self.press("left")
+        self.assertEqual(self.focus(), "Play with mods")
+        self.press("right")
+        self.assertEqual(self.focus(), "Play without mods")
+        self.press("right")
+        self.assertEqual(self.focus(), "Play without mods")
+        self.press("down")
+        below = self.focus()
+        self.assertNotIn(below, ("Play with mods", "Play without mods"))
+        self.press("left", "right")
+        self.assertEqual(self.focus(), below)  # a line of one control
+        self.press("up")
+        self.assertEqual(self.focus(), "Play without mods")
+
+    def test_the_back_bar_is_below_the_list_and_up_returns_to_the_list_on_screen(self):
+        self.app.show_installed()
+        self.settle()
+        last = self.walk("down")[-1]
+        self.assertEqual(last, "back")
+        self.assertAlmostEqual(self.scroll(), self.bottom(), delta=1)
+        self.press("up")
+        self.assertTrue(self.app._in_view(self.app.win.get_focus(), full=True))
+        self.assertNotEqual(self.focus(), "back")
+
+    def test_arrows_move_an_active_mod_past_inactive_ones_and_keep_the_selection(self):
+        self.app.show_installed()
+        self.settle()
+        order = self.active_order()
+        self.assertEqual(order, ["m01", "m02", "m04", "m05", "m07", "m08", "m10", "m11"])
+        self.go_to("mod/m04")
+        self.press("right")
+        self.assertEqual(self.focus(), "mod/m04/up")
+        self.press("activate")  # past m02; the inactive m03 between them doesn't count
+        self.assertEqual(self.active_order()[:3], ["m01", "m04", "m02"])
+        self.assertEqual(self.focus(), "mod/m04/up")
+        self.press("activate")  # to the top: ▲ is off, so the selection moves to ▼
+        self.assertEqual(self.active_order()[:3], ["m04", "m01", "m02"])
+        self.assertEqual(self.focus(), "mod/m04/down")
+        self.press("activate")
+        self.assertEqual(self.active_order()[:3], ["m01", "m04", "m02"])
+        self.assertEqual(self.focus(), "mod/m04/down")
+        # The first row's ▲ is off: Right from the row goes straight to ▼.
+        self.press("up", "left", "left")
+        self.assertEqual(self.focus(), "mod/m01")
+        self.press("right")
+        self.assertEqual(self.focus(), "mod/m01/down")
+        self.press("down")
+        self.assertEqual(self.focus(), "mod/m04/down")  # the same column on the next row
+
+    def test_a_tap_hides_the_ring_and_the_next_press_only_shows_it(self):
+        self.tab("Settings")
+        self.press("down")
+        here = self.focus()
+        self.app._touched()
+        self.assertFalse(self.app.win.get_style_context().has_class("keynav"))
+        self.press("down")
+        self.assertEqual(self.focus(), here)
+        self.assertTrue(self.app.win.get_style_context().has_class("keynav"))
+        self.press("down")
+        self.assertNotEqual(self.focus(), here)
+
+    def test_mod_pages_start_on_their_main_action(self):
+        # The installed page: the mod's own picture beside its actions, Enable selected.
+        folder = os.path.join(self.compatdata, "pfx", "drive_c", "mods", "m01")
+        with open(os.path.join(folder, "mod.xml"), encoding="utf-8") as f:
+            text = f.read()
+        with open(os.path.join(folder, "mod.xml"), "w", encoding="utf-8") as f:
+            f.write(text.replace("</ModInfo>", "<PreviewFile>preview.gif</PreviewFile></ModInfo>"))
+        with open(os.path.join(folder, "preview.gif"), "wb") as f:
+            f.write(TINY_GIF)
+        self.app.show_mod("m01")
+        self.settle()
+        self.assertEqual((self.app.page_key, self.focus()), ("mod/m01", "toggle"))
+        box, = self.app.media_boxes
+        self.assertEqual(box.get_orientation(), Gtk.Orientation.HORIZONTAL)
+        self.app.landscape = False
+        self.app.relayout(orientation_changed=True)
+        self.assertEqual(box.get_orientation(), Gtk.Orientation.VERTICAL)
+        # The catalog page: Install first, ahead of the description and the details.
+        self.cache_catalog()
+        self.app.show_catalog_mod("8db9ba1a-99ec-4d07-9341-8f87e4ab07e7")
+        self.settle()
+        self.assertEqual(self.focus(), "install")
+        self.assertEqual(self.scroll(), 0)
+
+    def test_catalogs_search_first_and_sources_after_the_list(self):
+        self.cache_catalog()
+        self.app.show_catalogs()
+        self.settle()
+        self.assertEqual(self.focus(), "search")
+        self.press("right")
+        self.assertEqual(self.focus(), "Search")
+        self.press("down")
+        self.assertEqual(self.focus(), "sort")  # the second control of the next line, like Search
+        keys = self.walk("down")
+        self.assertEqual(keys[-4:], ["catalog/8db9ba1a-99ec-4d07-9341-8f87e4ab07e7", "Subscriptions",
+                                     "Refresh catalogs", "back"])
+        # A new search starts the page afresh.
+        self.app.show_catalogs(search="example")
+        self.settle()
+        self.assertEqual(self.focus(), "search")
+
+
+# A 1x1 GIF.
+TINY_GIF = base64.b64decode("R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==")
+
+
+if __name__ == "__main__":
+    unittest.main()

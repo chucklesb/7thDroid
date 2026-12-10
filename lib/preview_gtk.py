@@ -62,6 +62,11 @@ class Preview(Gtk.Box):
             self._play()
         return False
 
+    def refit(self):
+        """Draw again at the current bounds (the window turned)."""
+        if self.get_mapped():
+            self._play()
+
     def _draw(self, pixbuf):
         width, height = fit(pixbuf.get_width(), pixbuf.get_height(), *self.bounds())
         self.image.set_from_pixbuf(pixbuf.scale_simple(width, height, GdkPixbuf.InterpType.BILINEAR))

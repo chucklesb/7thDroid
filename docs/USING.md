@@ -2,9 +2,20 @@
 
 The header holds the four tabs. Touch works throughout: drag anywhere on a page to scroll it and tap a
 row to open it. With a controller, the D-pad or left stick moves between items, **A** selects, **B**
-cancels or goes back, **LB/RB** or **L2/R2** switch tabs, and the right stick scrolls long text. Going
-back returns to the tab and item you left, and **B** on a tab asks before exiting. The window follows
-the session's shape, landscape or portrait, at any resolution.
+cancels or goes back, **LB/RB** or **L2/R2** switch tabs, and the right stick scrolls. **B** on a tab
+asks before exiting. The window follows the session's shape, landscape or portrait, at any resolution.
+
+Controller navigation is the same every time:
+
+- Up and down move one row; left and right move between the controls side by side on a row. At the
+  first or last item the selection stays put, and the page scrolls to its top or bottom.
+- A page opened for the first time selects its first control. Coming back to a page, a tab or a list
+  selects the item you left, at the same scroll position, until the app closes.
+- Closing a choice list returns to the row that opened it, with the page where it was.
+- After the right stick scrolls the selection away, the next D-pad press selects the first item on
+  screen going down, or the last going up, without moving the page.
+- The blue selection outline shows while you use the controller and hides after a touch; the first
+  press after a touch only brings it back.
 
 ## First run
 
@@ -49,26 +60,32 @@ Spanish discs are converted to English file names, so the English executable and
 The patch table knows the English (US and Europe), French, German and Spanish originals. The mod loader
 itself also runs the 1.02 French, German and Spanish executables, for a game folder that already has one.
 
-**Installed mods** shows the current profile and everything in it: each mod's version, load order,
-category, whether it is active, and mods whose files are missing. Open a mod to **Enable** or
-**Disable** it, **Move up/Move down** (load order), **Configure** its options, or **Remove** it (from
-the profile and the library, with the files). Options that a mod groups under headings appear in
+**Installed mods** shows the current profile and everything in it: the active mods numbered in load
+order, then the inactive ones, each with its version and category, and mods whose files are missing.
+The **▲** and **▼** buttons on an active mod move it one place up or down the load order, past
+inactive mods; with a controller, press right on the row to reach them, and the selection stays on the
+mod as it moves. Open a mod for its page: its name, then its preview picture (from the mod itself, or
+from the catalog) beside a summary, its place in the load order, **Enable**/**Disable**, **Configure**
+and **Readme**, then its description and details, with **Remove** last (from the profile and the
+library, with the files). Options that a mod groups under headings appear in
 sections. Enabling a mod activates its required mods, disables mods it forbids, refuses when an active
 mod forbids it, and checks version ranges and the selected game language. A mod with a readme gets a
 **Readme** viewer. Code mods list the DLLs, assemblies, plugins or programs they can run and ask before
-being enabled. **Sort by category** reorders the profile the way 7th Heaven does, and a move that would
-break a mod's `OrderConstraints` is refused with the reason. Removing a mod whose files are locked
-queues the files and retries later.
+being enabled. **Import a mod** and **Sort by category** sit under **Tools** after the list; **Sort by
+category** reorders the profile the way 7th Heaven does, and a move that would break a mod's
+`OrderConstraints` is refused with the reason. Removing a mod whose files are locked queues the files
+and retries later.
 
 **Profiles** lists the profiles, marks the current one, and lets you switch, create an empty profile
 and delete a profile. Play loads the current one. The current profile can't be deleted.
 
-**Catalogs** browses the subscribed catalogs. **Subscriptions** adds, removes and refreshes them; a
-refresh fetches each catalog once and keeps the last good copy when one fails. Search matches names,
-authors, tags, categories and languages. **Filter** narrows by category, game language, installed state
-or update available; **Sort** orders by name, author, release date, category or size. Opening a mod
-shows its details, description, release notes, links, any requirement warnings and, when the mod
-provides one, a preview; animated previews play.
+**Catalogs** starts with the search field, then **Filter** and **Sort** and the list of mods; the
+**Sources** section after the list holds **Subscriptions**, which adds and removes catalogs, and
+**Refresh catalogs**. A refresh fetches each catalog once and keeps the last good copy when one fails.
+Search matches names, authors, tags, categories and languages. **Filter** narrows by category, game
+language, installed state or update available; **Sort** orders by name, author, release date, category
+or size. A mod's page puts its preview (animated previews play) beside a summary, any requirement
+warnings and **Install**/**Update**; then come its description, release notes, details and links.
 **Install**/**Update** downloads from its HTTP or Google Drive link with a progress bar and a cancel
 button while the rest of the app stays usable; a cancelled download removes its partial file. The
 button is disabled once the download is being installed, because that step is short and not
@@ -76,8 +93,8 @@ interruptible. Mega links are not supported yet.
 
 Installed mods land in the library as `<ModID>_<Name>_<Version>.iro` or a folder and get a profile
 entry. Local `.iro`, `.zip`, `.7z` and folder mods can be installed too. Updates use a catalog `.irop`
-patch when one is available and fall back to the full version; each mod's update policy can be Notify,
-Install automatically, or Ignore. An interrupted or unreadable download leaves the library unchanged. A
+patch when one is available and fall back to the full version; each mod's update policy (**Updates** on
+its catalog page) can be Notify, Install automatically, or Ignore. An interrupted or unreadable download leaves the library unchanged. A
 catalog's `DownloadSize` is only a hint (catalogs often leave it stale), so the downloaded archive is
 what gets verified.
 
@@ -102,8 +119,7 @@ the next install starts from a clean state.
 
 | Section | |
 |---|---|
-| General | Activate newly installed mods, import mods copied into the library, warn when a mod contains code, auto sort, auto update, ignore compatibility restrictions, and the game language (2026 Steam, GOG and Windows Store releases). |
-| Appearance | Dark or light theme. |
+| General | Activate newly installed mods, import mods copied into the library, warn when a mod contains code, auto sort, auto update, ignore compatibility restrictions, the game language (2026 Steam, GOG and Windows Store releases), and the dark or light theme. |
 | Controls | Analogue controls, auto run, inverted camera controls, and **Key bindings**. |
 | Graphics | Graphics API, display, resolution, internal resolution, FPS counter, window mode, aspect ratio, antialiasing, vertical uncrop, anisotropic filtering, vertical sync, advanced lighting, NTSC-J gamut and field text box sizing. |
 | Cheats | Speed hack step and limit. Random battles, auto-attack, skip movies and soft reset are only switched in the game; the page shows their keys. |

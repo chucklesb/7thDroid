@@ -21,7 +21,16 @@ portrait) and size (720p or native). Controllers: the D-pad or left stick moves 
 selects, B cancels or goes back, LB/RB and L2/R2 switch tabs, the right stick scrolls
 (lib/ui_gamepad.py). Keyboard: arrows, Enter, PageUp/PageDown for tabs, Escape to cancel.
 
-Set SEVENTHDROID_UI_AUTOANSWER=1 to have every page answer itself with its default (tests).
+Controller and arrow-key navigation does not use GTK's focus chain. nav() walks lines built from the
+widget tree (nav_lines: a row of buttons side by side is one line), so a press always lands on the
+same control: it stops at the ends of a list, keeps its column across rows, and selects what is on
+screen after the right stick scrolled the selection away. Pages shown with a key remember their
+selection and scroll position until the window closes (show, _remember, _recall); popups return to
+the row that opened them. The blue outline shows only while the controller or keyboard is in use.
+
+Set SEVENTHDROID_UI_AUTOANSWER=1 to have every page answer itself with its default (tests), and
+SEVENTHDROID_UI_TRACE=<file> to append one JSON line per input with the page, selection and scroll
+once its result is on screen (device tests read it).
 """
 
 import argparse
@@ -38,7 +47,7 @@ import gi  # noqa: E402
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, GLib, GObject, Gtk, Pango  # noqa: E402
 
 import build_info  # noqa: E402
 import ui_gamepad  # noqa: E402
@@ -54,12 +63,16 @@ DARK = {
     "line": "#262A31", "line2": "#343A43", "text": "#F2F4F7", "muted": "#9AA3AF",
     "primary": "#1A9FFF", "primary2": "#1487DB", "on_primary": "#03111F",
     "good": "#4CD37F", "error": "#FF8A80",
+    # The selected primary button keeps its fill; a lighter blue edge and a glow mark it, as on
+    # DroidDeck's tile page, instead of a white ring.
+    "focus_edge": "#7CC4FF",
 }
 LIGHT = {
     "background": "#F8F8F8", "surface": "#FFFFFF", "surface_variant": "#F0F0F0",
     "line": "#DDDDDD", "line2": "#C8C8C8", "text": "#191919", "muted": "#555555",
     "primary": "#1A9FFF", "primary2": "#1487DB", "on_primary": "#03111F",
     "good": "#248548", "error": "#B3261E",
+    "focus_edge": "#0B6FC2",
 }
 
 # Sizes at 720p; apply_scale multiplies them for the window's size.
@@ -68,7 +81,7 @@ SIZES = {
     "section": 18, "pad": 20, "pad_s": 12, "radius": 20, "radius_s": 14, "touch": 58, "row": 62,
     "tab": 62, "tab_pad": 24, "tab_bar": 4, "focus": 3, "scroll": 8,
     "switch_w": 76, "switch_h": 42, "knob": 30, "knob_gap": 5, "chip_w": 230, "ring": 52,
-    "ring_line": 6, "check": 46,
+    "ring_line": 6, "check": 46, "glow": 14,
 }
 
 # How far a press may wander, at 720p, before it is a drag that scrolls instead of a tap.
@@ -139,9 +152,15 @@ button.tab.active {{ background-color: alpha({primary}, 0.14); border-color: alp
 .popup .group {{ background-color: {background}; }}
 .progress-track {{ background-color: {line}; border-radius: 999px; }}
 .progress-segment {{ background-color: {primary}; border-radius: 999px; }}
-.keynav button:focus, .keynav entry:focus {{ border-color: {primary}; box-shadow: 0 0 0 {focus}px {primary}; }}
-.keynav button.row:focus {{ box-shadow: inset 0 0 0 {focus}px {primary}; }}
-.keynav button.primary:focus {{ border-color: {text}; box-shadow: 0 0 0 {focus}px {text}; }}
+.keynav button:focus, .keynav entry:focus {{ border-color: {primary}; box-shadow: inset 0 0 0 {focus}px {primary};
+                                              background-color: alpha({primary}, 0.14); }}
+.keynav .group button.row:focus {{ background-color: alpha({primary}, 0.14); }}
+.keynav button.primary:focus {{ background-color: {primary}; border-color: {primary};
+                                box-shadow: inset 0 0 0 {focus}px {focus_edge}, 0 0 {glow}px alpha({primary}, 0.8); }}
+button.arrow {{ min-width: {touch}px; padding: 0; font-size: {font_l}px; color: {muted};
+                background-color: transparent; border-color: transparent; }}
+button.arrow:disabled {{ color: alpha({muted}, 0.35); }}
+.summary {{ color: {muted}; font-size: {font_s}px; }}
 entry {{ background-image: none; background-color: {surface_variant}; color: {text}; border: 1px solid {line2};
          border-radius: {radius_s}px; padding: {pad_s}px {pad}px; min-height: {touch}px; font-size: {font}px;
          box-shadow: none; caret-color: {primary}; }}
@@ -175,6 +194,18 @@ def styled(widget, *classes):
     for name in classes:
         widget.get_style_context().add_class(name)
     return widget
+
+
+def nav_key(widget):
+    """What the page memory and the trace call a control: its key, else its label."""
+    if widget is None:
+        return None
+    key = getattr(widget, "nav_key", None)
+    if key:
+        return key
+    if isinstance(widget, Gtk.Button) and widget.get_label():
+        return widget.get_label()
+    return type(widget).__name__
 
 
 def heading(text):
@@ -316,6 +347,8 @@ class Channel:
 
 
 class Window:
+    TRANSITION_MS = 120  # the page crossfade; tests set 0
+
     def __init__(self, channel_paths, owner, autoanswer=False, read_write=False, ready=True):
         self.autoanswer = autoanswer
         self.owner = owner
@@ -324,6 +357,7 @@ class Window:
         self.landscape = True
         self.columns = []
         self.button_boxes = []
+        self.media_boxes = []
         self.page_scroller = None
         self.on_cancel = None
         self.cancelling = False  # a task is being stopped by the app
@@ -339,6 +373,21 @@ class Window:
         self.step_label = None
         self.detail_label = None
         self.recent_label = None
+        # Controller navigation: where each page was left (by page key, for this run only), the
+        # page on screen, the control last selected or pressed on it, and the column kept through
+        # up/down moves.
+        self.memory = {}
+        self.page_key = None
+        self.shown = {"page": None, "scroller": None}
+        self.nav_last = None
+        self.nav_column = None
+        self.quiet = 0
+        self.settling = None
+        self.trace_path = os.environ.get("SEVENTHDROID_UI_TRACE") or None
+        self.trace_seq = 0
+        self.trace_action = None
+        self.layout_watches = []
+        self.settled_at = {}
 
         self.css = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), self.css,
@@ -375,14 +424,21 @@ class Window:
         self.root_box.pack_start(header_area, False, False, 0)
         self.stack = Gtk.Stack()
         self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
-        self.stack.set_transition_duration(120)
+        self.stack.set_transition_duration(self.TRANSITION_MS)
         self.root_box.pack_start(self.stack, True, True, 0)
         self.overlay = Gtk.Overlay()
         self.overlay.add(self.root_box)
         self.win.add(self.overlay)
         self.win.connect("size-allocate", self.on_size)
         self.win.connect("key-press-event", self.on_key)
+        self.win.connect_after("set-focus", self._on_set_focus)
         self.win.connect("delete-event", lambda *_: self.cancel() or True)
+        # A touch or a click anywhere hides the selection ring until the next pad or key input.
+        self.touch = Gtk.GestureMultiPress.new(self.win)
+        self.touch.set_button(0)
+        self.touch.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        self.touch.connect("pressed", lambda *_: self._touched())
+        self.keynav(True)  # a handheld: the controller comes first
         if os.environ.get("SEVENTHDROID_UI_WINDOWED") != "1":
             self.win.fullscreen()
         self.show(self.waiting_page())
@@ -465,6 +521,11 @@ class Window:
         if orientation_changed:
             for box in self.button_boxes:
                 box.set_orientation(Gtk.Orientation.HORIZONTAL if self.landscape else Gtk.Orientation.VERTICAL)
+            for box in self.media_boxes:
+                box.set_orientation(Gtk.Orientation.HORIZONTAL if self.landscape else Gtk.Orientation.VERTICAL)
+                media = box.get_children()[0]
+                if hasattr(media, "refit"):
+                    media.refit()
 
     def column(self, *children, scroll=True, expand_last=False):
         """A page body, scrolling when tall. Rows next to each other are grouped into one card."""
@@ -490,9 +551,10 @@ class Window:
         if not scroll:
             box.set_vexpand(expand_last)  # only a column with a growing last child takes spare height
             return box
+        # No focus adjustment: the navigation below scrolls the page itself, so a focus change
+        # (a popup closing, a page coming back) never moves it on its own.
         scroller = self.scroller(box)
         scroller.set_vexpand(True)
-        box.set_focus_vadjustment(scroller.get_vadjustment())
         self.page_scroller = scroller
         return scroller
 
@@ -515,6 +577,12 @@ class Window:
                 card.pack_start(styled(Gtk.Box(), "divider"), False, False, 0)
             card.pack_start(row, False, False, 0)
         return card
+
+    def gap(self):
+        """Empty space that sets what follows apart from the group above, without a heading."""
+        space = Gtk.Box()
+        space.set_size_request(-1, self.px(SIZES["pad"]))
+        return space
 
     def section(self, title, detail=None):
         """An upper-case heading with a rule to the right of it."""
@@ -561,12 +629,37 @@ class Window:
         self.button_boxes.append(box)
         return box
 
-    def button(self, text, callback, primary=False):
+    def media_box(self, media, side):
+        """MEDIA (a preview picture) beside SIDE in landscape, above it in portrait. SIDE alone
+        takes the width when there is no MEDIA."""
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL if self.landscape else Gtk.Orientation.VERTICAL,
+                      spacing=self.px(22))
+        if media is None:
+            box.pack_start(side, True, True, 0)
+            return box
+        media.set_valign(Gtk.Align.START)
+        box.pack_start(media, False, False, 0)
+        box.pack_start(side, True, True, 0)
+        self.media_boxes.append(box)
+        return box
+
+    def media_bounds(self):
+        """The room a picture in a media_box has: beside the side column in landscape, above it
+        (and smaller, so the actions under it stay in view) in portrait."""
+        height = self.win.get_allocated_height()
+        if self.landscape:
+            return int(self.column_width() * 0.55), int(height * 0.6)
+        return self.column_width(), int(height * 0.4)
+
+    def button(self, text, callback, primary=False, key=None):
+        """KEY names the button for the page memory; its text by default."""
         widget = Gtk.Button(label=text)
-        # Touch taps activate the control without moving the controller/keyboard focus ring.
+        # GTK's own focus-on-click would scroll; _pressed selects the button quietly instead.
         widget.set_focus_on_click(False)
         if primary:
             styled(widget, "primary")
+        widget.nav_key = key or text
+        widget.connect("clicked", self._pressed)  # before the callback, which may change the page
         widget.connect("clicked", lambda *_: callback())
         return widget
 
@@ -662,15 +755,29 @@ class Window:
             inner.pack_end(suffix, False, False, 0)
         return inner
 
-    def row(self, text, callback, detail=None, chevron=True, suffix=None):
+    def row(self, text, callback, detail=None, chevron=True, suffix=None, key=None):
         widget = styled(Gtk.Button(), "row")
         widget.set_focus_on_click(False)
         if suffix is None and chevron:
             suffix = label("›", "chevron", wrap=False)
         widget.add(self._row_content(text, detail, suffix))
+        widget.nav_key = key or text
+        widget.connect("clicked", self._pressed)
         widget.connect("clicked", lambda *_: callback())
         widget.grouped = True
         return widget
+
+    def arrow_row(self, row, arrows):
+        """ROW with small buttons (ARROWS) at its right, in one card line: Right moves onto them."""
+        line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=self.px(4))
+        line.pack_start(row, True, True, 0)
+        for arrow in arrows:
+            styled(arrow, "arrow")
+            arrow.set_valign(Gtk.Align.CENTER)
+            line.pack_start(arrow, False, False, 0)
+        line.set_margin_end(self.px(8))
+        line.grouped = True
+        return line
 
     def info_row(self, text, detail=None, value=None):
         """A row that only tells: nothing to press."""
@@ -738,10 +845,25 @@ class Window:
         body.pack_start(self.group(rows), False, False, 0)
         self.open_popup(title, body, focus=focus or (rows[0] if rows else None))
 
-    def open_popup(self, title, body, focus=None, buttons=None, on_close=None, scroll=True):
-        """A box over the page. B, Escape or a tap outside it closes it; nothing behind it reacts."""
-        self.close_popup()
-        previous = self.win.get_focus()
+    def open_popup(self, title, body, focus=None, buttons=None, on_close=None, scroll=True,
+                   origin=None):
+        """A box over the page. B, Escape or a tap outside it closes it; nothing behind it reacts.
+
+        Closing it selects ORIGIN again (the control that opened it, by default the selected one)
+        and puts the page back where it was scrolled to."""
+        reopened = self.popup is not None
+        if reopened:
+            kept = self.popup
+            self.close_popup(restore=False)
+        page = self.stack.get_visible_child()
+        if origin is None:
+            origin = kept["origin"] if reopened else self.win.get_focus()
+            if origin is not None and (page is None or not origin.is_ancestor(page)):
+                origin = self.nav_last if self.nav_last is not None and page is not None \
+                    and self.nav_last.is_ancestor(page) else None
+        scroller = self.shown["scroller"]
+        position = kept["scroll"] if reopened else (
+            scroller.get_vadjustment().get_value() if scroller is not None else None)
         card = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=self.px(14)), "popup")
         card.pack_start(label(title, "hero-title"), False, False, 0)
         if scroll:
@@ -768,36 +890,54 @@ class Window:
         scrim.connect("button-release-event",
                       lambda *_: (pressed["outside"] and self.close_popup(), True)[1])
         self._motion_events(scrim)
-        self.popup = {"widget": scrim, "previous": previous, "on_close": on_close}
+        self.popup = {"widget": scrim, "origin": origin, "scroll": position, "on_close": on_close}
         self.root_box.set_sensitive(False)
         self.overlay.add_overlay(scrim)
         scrim.show_all()
-        if focus is not None:
-            focus.grab_focus()
+        self.nav_column = None
+        target = focus if focus is not None else self._first(scrim)
+        if target is not None:
+            self._select(target)
+            self._after_layout(scrim, lambda: self._reveal(target, *self._edges(target)))
         else:
             self.win.set_focus(None)
 
-    def close_popup(self):
+    def close_popup(self, restore=True):
+        """Close the popup; RESTORE selects its origin again at the page's old scroll position."""
         if self.popup is None:
             return
         popup, self.popup = self.popup, None
         self.pad_capture = self.key_capture = None
         self.root_box.set_sensitive(True)
         popup["widget"].destroy()
-        previous = popup["previous"]
-        if previous is not None and previous.get_mapped():
-            previous.grab_focus()
+        self.nav_column = None
+        if restore:
+            scroller = self.shown["scroller"]
+            if scroller is not None and popup["scroll"] is not None:
+                scroller.get_vadjustment().set_value(popup["scroll"])
+            origin = popup["origin"]
+            if origin is not None and origin.get_mapped() and origin.is_sensitive():
+                self._select(origin)
+            else:
+                page = self.stack.get_visible_child()
+                first = self._first(page) if page is not None else None
+                if first is not None:
+                    self._select(first)
         if popup["on_close"] is not None:
             popup["on_close"]()
 
     def show(self, page, tabs=None, tab_index=0, on_tab=None, title=None, focus=None,
-             activity=False):
+             activity=False, key=None):
         """Replace the page; TABS are names in the header, ON_TAB(index) switches them.
 
         TITLE only names the window in the task switcher; the header keeps the app name.
         ACTIVITY shows the blue line under the tabs while a task or loading page is working.
+        KEY names the page for the memory: coming back to it selects the same control at the same
+        scroll position. FOCUS selects a control explicitly; otherwise a page seen for the first
+        time starts on its first control, scrolled to the top.
         """
-        self.close_popup()
+        self.close_popup(restore=False)
+        self._remember()
         old = self.stack.get_visible_child()
         self._motion_events(page)
         self.stack.add(page)
@@ -808,31 +948,384 @@ class Window:
         # Layout bookkeeping only for what is on this page now.
         self.columns = [w for w in self.columns if w is page or w.is_ancestor(page)]
         self.button_boxes = [w for w in self.button_boxes if w is page or w.is_ancestor(page)]
+        self.media_boxes = [w for w in self.media_boxes if w is page or w.is_ancestor(page)]
         if self.page_scroller is not None and not (self.page_scroller is page or self.page_scroller.is_ancestor(page)):
             self.page_scroller = None
+        self.shown = {"page": page, "scroller": self.page_scroller}
         self.win.set_title("%s — %s" % (APP_NAME, title) if title and title != APP_NAME else APP_NAME)
         self.set_tabs(tabs or [], tab_index, on_tab)
         self.set_activity(activity)
         self.relayout()
-        self.keynav(focus is not None)
-        if focus is not None:
-            focus.grab_focus()
-            GLib.timeout_add(60, self._reveal, focus)
+        self.page_key = key
+        self.nav_column = None
+        memory = self.memory.get(key) if key else None
+        target = focus or self._recall(page, memory) or self._first(page)
+        if target is not None:
+            self._select(target)
         else:
             self.win.set_focus(None)
-            page.child_focus(Gtk.DirectionType.TAB_FORWARD)
+            self.nav_last = None
+        scroll = memory["scroll"] if memory else None
+        self.settling = page
+        self._after_layout(page, lambda: self._settle(page, scroll),
+                           settled=lambda: self._settled(page, scroll))
 
-    def _reveal(self, widget):
-        """Scroll the page so WIDGET shows; focus alone can't before the page has been laid out."""
-        scroller = self.page_scroller
-        if scroller is None or widget.get_parent() is None or not widget.is_ancestor(scroller):
+    def forget(self, key):
+        """Start the page KEY afresh next time (its list changed: a new search, filter or sort)."""
+        self.memory.pop(key, None)
+        if self.page_key == key:
+            self.page_key = None  # on screen now: leaving it must not note it again
+
+    LAYOUT_SETTLE_MS = 400
+
+    def _after_layout(self, widget, callback, settled=None):
+        """Run CALLBACK once WIDGET has its size, when positions can be measured, and again after
+        each new layout in its first LAYOUT_SETTLE_MS (wrapped text is measured again once its
+        width is known, which moves what is under it), until the first input. Then SETTLED, once."""
+        state = {"pending": None, "id": None}
+
+        def run():
+            state["pending"] = None
+            callback()
             return False
-        place = widget.translate_coordinates(scroller.get_child().get_child(), 0, 0)
-        if place:
-            margin = self.px(60)
-            scroller.get_vadjustment().clamp_page(place[1] - margin,
-                                                  place[1] + widget.get_allocated_height() + margin)
+
+        def allocated(*_):
+            if state["pending"] is None:
+                state["pending"] = GLib.idle_add(run)
+
+        def stop():
+            if state["id"] is not None:
+                if GObject.signal_handler_is_connected(widget, state["id"]):
+                    widget.disconnect(state["id"])
+                state["id"] = None
+                if state["pending"] is not None:
+                    GLib.source_remove(state["pending"])
+                    run()  # the last layout counts, now
+                if settled is not None:
+                    settled()
+            return False
+
+        state["id"] = widget.connect("size-allocate", allocated)
+        self.layout_watches.append(stop)
+        GLib.timeout_add(self.LAYOUT_SETTLE_MS, stop)
+
+    def _end_layout_watches(self):
+        """Input arrived: from now on the page stays where the user puts it."""
+        watches, self.layout_watches = self.layout_watches, []
+        for stop in watches:
+            stop()
+
+    def _settle(self, page, scroll):
+        """The new page is laid out: put back its scroll position and keep the selection in view.
+        Runs again after each later layout of its first moments (see _after_layout)."""
+        first = self.settling is page
+        if first:
+            self.settling = None
+        if self.stack.get_visible_child() is not page:
+            return
+        scroller = self.shown["scroller"]
+        if not first and scroller is not None and \
+                scroller.get_vadjustment().get_value() != self.settled_at.get(page):
+            return  # moved since (a wheel, a finger): it stays where it was put
+        if scroller is not None and scroll is not None and self.popup is None:
+            adjustment = scroller.get_vadjustment()
+            adjustment.set_value(min(scroll, adjustment.get_upper() - adjustment.get_page_size()))
+        focus = self.win.get_focus()
+        if scroll is None and self.popup is None and focus is not None and focus.is_ancestor(page):
+            self._reveal(focus, *self._edges(focus))
+        # A restored scroll is not corrected while the layout may still change (see _settled).
+        if scroller is not None:
+            self.settled_at = {page: scroller.get_vadjustment().get_value()}
+        if first:
+            self._trace("show")
+
+    def _settled(self, page, scroll):
+        """The layout is final (or input came): a restored scroll that no longer shows the
+        selection whole (the page changed meanwhile) is corrected now, once."""
+        if scroll is None or self.stack.get_visible_child() is not page or self.popup is not None:
+            return
+        focus = self.win.get_focus()
+        if focus is not None and focus.is_ancestor(page) and not self._in_view(focus, full=True):
+            self._reveal(focus)
+
+    def _remember(self):
+        """Note where the page on screen was left, under its key."""
+        page, key = self.shown["page"], self.page_key
+        if page is None or key is None or page.get_parent() is None:
+            return
+        focus = self.win.get_focus()
+        if focus is None or not focus.is_ancestor(page):
+            focus = self.nav_last if self.nav_last is not None and self.nav_last.is_ancestor(page) else None
+        controls = self._controls(page)
+        scroller = self.shown["scroller"]
+        self.memory[key] = {
+            "focus": nav_key(focus) if focus is not None else None,
+            "index": controls.index(focus) if focus in controls else 0,
+            "scroll": scroller.get_vadjustment().get_value() if scroller is not None else 0.0,
+        }
+
+    def _recall(self, page, memory):
+        """The control MEMORY names on PAGE: the same key nearest its old place, or the control
+        now at that place (the remembered one is gone, say a removed mod)."""
+        if not memory:
+            return None
+        controls = self._controls(page)
+        if not controls:
+            return None
+        index = memory["index"]
+        same = [i for i, widget in enumerate(controls) if nav_key(widget) == memory["focus"]]
+        if same:
+            return controls[min(same, key=lambda i: (abs(i - index), i))]
+        return controls[min(index, len(controls) - 1)]
+
+    # ---- navigation ---------------------------------------------------------------------------
+    #
+    # Lines come from the widget tree, not from screen positions, so a move never depends on
+    # pixels: every control is a line of its own, except the controls of a horizontal box (a
+    # button bar, a row with its arrows), which form one line. A horizontal box whose children
+    # hold several lines each (a preview beside a column of actions) just lists them in order.
+    # Up and down move a line, left and right within one; at either end the selection stays.
+
+    def _lines(self, widget):
+        if not widget.get_visible():
+            return []
+        if isinstance(widget, (Gtk.Button, Gtk.Entry)):
+            return [[widget]] if widget.get_can_focus() else []
+        if not isinstance(widget, Gtk.Container):
+            return []
+        parts = [self._lines(child) for child in widget.get_children()]
+        if (isinstance(widget, Gtk.Box) and widget.get_orientation() == Gtk.Orientation.HORIZONTAL
+                and all(len(part) <= 1 for part in parts)):
+            merged = [item for part in parts for line in part for item in line]
+            return [merged] if merged else []
+        return [line for part in parts for line in part]
+
+    def nav_lines(self, root):
+        """ROOT's controls in lines, insensitive ones included as place holders for the column."""
+        return [line for line in self._lines(root) if any(item.is_sensitive() for item in line)]
+
+    def _controls(self, root):
+        return [item for line in self.nav_lines(root) for item in line if item.is_sensitive()]
+
+    def _first(self, root):
+        controls = self._controls(root)
+        return controls[0] if controls else None
+
+    def nav_root(self):
+        return self.popup["widget"] if self.popup else self.stack.get_visible_child()
+
+    def _select(self, widget):
+        """Select WIDGET without scrolling: the caller decides what the page shows."""
+        self.quiet += 1
+        try:
+            widget.grab_focus()
+        finally:
+            self.quiet -= 1
+        self.nav_last = widget
+
+    def _on_set_focus(self, _window, widget):
+        if widget is None:
+            return
+        page = self.stack.get_visible_child()
+        if page is not None and widget.is_ancestor(page):
+            self.nav_last = widget
+        if not self.quiet:  # GTK moved it (Tab): keep it in view
+            self._reveal(widget)
+
+    def _pressed(self, widget):
+        """A press (touch, click or A) selects the control, so the page memory and a popup's way
+        back follow taps as well as the controller."""
+        root = self.nav_root()
+        if root is not None and widget.is_ancestor(root) and widget.get_can_focus() \
+                and self.win.get_focus() is not widget:
+            self._select(widget)
+            self.nav_column = None
+        self.nav_last = widget
+
+    def _touched(self):
+        self._end_layout_watches()
+        self.keynav(False)
+        self.nav_column = None
+
+    def _scroller_of(self, widget):
+        root = self.nav_root()
+        parent = widget.get_parent()
+        while parent is not None:
+            if isinstance(parent, Gtk.ScrolledWindow):
+                return parent  # a tab's page is its scroller itself
+            if parent is root:
+                break
+            parent = parent.get_parent()
+        return None
+
+    @staticmethod
+    def _content(scroller):
+        child = scroller.get_child()
+        return child.get_child() if isinstance(child, Gtk.Viewport) else child
+
+    def _span(self, widget, scroller):
+        """WIDGET's top and bottom in SCROLLER's content, or None before it is laid out."""
+        place = widget.translate_coordinates(self._content(scroller), 0, 0)
+        if not place or widget.get_allocated_height() <= 1:
+            return None
+        return place[1], place[1] + widget.get_allocated_height()
+
+    def _in_view(self, widget, full=False):
+        scroller = self._scroller_of(widget)
+        if scroller is None:
+            return widget.get_mapped()
+        span = self._span(widget, scroller)
+        if span is None:
+            return False
+        adjustment = scroller.get_vadjustment()
+        top, bottom = adjustment.get_value(), adjustment.get_value() + adjustment.get_page_size()
+        if full:
+            return span[0] >= top - 1 and span[1] <= bottom + 1
+        return span[1] > top and span[0] < bottom
+
+    def _edges(self, widget):
+        """(first, last): whether WIDGET is on the first or last line of its scrolling area."""
+        scroller = self._scroller_of(widget)
+        if scroller is None:
+            return False, False
+        lines = [line for line in self.nav_lines(self.nav_root())
+                 if self._scroller_of(line[0]) is scroller]
+        if not lines:
+            return False, False
+        return widget in lines[0], widget in lines[-1]
+
+    def _reveal(self, widget, first=False, last=False):
+        """Scroll so WIDGET shows with a margin. The first line also shows the top of the page
+        and the last line the bottom, as far as WIDGET stays in view."""
+        scroller = self._scroller_of(widget)
+        if scroller is None:
+            return False
+        span = self._span(widget, scroller)
+        if span is None:
+            return False
+        adjustment = scroller.get_vadjustment()
+        lower, page = adjustment.get_lower(), adjustment.get_page_size()
+        bottom = max(lower, adjustment.get_upper() - page)
+        margin = self.px(40)
+        value = lower if first else bottom if last else adjustment.get_value()
+        top, end = span[0] - margin, span[1] + margin
+        if end - top <= page:
+            value = max(min(value, top), end - page)
+        else:
+            value = top
+        adjustment.set_value(max(lower, min(value, bottom)))
         return False
+
+    def _scroll_step(self, scroller, forward):
+        """Half a screen towards FORWARD; False when the page can't move that way."""
+        adjustment = scroller.get_vadjustment()
+        value, page = adjustment.get_value(), adjustment.get_page_size()
+        bottom = adjustment.get_upper() - page
+        target = min(bottom, value + page * 0.5) if forward else max(adjustment.get_lower(), value - page * 0.5)
+        if abs(target - value) < 1:
+            return False
+        adjustment.set_value(target)
+        return True
+
+    @staticmethod
+    def _in_column(line, column):
+        """The sensitive control in LINE nearest to COLUMN (ties to the left)."""
+        usable = [i for i, item in enumerate(line) if item.is_sensitive()]
+        return line[min(usable, key=lambda i: (abs(i - column), i))]
+
+    def _visible_lines(self, lines, scroller):
+        return [index for index, line in enumerate(lines)
+                if self._scroller_of(line[0]) is scroller
+                and any(item.is_sensitive() and self._in_view(item, full=True) for item in line)]
+
+    def nav(self, direction):
+        """Move the selection: "up", "down", "left" or "right"."""
+        root = self.nav_root()
+        if root is None:
+            return
+        lines = self.nav_lines(root)
+        forward = direction in ("down", "right")
+        focus = self.win.get_focus()
+        where = None
+        if focus is not None:
+            where = next(((li, line.index(focus)) for li, line in enumerate(lines) if focus in line),
+                         None)
+        if where is None or not self._in_view(focus):
+            self._nav_into_view(lines, forward, focus)
+            return
+        li, ii = where
+        if direction in ("left", "right"):
+            line, step = lines[li], 1 if forward else -1
+            j = ii + step
+            while 0 <= j < len(line) and not line[j].is_sensitive():
+                j += step
+            if 0 <= j < len(line):
+                self.nav_column = j
+                self._select(line[j])
+                self._reveal(line[j])
+            return
+        scroller = self._scroller_of(focus)
+        j = li + (1 if forward else -1)
+        if not 0 <= j < len(lines):
+            # The end: content after the last control (or a page of text) still scrolls into view.
+            area = scroller or self.shown["scroller"]
+            if area is not None and (scroller is not None or not self._visible_lines(lines, area)):
+                self._scroll_step(area, forward)
+            return
+        target_scroller = self._scroller_of(lines[j][0])
+        if target_scroller is not None and target_scroller is not scroller:
+            # Into a list from outside it (Up from the Back bar): the nearest line on screen.
+            seen = self._visible_lines(lines, target_scroller)
+            if seen:
+                j = seen[-1] if not forward else seen[0]
+        column = self.nav_column if self.nav_column is not None else ii
+        target = self._in_column(lines[j], column)
+        if target_scroller is not None and target_scroller is scroller and self._far(target, scroller, forward):
+            self._scroll_step(scroller, forward)  # text between here and there is read first
+            return
+        self.nav_column = column
+        self._select(target)
+        if self._in_view(focus, full=True) or not self._in_view(target, full=True):
+            self._reveal(target, *self._edges(target))
+        # else the stick left the selection half off screen and the next control is in full
+        # view: the page stays where the reader put it, without the usual margin.
+
+    def _far(self, widget, scroller, forward):
+        """WIDGET is more than half a screen past the visible part of SCROLLER."""
+        span = self._span(widget, scroller)
+        if span is None:
+            return False
+        adjustment = scroller.get_vadjustment()
+        value, page = adjustment.get_value(), adjustment.get_page_size()
+        if forward:
+            return span[1] > value + page * 1.5
+        return span[0] < value - page * 0.5
+
+    def _nav_into_view(self, lines, forward, focus):
+        """Nothing selected on screen (the stick scrolled it away): select the first control in
+        view going down, the last going up."""
+        scroller = (self._scroller_of(focus) if focus is not None and focus.is_ancestor(self.nav_root())
+                    else None) or self.shown["scroller"]
+        if self.popup is not None:
+            scroller = None
+            for line in lines:
+                scroller = self._scroller_of(line[0])
+                if scroller is not None:
+                    break
+        seen = self._visible_lines(lines, scroller) if scroller is not None else []
+        if seen:
+            j = seen[0] if forward else seen[-1]
+        elif scroller is not None and self._scroll_step(scroller, forward):
+            return
+        elif lines:
+            j = 0 if forward else len(lines) - 1
+        else:
+            return
+        column = self.nav_column if self.nav_column is not None else 0
+        target = self._in_column(lines[j], column)
+        self._select(target)
+        if not seen:  # a control on screen stays put: the page doesn't move under the reader
+            self._reveal(target, *self._edges(target))
 
     def set_activity(self, active):
         if self.progress_line is None:
@@ -865,26 +1358,89 @@ class Window:
     # ---- input --------------------------------------------------------------------------------
 
     def keynav(self, on=True):
+        """Show the selection ring (pad or key input) or hide it (touch). Returns whether it was
+        shown before."""
         context = self.win.get_style_context()
-        if on and not context.has_class("keynav"):
+        was = context.has_class("keynav")
+        if on and not was:
             context.add_class("keynav")
-        elif not on and context.has_class("keynav"):
+        elif not on and was:
             context.remove_class("keynav")
+        return was
+
+    def _wake(self):
+        """Pad or key input. True when the selection was already showing; when it was hidden
+        (after touch), the first input only shows it, unless it is off screen."""
+        if self.keynav(True):
+            return True
+        focus = self.win.get_focus()
+        root = self.nav_root()
+        return focus is None or root is None or not focus.is_ancestor(root) or not self._in_view(focus)
 
     def on_key(self, _widget, event):
         if self.key_capture is not None:
             self.key_capture(event.hardware_keycode - 8)  # X11 key codes are evdev's plus 8
             return True
         name = Gdk.keyval_name(event.keyval) or ""
-        if name in ("Up", "Down", "Left", "Right", "Tab", "ISO_Left_Tab", "Return", "KP_Enter", "space"):
+        self._end_layout_watches()
+        arrows = {"Up": "up", "Down": "down", "Left": "left", "Right": "right"}
+        if name in arrows:
+            if name in ("Left", "Right") and isinstance(self.win.get_focus(), Gtk.Entry):
+                self.keynav(True)
+                return False  # the text cursor
+            if self._wake():
+                self.nav(arrows[name])
+            self._trace_soon(arrows[name])
+            return True
+        if name in ("Tab", "ISO_Left_Tab", "Return", "KP_Enter", "space"):
             self.keynav(True)
+            self._trace_soon(name)
         if name == "Escape":
             self.cancel()
+            self._trace_soon("cancel")
             return True
         if name in ("Page_Up", "Page_Down") and self.tabs:
             self.switch_tab(self.tab_index + (-1 if name == "Page_Up" else 1))
+            self._trace_soon(name)
             return True
         return False
+
+    def _trace_soon(self, action):
+        """Write the trace line for ACTION once its result is on screen (see _trace)."""
+        if not self.trace_path:
+            return
+        self.trace_seq += 1
+        self.trace_action = action
+        GLib.idle_add(self._trace_idle, priority=GLib.PRIORITY_LOW)
+
+    def _trace_idle(self):
+        if self.settling is None and self.trace_action is not None:
+            self._trace("action")
+        return False
+
+    def _trace(self, event):
+        """SEVENTHDROID_UI_TRACE=<file>: one JSON line per input action, once its page is laid out,
+        and per page shown. Device tests read it instead of taking screenshots."""
+        if not self.trace_path:
+            return
+        action, self.trace_action = self.trace_action, None
+        if action is not None:
+            event = "action"
+        root = self.nav_root()
+        focus = self.win.get_focus()
+        controls = self._controls(root) if root is not None else []
+        scroller = self.shown["scroller"]
+        record = {"seq": self.trace_seq, "event": event, "action": action, "page": self.page_key,
+                  "popup": self.popup is not None, "focus": nav_key(focus),
+                  "index": controls.index(focus) if focus in controls else None,
+                  "scroll": int(round(scroller.get_vadjustment().get_value())) if scroller else None,
+                  "keynav": self.win.get_style_context().has_class("keynav")}
+        try:
+            with open(self.trace_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(record) + "\n")
+        except OSError as e:
+            print("trace: %s" % e, file=sys.stderr)
+            self.trace_path = None
 
     def scan_pads(self):
         for pad in self.pads.scan():
@@ -915,30 +1471,31 @@ class Window:
         return False
 
     def pad_action(self, action):
-        self.keynav(True)
+        self._end_layout_watches()
         if isinstance(action, tuple):
+            self.keynav(True)
             self.scroll(action[1])
-        elif action in ("up", "down", "left", "right"):
-            direction = {"up": Gtk.DirectionType.UP, "down": Gtk.DirectionType.DOWN,
-                         "left": Gtk.DirectionType.LEFT, "right": Gtk.DirectionType.RIGHT}[action]
-            if self.win.get_focus() is None:
-                page = self.popup["widget"] if self.popup else self.stack.get_visible_child()
-                if page is not None:
-                    page.child_focus(Gtk.DirectionType.TAB_FORWARD)
-            else:
-                self.win.emit("move-focus", direction)
+            self._trace_soon("scroll")
+            return
+        if action in ("up", "down", "left", "right"):
+            if self._wake():
+                self.nav(action)
         elif action == "cancel":
+            self.keynav(True)
             self.cancel()
         elif action == "activate":
-            focus = self.win.get_focus()
-            if isinstance(focus, Gtk.Button):
-                focus.clicked()
-            elif isinstance(focus, Gtk.Entry):
-                focus.emit("activate")
-            elif focus is not None:
-                focus.activate()
+            if self.keynav(True):  # with the ring hidden, A first shows what it would press
+                focus = self.win.get_focus()
+                if isinstance(focus, Gtk.Button):
+                    focus.clicked()
+                elif isinstance(focus, Gtk.Entry):
+                    focus.emit("activate")
+                elif focus is not None:
+                    focus.activate()
         elif action in ("prev_tab", "next_tab") and self.tabs:
+            self.keynav(True)
             self.switch_tab(self.tab_index + (-1 if action == "prev_tab" else 1))
+        self._trace_soon(action)
 
     def scroll(self, amount):
         widget = self.win.get_focus()
@@ -1079,30 +1636,29 @@ class Window:
                 state["picked"].remove(path)
             else:
                 state["picked"].append(path)
-            render(keep_scroll=True)
+            render()
 
         def go(path):
             state["cwd"] = path
             render()
 
-        def render(keep_scroll=False):
-            position = self.page_scroller.get_vadjustment().get_value() if keep_scroll and self.page_scroller else 0
+        def render():
             cwd = state["cwd"]
             folders, files = list_folder(cwd, patterns, not folders_kind)
             rows = []
             parent = os.path.dirname(cwd.rstrip("/")) or "/"
             if cwd != "/":
                 rows.append(self.row("← Up to %s" % (friendly_path(parent).rsplit("/", 1)[-1] or "/"),
-                                     lambda: go(parent), chevron=False))
+                                     lambda: go(parent), chevron=False, key="up"))
             for name in folders:
                 full = os.path.join(cwd, name)
                 if folders_kind and many:
                     picked = full in state["picked"]
                     row = self.row(("✓ " if picked else "") + name, lambda f=full: toggle(f),
-                                   detail="Folder · tap to select", chevron=False)
+                                   detail="Folder · tap to select", chevron=False, key=full)
                     if picked:
                         styled(row, "selected")
-                    opener = self.button("Open ›", lambda f=full: go(f))
+                    opener = self.button("Open ›", lambda f=full: go(f), key=full + "/open")
                     line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
                     line.pack_start(row, True, True, 0)
                     line.pack_start(opener, False, False, 0)
@@ -1118,7 +1674,7 @@ class Window:
                 if many:
                     picked = full in state["picked"]
                     row = self.row(("✓ " if picked else "") + name, lambda f=full: toggle(f), detail=size,
-                                   chevron=False)
+                                   chevron=False, key=full)
                     if picked:
                         styled(row, "selected")
                     rows.append(row)
@@ -1131,7 +1687,7 @@ class Window:
             where = label(friendly_path(cwd), "pathbar")
             if many:
                 use = self.button("Use %d selected" % len(state["picked"]) if state["picked"] else "Select items above",
-                                  lambda: done(state["picked"]), primary=True)
+                                  lambda: done(state["picked"]), primary=True, key="use")
                 use.set_sensitive(bool(state["picked"]))
             elif folders_kind:
                 use = self.button("Use this folder", lambda: done([state["cwd"]]), primary=True)
@@ -1141,10 +1697,9 @@ class Window:
             page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             page.pack_start(self.column(title, where, *rows), True, True, 0)
             page.pack_start(self.column(self.buttons(use, cancel), scroll=False), False, False, 0)
-            self.show(page)
+            # Each folder remembers its place: a toggle keeps it, and Up returns to the folder row.
+            self.show(page, key="paths/" + cwd)
             self.on_cancel = lambda: self.answer("cancel")
-            if keep_scroll and self.page_scroller:
-                GLib.idle_add(lambda: (self.page_scroller.get_vadjustment().set_value(position), False)[1])
 
         render()
         self.wait_for_user("paths", lambda: self.answer("cancel"))

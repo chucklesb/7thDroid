@@ -70,6 +70,15 @@ DEBUG_SWITCHES = (
 )
 
 # FFNx has no setting for these; they are switched in the game and start off at every launch.
+def ordinal(number):
+    """1st, 2nd, 3rd, 4th, ... 11th, 12th, 13th, 21st."""
+    if 10 <= number % 100 <= 20:
+        suffix = "th"
+    else:
+        suffix = {1: "st", 2: "nd", 3: "rd"}.get(number % 10, "th")
+    return "%d%s" % (number, suffix)
+
+
 CHEAT_HOTKEYS = (
     ("Random battles", "CTRL+B, or L3 then ○"),
     ("Auto-attack", "CTRL+A, or L3 then △"),
@@ -89,7 +98,6 @@ class App(ui_gtk.Window):
         self.task_failed = None
         self.cancel_timer = None
         self.menu_tab = 0
-        self.menu_item = {}
         self.startup_note = None
         self.catalog_cache_store = None
         self.catalog_loading = False
@@ -510,7 +518,7 @@ class App(ui_gtk.Window):
         if self.log_available():
             content.append(self.row("Save logs", self.save_logs,
                                     detail="A redacted bundle in Documents/7thDroid Logs"))
-        self.show(self.column(*content), title=APP_NAME, focus=primary)
+        self.show(self.column(*content), title=APP_NAME, focus=primary, key="setup")
         self.on_cancel = self.setup_cancel
 
     def setup_cancel(self):
@@ -585,22 +593,15 @@ class App(ui_gtk.Window):
         index = max(0, min(index, len(names) - 1))
         self.menu_tab = index
         name = names[index]
-        kept = {}
 
         def keep(key, widget):
-            """Remember WIDGET under KEY, so coming back to this tab returns to it."""
-            def remember(*_):
-                self.menu_item[name] = key
-
-            widget.connect("focus-in-event", lambda *_: remember() or False)
-            widget.connect("clicked", remember)
-            kept[key] = widget
+            """Name WIDGET KEY for the page memory, so coming back to this tab returns to it."""
+            widget.nav_key = key
             return widget
 
         content = getattr(self, "tab_" + name.lower())(keep)
-        focus = kept.get(self.menu_item.get(name)) or next(iter(kept.values()), None)
         self.show(self.column(*content), tabs=names, tab_index=index, on_tab=self.show_menu,
-                  title=APP_NAME, focus=focus)
+                  title=APP_NAME, key="menu/" + name)
         self.on_cancel = self.confirm_quit
 
     def menu_row(self, keep, text, callback, detail=None):
@@ -645,6 +646,7 @@ class App(ui_gtk.Window):
             self.menu_row(keep, "Installed mods", self.show_installed, self.profile_detail()),
             self.menu_row(keep, "Profiles", self.show_profiles, self.profiles_detail()),
             self.menu_row(keep, "Catalogs", self.show_catalogs, self.catalog_detail()),
+            self.gap(),  # Quit is not one of the mod pages
             self.quit_button(keep),
         ]
         return content
@@ -758,8 +760,6 @@ class App(ui_gtk.Window):
                             "Changing it deactivates the active ones that don't.")))
         else:
             content.append(self.info_row("Game language", "This release is English only", "English"))
-
-        content.append(self.section("Appearance"))
         switch("dark_theme", "Dark theme", change=self.set_theme)
 
         content.append(self.section("Controls"))
@@ -867,7 +867,7 @@ class App(ui_gtk.Window):
                          "Changing a built-in preset saves the change as a Custom one.", "muted")]
         if not presets:
             content.append(label("No .cfg presets were found in 7thDroid/Resources/Controls.", "muted"))
-            self.page_with_back("Key bindings", content, back_text="← Back to settings")
+            self.page_with_back("Key bindings", content, back_text="← Back to settings", key="bindings")
             return
         preset_row = self.choice_row("Preset", [(file, display) for display, file in presets], current,
                                      self.set_input_config)
@@ -875,7 +875,7 @@ class App(ui_gtk.Window):
         if current and current not in controls.BUILT_IN_PRESETS:
             content.append(self.row("Delete this preset", lambda: self.confirm_delete_preset(current),
                                     chevron=False))
-        focus = preset_row
+        focus = None  # the page memory's, unless a binding was just changed
         try:
             bindings = w.read_control_config(current) if current else None
         except workshop.WorkshopError as e:
@@ -894,7 +894,7 @@ class App(ui_gtk.Window):
                     focus = row
                 content.append(row)
         self.page_with_back("Key bindings", content, back_text="← Back to settings", focus=focus,
-                            footer=note)
+                            footer=note, key="bindings")
 
     def set_input_config(self, filename):
         try:
@@ -1004,15 +1004,17 @@ class App(ui_gtk.Window):
         self.on_cancel = back
 
     def page_with_back(self, title, content, back_text=None, back=None, extra=None, focus=None,
-                       footer=None):
+                       footer=None, key=None):
+        """CONTENT in a scrolling column over a bar with the way back. KEY names the page for the
+        selection memory (see ui_gtk.Window.show)."""
         on_back = back or self.show_menu
-        widget = self.button(back_text or "← Back to the menu", on_back)
+        widget = self.button(back_text or "← Back to the menu", on_back, key="back")
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.column(*content), True, True, 0)
         note = label(footer, "muted") if footer else None  # stays in view however far down the page is
         page.pack_start(self.column(note, self.buttons(widget, *(extra or [])), scroll=False),
                         False, False, 0)
-        self.show(page, title=title, focus=focus)
+        self.show(page, title=title, focus=focus, key=key)
         self.on_cancel = on_back
         return page
 
@@ -1033,7 +1035,8 @@ class App(ui_gtk.Window):
         lines += [str(failure) for failure in failed]
         return "\n".join(lines) or None
 
-    def show_installed(self, note=None):
+    def show_installed(self, note=None, focus_key=None):
+        """The current profile's mods. FOCUS_KEY selects a control by its key (after a move)."""
         self.refresh()
         if not self.status.get("installed"):
             self.show_message("Installed mods", NOT_SET_UP)
@@ -1059,29 +1062,89 @@ class App(ui_gtk.Window):
                 len(view.missing), "" if len(view.missing) == 1 else "s"), "muted"))
         if not view.mods:
             content.append(label("No mods are installed in this profile yet.", "muted"))
-        for group, title in (([m for m in view.mods if m.active], "Active"),
+        active = [m for m in view.mods if m.active]
+        for group, title in ((active, "Active · load order"),
                              ([m for m in view.mods if not m.active], "Not active")):
             if group:
                 content.append(self.section(title, str(len(group))))
                 for mod in group:
-                    content.append(self.mod_row(mod))
+                    if mod.active:
+                        rank = active.index(mod) + 1
+                        content.append(self.mod_row(mod, rank, len(active)))
+                    else:
+                        content.append(self.mod_row(mod))
         sort = None
         if [mod for mod in view.mods if mod.in_profile]:
             sort = self.button("Sort by category", self.sort_mods)
-        content.append(self.buttons(self.button("Import a mod", self.show_import), sort))
-        self.page_with_back("Installed mods", content)
+        content += [self.section("Tools"),
+                    self.buttons(self.button("Import a mod", self.show_import), sort)]
+        self.page_with_back("Installed mods", content, key="installed",
+                            focus=self.find_control(content, focus_key))
 
-    def mod_row(self, mod):
+    @staticmethod
+    def find_control(content, key):
+        """The control called KEY among the widgets in CONTENT, or None."""
+        if key is None:
+            return None
+        found = []
+
+        def walk(widget):
+            if getattr(widget, "nav_key", None) == key:
+                found.append(widget)
+            elif isinstance(widget, Gtk.Container):
+                for child in widget.get_children():
+                    walk(child)
+
+        for widget in content:
+            if widget is not None:
+                walk(widget)
+        return found[0] if found else None
+
+    def mod_row(self, mod, rank=None, count=0):
+        """A row of the Installed list; an active mod's has ▲▼ to move it in the load order."""
         if not mod.found:
             detail = "missing: %s" % mod.missing_reason
         elif not mod.in_profile:
             detail = "v%s · not in the current profile" % mod.version
         elif mod.active:
-            detail = "v%s · active, %d · %s" % (mod.version, mod.order,
-                                                mod.category or "no category")
+            detail = "v%s · %s" % (mod.version, mod.category or "no category")
         else:
             detail = "v%s · disabled · %s" % (mod.version, mod.category or "no category")
-        return self.row(mod.name, lambda m=mod: self.show_mod(m.id), detail=detail)
+        title = "%d. %s" % (rank, mod.name) if rank else mod.name
+        row = self.row(title, lambda m=mod: self.show_mod(m.id), detail=detail,
+                       key="mod/%s" % mod.id)
+        if rank is None:
+            return row
+        up = self.button("▲", lambda m=mod: self.move_in_list(m.id, -1), key="mod/%s/up" % mod.id)
+        down = self.button("▼", lambda m=mod: self.move_in_list(m.id, 1),
+                           key="mod/%s/down" % mod.id)
+        up.set_sensitive(rank > 1)
+        down.set_sensitive(rank < count)
+        up.set_tooltip_text("Load earlier")
+        down.set_tooltip_text("Load later")
+        return self.arrow_row(row, [up, down])
+
+    def move_in_list(self, mod_id, direction):
+        """▲ or ▼ on the Installed list: the selection stays on the moved mod's arrow, or on its
+        other arrow once it reaches the top or the bottom."""
+        try:
+            shop = self.shop()
+            rank = shop.move_active(mod_id, direction)
+            count = len(shop.load_profile().active_items)
+        except workshop.OrderConstraintError as e:
+            self.alert("That move would break the load order", str(e))
+            return
+        except (KeyError, workshop.WorkshopError) as e:
+            self.alert("Could not move the mod", str(e))
+            return
+        side = "up" if direction < 0 else "down"
+        if (direction < 0 and rank <= 1) or (direction > 0 and rank >= count):
+            side = "down" if direction < 0 else "up"
+        self.show_installed(focus_key="mod/%s/%s" % (mod_id, side))
+
+    def alert(self, title, text):
+        """A message over the page; closing it returns to the control that led to it."""
+        self.open_popup(title, label(text), buttons=[self.button("OK", self.close_popup)])
 
     def mod_page(self, mod_id):
         """The installed mod with MOD_ID, from a freshly read view, or None."""
@@ -1099,65 +1162,111 @@ class App(ui_gtk.Window):
         if mod is None:
             self.show_installed()
             return
-        lines = ["Version %s" % mod.version]
-        if mod.author:
-            lines.append("by %s" % mod.author)
-        if mod.category:
-            lines.append("Category: %s" % mod.category)
+        try:
+            shop = self.shop()
+            code = shop.mod_code_files(mod.id) if mod.found else []
+            unsupported = shop.mod_unsupported(mod.id) if mod.found else ""
+            readme = shop.read_readme(mod.id) if mod.found else None
+            rank = shop.active_rank(mod.id) if mod.active else None
+        except (KeyError, workshop.WorkshopError):
+            shop, code, unsupported, readme, rank = None, [], "", None, None
+        listed = self._catalog_entry(mod.id)
         if not mod.in_profile:
-            lines.append("Not in the current profile")
+            status = "Not in the current profile"
         elif mod.active:
-            lines.append("Active, position %d" % mod.order)
+            status = "Active · %s in the load order" % (ordinal(rank) if rank else "placed")
         else:
-            lines.append("Not active")
+            status = "Not active"
+        # Beside the preview (or under it): what the mod is, what is wrong, what to do with it.
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=self.px(10))
+        summary = " · ".join(filter(None, ["v%s" % mod.version,
+                                           "by %s" % mod.author if mod.author else "",
+                                           mod.category]))
+        side.pack_start(label(summary, "summary"), False, False, 0)
+        side.pack_start(label(status, "row-title"), False, False, 0)
         if not mod.found:
-            lines.append("Missing: %s" % mod.missing_reason)
-        if mod.location:
-            lines.append("Files: %s" % ui_gtk.friendly_path(mod.location))
-        try:
-            code = self.shop().mod_code_files(mod.id) if mod.found else []
-        except (KeyError, workshop.WorkshopError):
-            code = []
-        if code:
-            lines.append("Runs code: %s" % ", ".join(code))
-        if mod.description:
-            lines += ["", mod.description]
-        content = [label(mod.name, "page-title"), self.text_card("\n".join(lines))]
+            side.pack_start(self.text_card("Missing: %s" % mod.missing_reason), False, False, 0)
         if note:
-            content.append(self.text_card(note))
-        try:
-            unsupported = self.shop().mod_unsupported(mod.id) if mod.found else ""
-        except (KeyError, workshop.WorkshopError):
-            unsupported = ""
+            side.pack_start(self.text_card(note), False, False, 0)
         if unsupported:
-            content.append(self.text_card(unsupported))
+            side.pack_start(self.text_card(unsupported), False, False, 0)
         if code:
-            content.append(self.text_card(
-                "This mod can run code. Only enable it if you trust its author.\n\n" +
-                "\n".join(code)))
+            side.pack_start(self.text_card(
+                "This mod can run code. Only enable it if you trust its author."), False, False, 0)
         if mod.found:
-            content.append(self.button("Disable" if mod.active else "Enable",
-                                       lambda: self.toggle_mod(mod.id), primary=not mod.active))
+            side.pack_start(self.button("Disable" if mod.active else "Enable",
+                                        lambda: self.toggle_mod(mod.id), primary=not mod.active,
+                                        key="toggle"), False, False, 0)
+        rows = []
         if mod.found and mod.in_profile and mod.options:
-            content.append(self.row("Configure", lambda: self.show_configure(mod.id)))
-        if mod.found and mod.in_profile:
-            content.append(self.row("Move up", lambda: self.move_mod(mod.id, -1), chevron=False))
-            content.append(self.row("Move down", lambda: self.move_mod(mod.id, 1), chevron=False))
-        if mod.found:
-            try:
-                readme = self.shop().read_readme(mod.id)
-            except (KeyError, workshop.WorkshopError):
-                readme = None
-            if readme is not None:
-                content.append(self.row("Readme", lambda: self.show_readme(mod.id)))
-        if mod.found and not mod.in_profile:
-            content.append(self.row("Remove from the library",
-                                    lambda: self.confirm_remove_mod(mod.id), chevron=False))
-        elif mod.in_profile:
-            content.append(self.row("Remove", lambda: self.confirm_remove_mod(mod.id), chevron=False))
+            rows.append(self.row("Configure", lambda: self.show_configure(mod.id)))
+        if readme is not None:
+            rows.append(self.row("Readme", lambda: self.show_readme(mod.id)))
+        if listed is not None:
+            rows.append(self.row("Catalog page", lambda: self.show_catalog_mod(mod.id),
+                                 detail="Updates and the update setting"))
+        if rows:
+            side.pack_start(self.group(rows), False, False, 0)
+        content = [label(mod.name, "page-title"),
+                   self.media_box(self.mod_preview(mod, shop, listed), side)]
+        if mod.description:
+            content += [self.section("Description"), self.text_card(mod.description)]
+        content.append(self.section("Details"))
+        content.append(self.info_row("Version", value=str(mod.version)))
+        if mod.author:
+            content.append(self.info_row("Author", value=mod.author))
+        if mod.category:
+            content.append(self.info_row("Category", value=mod.category))
+        if mod.location:
+            content.append(self.info_row("Files", ui_gtk.friendly_path(mod.location)))
+        if code:
+            content.append(self.info_row("Runs code", ", ".join(code)))
+        if mod.in_profile or mod.found:
+            content.append(self.section("Remove"))
+            if mod.found and not mod.in_profile:
+                content.append(self.row("Remove from the library",
+                                        lambda: self.confirm_remove_mod(mod.id), chevron=False))
+            else:
+                content.append(self.row("Remove", lambda: self.confirm_remove_mod(mod.id),
+                                        chevron=False,
+                                        detail="From the profile, and its files from the library"))
         self.page_with_back(mod.name, content, back_text="← Back to installed mods",
-                            back=self.show_installed)
+                            back=self.show_installed, key="mod/%s" % mod.id)
         self.on_cancel = self.show_installed
+
+    def _catalog_entry(self, mod_id):
+        """The catalog's entry for MOD_ID when the catalogs are already read, else None (reading
+        them can take seconds; the info page doesn't wait for it)."""
+        store = self.catalog_cache()
+        if not store.loaded:
+            return None
+        try:
+            return store.mod(mod_id)
+        except Exception:
+            return None
+
+    def mod_preview(self, mod, shop, listed):
+        """A preview for an installed mod: its own picture, else the catalog's, else None."""
+        data = None
+        if shop is not None and mod.found:
+            try:
+                data = shop.read_preview(mod.id)
+            except (KeyError, workshop.WorkshopError):
+                data = None
+        url = ""
+        if data is None:
+            for candidate in (listed.latest.preview_image if listed is not None else "", mod.preview):
+                if (candidate or "").lower().startswith(("http://", "https://")):
+                    url = candidate
+                    break
+        if data is None and not url:
+            return None
+        preview = preview_gtk.Preview(self.media_bounds)
+        if data is not None:
+            GLib.idle_add(preview.show_data, data)
+        else:
+            self._load_preview(url, preview)
+        return preview
 
     def mod_error(self, mod_id, title, message):
         back = (lambda: self.show_mod(mod_id)) if self.mod_page(mod_id) else self.show_installed
@@ -1222,19 +1331,8 @@ class App(ui_gtk.Window):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(body, True, True, 0)
         page.pack_start(self.column(self.buttons(back), scroll=False), False, False, 0)
-        self.show(page, title="Readme")
+        self.show(page, title="Readme", key="readme/%s" % mod_id)
         self.on_cancel = lambda: self.show_mod(mod_id)
-
-    def move_mod(self, mod_id, offset):
-        try:
-            self.shop().move_mod(mod_id, offset)
-        except workshop.OrderConstraintError as e:
-            self.mod_error(mod_id, "That move would break the load order", str(e))
-            return
-        except (KeyError, workshop.WorkshopError) as e:
-            self.mod_error(mod_id, "Could not move the mod", str(e))
-            return
-        self.show_mod(mod_id)
 
     def sort_mods(self):
         try:
@@ -1267,7 +1365,7 @@ class App(ui_gtk.Window):
             else:
                 content.append(self.option_row(mod_id, entry))
         self.page_with_back(name, content, back_text="← Back to the mod",
-                            back=lambda: self.show_mod(mod_id))
+                            back=lambda: self.show_mod(mod_id), key="configure/%s" % mod_id)
         self.on_cancel = lambda: self.show_mod(mod_id)
 
     def option_row(self, mod_id, entry):
@@ -1363,7 +1461,7 @@ class App(ui_gtk.Window):
                 detail = "current · " + detail
             content.append(self.row(name, lambda n=name: self.show_profile(n), detail=detail))
         content.append(self.button("Create a new profile", self.show_new_profile))
-        self.page_with_back("Profiles", content)
+        self.page_with_back("Profiles", content, key="profiles")
 
     def show_profile(self, name):
         try:
@@ -1383,7 +1481,8 @@ class App(ui_gtk.Window):
                                        lambda: self.select_profile(name), primary=True))
             content.append(self.button("Delete this profile",
                                        lambda: self.confirm_delete_profile(name)))
-        self.page_with_back(name, content, back_text="← Back to profiles", back=self.show_profiles)
+        self.page_with_back(name, content, back_text="← Back to profiles", back=self.show_profiles,
+                            key="profile/%s" % name)
 
     def profile_error(self, title, message):
         self.error_page(title, message, back=self.show_profiles)
@@ -1470,9 +1569,8 @@ class App(ui_gtk.Window):
         page.pack_start(body, True, True, 0)
         page.pack_start(self.column(self.buttons(back), scroll=False), False, False, 0)
         self.page_scroller = scroller
-        self.show(page, title="The last log")
+        self.show(page, title="The last log", key="log")
         self.on_cancel = self.show_menu
-        GLib.idle_add(lambda: (scroller.get_vadjustment().set_value(0), False)[1])
 
     def show_message(self, title, text, save_logs=True):
         card = self.text_card(text)
@@ -1525,7 +1623,7 @@ class App(ui_gtk.Window):
         if not folders and not files and not os.path.isfile(os.path.join(folder, "mod.xml")):
             content.append(label("Nothing here to import.", "muted"))
         self.page_with_back("Import a mod", content, back_text="← Back to installed mods",
-                            back=self.show_installed)
+                            back=self.show_installed, key="import/%s" % folder)
         self.on_cancel = self.show_installed
 
     def import_mod(self, path):
@@ -1591,6 +1689,7 @@ class App(ui_gtk.Window):
         if search is not None:
             self.catalog_search = search
             self.catalog_limit = 60
+            self.forget("catalogs")
         store = self.catalog_cache()
         if self.catalog_loading:
             self.show_loading_page("Reading the catalog cache",
@@ -1625,12 +1724,16 @@ class App(ui_gtk.Window):
                 return
         entry = Gtk.Entry()
         entry.set_text(self.catalog_search)
+        entry.set_placeholder_text("Search mods")
+        entry.nav_key = "search"
         entry.connect("activate", lambda *_: self.show_catalogs(search=entry.get_text()))
         search_button = self.button("Search", lambda: self.show_catalogs(search=entry.get_text()))
-        filter_button = self.button("Filter", self.show_catalog_filters)
-        sort_button = self.button("Sort: %s" % self.catalog_sort_label(), self.show_catalog_sort)
-        subscriptions_button = self.button("Subscriptions", self.show_subscriptions)
-        refresh_button = self.button("Refresh catalogs", self.refresh_catalogs)
+        search_line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=self.px(12))
+        search_line.pack_start(entry, True, True, 0)
+        search_line.pack_start(search_button, False, False, 0)
+        filter_button = self.button("Filter", self.show_catalog_filters, key="filter")
+        sort_button = self.button("Sort: %s" % self.catalog_sort_label(), self.show_catalog_sort,
+                                  key="sort")
         names = ", ".join(subscription.name or subscription.url
                           for subscription in subscriptions) or "no subscriptions"
         mods = catalog_store.filter_mods(
@@ -1640,11 +1743,10 @@ class App(ui_gtk.Window):
         mods = catalog_store.search(mods, self.catalog_search)
         mods = catalog_store.sort_mods(mods, self.catalog_sort, self.catalog_sort_desc)
         shown = mods[:self.catalog_limit]
+        # Search and narrow first, then the mods; where they come from is managed below them.
         content = [label("Catalogs", "page-title"),
-                   label("Subscribed: %s" % names, "muted"),
-                   entry,
-                   self.buttons(search_button, filter_button, sort_button),
-                   self.buttons(subscriptions_button, refresh_button)]
+                   search_line,
+                   self.buttons(filter_button, sort_button)]
         if note:
             content.append(self.text_card(note))
         summary = self.catalog_filter_summary()
@@ -1670,14 +1772,26 @@ class App(ui_gtk.Window):
                         details += " · update v%s" % mod.latest.version
                 content.append(self.row(mod.name or mod.id,
                                         lambda m=mod: self.show_catalog_mod(m.id),
-                                        detail=details))
+                                        detail=details, key="catalog/%s" % mod.id))
             if len(shown) < len(mods):
-                content.append(self.button("Show more mods", self.show_more_catalogs))
-        self.page_with_back("Catalogs", content)
+                content.append(self.button("Show more mods", self.show_more_catalogs, key="more"))
+        content += [
+            self.section("Sources"),
+            self.row("Subscriptions", self.show_subscriptions, detail=names),
+            self.row("Refresh catalogs", self.refresh_catalogs,
+                     detail="Fetch every subscribed catalog again", chevron=False),
+        ]
+        self.page_with_back("Catalogs", content, key="catalogs")
         self.on_cancel = self.show_menu
 
     def show_more_catalogs(self):
+        """Sixty more rows; the selection goes to the first new one, where the button was."""
         self.catalog_limit += 60
+        self._remember()
+        memory = self.memory.get("catalogs")
+        if memory is not None:
+            memory["focus"] = None  # the same place, which is now the first new mod
+            self.page_key = None  # already noted: show() must not note it again
         self.show_catalogs()
 
     SORT_LABELS = {"name": "Name", "author": "Author", "release": "Release date",
@@ -1746,7 +1860,7 @@ class App(ui_gtk.Window):
                                         "update_filter", value)))
         content.append(self.button("Clear all filters", self.clear_catalog_filters))
         self.page_with_back("Filter catalogs", content, back_text="← Back to catalogs",
-                            back=self.show_catalogs)
+                            back=self.show_catalogs, key="catalog-filters")
         self.on_cancel = self.show_catalogs
 
     def set_catalog_filter(self, name, value):
@@ -1758,6 +1872,7 @@ class App(ui_gtk.Window):
         }[name]
         setattr(self, attribute, value)
         self.catalog_limit = 60
+        self.forget("catalogs")
         self.show_catalogs()
 
     def clear_catalog_filters(self):
@@ -1766,6 +1881,7 @@ class App(ui_gtk.Window):
         self.catalog_install_filter = "all"
         self.catalog_update_filter = "all"
         self.catalog_limit = 60
+        self.forget("catalogs")
         self.show_catalogs()
 
     def show_catalog_sort(self):
@@ -1780,17 +1896,19 @@ class App(ui_gtk.Window):
         content.append(self.row("✓ Descending" if self.catalog_sort_desc else "Descending",
                                 lambda: self.set_catalog_sort_direction(True)))
         self.page_with_back("Sort catalogs", content, back_text="← Back to catalogs",
-                            back=self.show_catalogs)
+                            back=self.show_catalogs, key="catalog-sort")
         self.on_cancel = self.show_catalogs
 
     def set_catalog_sort(self, key):
         self.catalog_sort = key
         self.catalog_limit = 60
+        self.forget("catalogs")
         self.show_catalogs()
 
     def set_catalog_sort_direction(self, descending):
         self.catalog_sort_desc = descending
         self.catalog_limit = 60
+        self.forget("catalogs")
         self.show_catalogs()
 
     def _load_catalog_worker(self, store):
@@ -1820,12 +1938,9 @@ class App(ui_gtk.Window):
         return ui_gtk.human_size(mod.latest.download_size) if mod.latest.download_size \
             else "Unknown"
 
-    def _catalog_info(self, mod, installed):
+    def _catalog_details(self, mod, installed):
         rows = [
-            ("Author", mod.author or "Unknown"),
             ("Release date", mod.latest.release_date or "Unknown"),
-            ("Category", mod.category or "Unknown"),
-            ("Version", str(mod.latest.version)),
             ("Size", self._catalog_size(mod)),
         ]
         if mod.game_languages:
@@ -1833,10 +1948,11 @@ class App(ui_gtk.Window):
         if mod.tags:
             rows.append(("Tags", ", ".join(mod.tags)))
         rows.append(("Status", "Installed v%s" % installed.version
-                      if installed is not None else "Not installed"))
-        if installed is not None:
-            rows.append(("Updates", installed.update_type or "Notify"))
-        return "\n".join("%s: %s" % (name, value) for name, value in rows)
+                     if installed is not None else "Not installed"))
+        return rows
+
+    UPDATE_TYPES = (("Notify", "Notify me"), ("Install", "Install automatically"),
+                    ("Ignore", "Ignore updates"))
 
     def show_catalog_mod(self, mod_id):
         store = self.catalog_cache()
@@ -1846,14 +1962,43 @@ class App(ui_gtk.Window):
             return
         installed = self._installed_record(mod.id)
         missing = self._missing_requirements(mod)
-        content = [label(mod.name or mod.id, "page-title"),
-                   self.section("Mod Info"),
-                   self.text_card(self._catalog_info(mod, installed))]
+        # Beside the preview (or under it): what the mod is, what it needs, and what to do.
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=self.px(10))
+        summary = " · ".join([mod.author or "unknown author", mod.category or "Unknown category",
+                              "v%s" % mod.latest.version, self._catalog_size(mod)])
+        side.pack_start(label(summary, "summary"), False, False, 0)
+        if missing:
+            side.pack_start(self.text_card("\n".join(
+                "This mod needs %s, which is not installed." % entry for entry in missing)),
+                False, False, 0)
+        newer = installed is None or installed.version < mod.latest.version
+        if newer:
+            side.pack_start(self.button(
+                "Update to v%s" % mod.latest.version if installed else "Install",
+                lambda: self.start_install(mod.id), primary=True, key="install"), False, False, 0)
+        if installed is not None:
+            if not newer:
+                side.pack_start(label("Installed v%s; there is no newer version in the catalog."
+                                      % installed.version, "muted"), False, False, 0)
+            side.pack_start(self.group([self.choice_row(
+                "Updates", self.UPDATE_TYPES, installed.update_type or "Notify",
+                lambda value: self.set_update_type(mod.id, value),
+                description="Notify marks updates in the catalog, Install downloads them when "
+                            "seen, and Ignore keeps the installed version."),
+                self.row("Open Installed mods", self.show_installed)]), False, False, 0)
+        preview = None
+        if mod.latest.preview_image.lower().startswith(("http://", "https://")):
+            preview = preview_gtk.Preview(self.media_bounds)
+            self._load_preview(mod.latest.preview_image, preview)
+        content = [label(mod.name or mod.id, "page-title"), self.media_box(preview, side)]
         if mod.description:
             content += [self.section("Description"), self.text_card(mod.description)]
         if mod.latest.release_notes:
             content += [self.section("Release notes"),
                         self.text_card(mod.latest.release_notes)]
+        content.append(self.section("Details"))
+        for name, value in self._catalog_details(mod, installed):
+            content.append(self.info_row(name, value=value))
         if mod.link or mod.donation_link:
             content.append(self.section("Links"))
             link_buttons = []
@@ -1866,55 +2011,18 @@ class App(ui_gtk.Window):
                 donation.set_tooltip_text(mod.donation_link)
                 link_buttons.append(donation)
             content.append(self.buttons(*link_buttons))
-        if mod.latest.preview_image.lower().startswith(("http://", "https://")):
-            preview = preview_gtk.Preview(self.preview_bounds)
-            content += [self.section("Preview"), preview]
-            self._load_preview(mod.latest.preview_image, preview)
-        if installed is not None:
-            content.append(self.button("Updates: %s" % (installed.update_type or "Notify"),
-                                       lambda: self.show_update_type(mod.id)))
-        if missing:
-            content.append(self.text_card("\n".join(
-                "This mod needs %s, which is not installed." % entry for entry in missing)))
-        newer = installed is None or installed.version < mod.latest.version
-        if newer:
-            content.append(self.button(
-                "Update to v%s" % mod.latest.version if installed else "Install",
-                lambda: self.start_install(mod.id), primary=True))
-        elif installed is not None:
-            content.append(label("Installed v%s; there is no newer version in the catalog."
-                                 % installed.version, "muted"))
-            content.append(self.button("Open Installed mods", self.show_installed))
-        self.page_with_back(mod.name or mod.id, content,
-                            back_text="← Back to catalogs", back=self.show_catalogs)
+        self.page_with_back(mod.name or mod.id, content, back_text="← Back to catalogs",
+                            back=self.show_catalogs, key="catalog-mod/%s" % mod.id)
         self.on_cancel = self.show_catalogs
 
-    def show_update_type(self, mod_id):
-        try:
-            current = self.shop().update_type(mod_id)
-        except (KeyError, workshop.WorkshopError) as e:
-            self.show_message("Could not read the update setting", str(e))
-            return
-        content = [label("Update setting", "page-title"),
-                   label("Notify marks updates in the catalog, Install downloads them when "
-                         "seen, and Ignore keeps the installed version.", "muted")]
-        for value, text in (("Notify", "Notify me about updates"),
-                            ("Install", "Install updates automatically"),
-                            ("Ignore", "Ignore updates")):
-            mark = "✓ " if value == current else ""
-            content.append(self.row(mark + text,
-                                    lambda value=value: self.set_update_type(mod_id, value)))
-        self.page_with_back("Update setting", content, back_text="← Back to the mod",
-                            back=lambda: self.show_catalog_mod(mod_id))
-        self.on_cancel = lambda: self.show_catalog_mod(mod_id)
-
     def set_update_type(self, mod_id, value):
+        """Save a mod's update setting; False keeps the chip as it was."""
         try:
             self.shop().set_update_type(mod_id, value)
         except (KeyError, workshop.WorkshopError) as e:
-            self.show_message("Could not save the update setting", str(e))
-            return
-        self.show_catalog_mod(mod_id)
+            self.alert("Could not save the update setting", str(e))
+            return False
+        return True
 
     def _missing_requirements(self, mod):
         try:
@@ -1926,10 +2034,6 @@ class App(ui_gtk.Window):
             if library is None or library.get(requirement.mod_id) is None:
                 missing.append(requirement.description or requirement.mod_id)
         return missing
-
-    def preview_bounds(self):
-        """The room a preview picture has: the page's width, and most of the window's height."""
-        return self.column_width(), int(self.win.get_allocated_height() * 0.7)
 
     def _load_preview(self, url, preview):
         def worker():
@@ -2173,7 +2277,7 @@ class App(ui_gtk.Window):
             self.button("Refresh all catalogs", self.refresh_catalogs, primary=True),
             self.button("Add a subscription", self.show_add_subscription)))
         self.page_with_back("Subscriptions", content, back_text="← Back to catalogs",
-                            back=self.show_catalogs)
+                            back=self.show_catalogs, key="subscriptions")
         self.on_cancel = self.show_catalogs
 
     def show_subscription(self, index):
@@ -2199,7 +2303,8 @@ class App(ui_gtk.Window):
             self.button("Refresh now", self.refresh_catalogs, primary=True),
             self.button("Remove", lambda: self.confirm_remove_subscription(index))))
         self.page_with_back(subscription.name or "Catalog", content,
-                            back_text="← Back to subscriptions", back=self.show_subscriptions)
+                            back_text="← Back to subscriptions", back=self.show_subscriptions,
+                            key="subscription/%d" % index)
         self.on_cancel = self.show_subscriptions
 
     def confirm_remove_subscription(self, index):

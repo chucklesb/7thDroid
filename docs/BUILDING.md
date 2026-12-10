@@ -39,6 +39,10 @@ machine:
 DROIDDECK_SRC=../DroidDeck xvfb-run -a python3 -m unittest discover -s tests
 ```
 
+`tests/test_ui_nav.py` drives the app's window in-process on a fixture profile, pressing controller
+buttons and checking where the selection and the scroll position go: first visits, both ends of a
+list, popups, page memory, the right stick and the reorder arrows. It takes a few seconds.
+
 `tests/test_install.sh` is the end-to-end suite: it runs the installer, Play, backups, restores,
 Steam entries, GOG paths and the 1998 assembly against fixture trees. The Python suites cover the
 manager core, catalogs, downloads, the loader's profile, FFNx, the 1998 installer and its binary diffs, LGP
