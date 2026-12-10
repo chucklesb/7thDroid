@@ -13,6 +13,7 @@ Play looks for `assets/loader/dinput.dll`. Build the DLL as described in [BUILDI
 A mod that needs .NET code (`LoadAssembly` in its `mod.xml`) cannot run on this loader. Play refuses
 to start with it active and names the mod and the file; the mod's page says so too. A mod that asks for
 helper programs (`LoadPrograms`) still runs, with a warning, because 7thDroid does not start them.
+Plugins (`LoadPlugin`) are ignored: the mod runs without them.
 
 Before the game starts, Play copies `dinput.dll` into the game folder and writes `.7thdroid-profile`
 next to it. The game runs with `WINEDLLOVERRIDES=dinput=n,b`, which makes Wine load the copy in the

@@ -1,5 +1,74 @@
 # Using 7thDroid
 
+## Installing
+
+1. In DroidDeck, open **Desktop > Add an app > GitHub**.
+2. Enter `chucklesb/7thDroid`. DroidDeck downloads the newest 7thDroid AppImage from the repository's
+   releases and adds a **7thDroid** tile to the Desktop page.
+3. Open the tile. 7thDroid opens full screen and starts its first-run setup (see [First run](#first-run)).
+   Installing the game first shows 7thDroid's warning, then asks its questions one page at a time. A
+   file browser opens in Android's Downloads folder when you need to point it at an installer or disc
+   images. While it works, the **Log** tab shows the install log as it is written.
+4. When it's done, the app has four tabs: **Play**, **Manage**, **Settings** and **Logs**. Each task
+   returns to the tabs when it finishes.
+
+7thDroid asks all its questions first; once it starts preparing the prefix, it runs without stopping
+(only a GOG or CD installer that has to run shows its own windows). A long install can be cancelled
+from its progress page (see [Long operations](#long-operations)).
+
+### What the install does
+
+1. **Finds your copy of FINAL FANTASY VII.** It looks in these places:
+   - Steam: the 2013 release (app 39140) and the 2026 release (app 3837340), in any Steam library.
+   - The GOG release (1698970154), installed with DroidDeck's own GOG store, with Heroic (AppImage,
+     Flatpak or Nix), or with Lutris (native or Flatpak).
+
+   If none is found, you give it a path to one of these:
+   - an installed game folder;
+   - a GOG installer (`setup_final_fantasy_vii_*.exe`);
+   - the 1998 CD-ROM release, as `.cue`/`.bin`, cdrdao `.toc`/`.toc.bin`, Alcohol `.mds`/`.mdf` or `.iso`
+     disc images, or folders copied from the discs. Picking one image finds the other discs in its
+     folder, and a missing one is asked for; a complete set is assembled straight from the discs.
+     Copied folders with no play discs still run the original `setup.exe`.
+2. **Prepares a Proton prefix of its own**, made by
+   [DroidDeck-Proton](https://github.com/Droid-Deck/DroidDeck-Proton).
+   - It copies the game (3–4 GB) into the prefix and uses the copy (`C:\FINAL FANTASY VII`), so the
+     original game files are never changed. The copy is part of the prefix, so uninstalling removes it.
+   - No other prefix is touched, including the one Steam made for FF7, so vanilla FF7 from Steam keeps
+     working as before.
+   - If DroidDeck-Proton isn't your default Proton, 7thDroid sets it for its own prefix only, the same
+     way picking a game's Proton in the DroidDeck app does.
+   - It makes Wine prefer the `dinput.dll` in the game folder, which is 7thDroid's mod loader while
+     the game runs with mods (see [LOADER.md](LOADER.md)).
+3. **Sets up `C:\7thDroid`** in that prefix with 7th Heaven's controls presets and language files, from
+   the 4.6.1 files bundled with 7thDroid, then points its settings at your game. 7th Heaven itself is
+   never installed, and no .NET runtime is needed.
+4. **For a Steam copy of FF7, adds 7thDroid to Steam** as a non-Steam game. A game played from that
+   entry has Steam's overlay and achievements. If Steam is running during the install, add it later
+   with **Manage > Add to Steam**.
+
+Installers run with the FEX settings DroidDeck uses for .NET programs, including full x87 precision.
+Without that, the GOG installer stops with "File not fpund". 7thDroid passes these settings through
+`droiddeck-proton-run --verb run`, so your FEX preset in the DroidDeck app doesn't override them. Your
+preset is left unchanged, and it still applies when you play.
+
+### Updating and uninstalling
+
+To update 7thDroid itself, update the tile from the Desktop page when a new release is out; your
+install is kept. Then run **Manage > Update or repair** once, which also updates the copy that Steam's
+entry runs.
+
+- An install from before the workshop folder was renamed from `C:\7th Heaven` to `C:\7thDroid` is
+  moved when 7thDroid next opens.
+- An install made by a 7thDroid that still used 7th Heaven's AppWrapper loader is updated by removing
+  the files it copied. The .NET runtime it unpacked stays in the prefix and is no longer used.
+
+Uninstalling removes 7thDroid's prefix (the workshop, the mods, the FF7 saves made with it, and the game
+copy), its Steam entry and its downloads. Your original FF7 game files are never touched. It offers to
+back up first, and its backups are kept.
+
+## Moving around
+
 The header holds the four tabs. Touch works throughout: drag anywhere on a page to scroll it and tap a
 row to open it. With a controller, the D-pad or left stick moves between items, **A** selects, **B**
 cancels or goes back, **LB/RB** or **L2/R2** switch tabs, and the right stick scrolls. **B** on a tab
@@ -36,29 +105,62 @@ cancelled like any other install.
 
 ## Play
 
-**Play with mods** starts FINAL FANTASY VII with the current profile; **Play without mods** starts it
-with none of them. The game covers the app with its own window, and the app comes back when the game
-exits.
+**Play with mods** starts FINAL FANTASY VII with the current profile through 7thDroid's own mod loader,
+a single `dinput.dll` (see [LOADER.md](LOADER.md)): 7thDroid writes the profile, copies the DLL beside
+FF7, applies the active mods' FFNx settings, starts the game, and removes all of that again when the
+game exits. A mod that needs .NET code can't run on it, and Play says so. **Play without mods** starts
+FF7 without a loader or any mod, and leaves the profile as it is. The game covers the app with its own
+window, and the app comes back when the game exits.
 
-Each start first prepares the game folder: the 2026 and GOG releases' executables, the 4 GB patch, the
-mod folders, the selected controls preset, and any movies the 2026 release keeps under
-`data/lang-*/movies`. FFNx's `hext` folder is deleted from the game folder, as 7th Heaven does at every
-start: those patches fit the stock game code and break mods that move it. A 1998 install also gets
-its known 1.02 disc check patched to pass, so it does not need a disc; a labelled `FF7DISC1` drive
-remains as a fallback for an executable 7thDroid does not recognise.
+Saves made in a game played from 7thDroid are kept in 7thDroid's prefix, separate from vanilla FF7
+started from Steam.
+
+### Game preparation
+
+Before the game starts, 7thDroid does what 7th Heaven's first Play does:
+
+- It creates `direct/*` and `mods/Textures`.
+- It applies the 4 GB patch, keeping the original as `<exe>.7thdroid-bak`.
+- It copies the selected controls preset to `ff7input.cfg`. A different file that was already there is
+  kept once as `ff7input.cfg.7thdroid-bak`.
+- For the 2026 Steam and GOG releases, it copies the game's executables from `ff7/resources/ff7_1.02`
+  into `ff7/workingdir`, and any movies the 2026 release keeps under `data/lang-*/movies`.
+- Steam copies get `steam_appid.txt` (3837340 for the 2026 release, 39140 for the 2013 one).
+- A 1998 install gets the game's paths, graphics driver, sound and volume registry values, and its
+  known 1.02 disc check patched to pass, so it does not need a disc. A labelled `FF7DISC1` drive
+  remains as a fallback for an executable 7thDroid does not recognise.
+- FFNx's own `hext` folder is deleted from the game folder at every start, as 7th Heaven does. Its
+  patches target the stock game code and would overwrite mods that move it, such as Enhanced Stock
+  UI's battle view.
+
+This writes into the game folder, as 7th Heaven does on Windows; the game folder is 7thDroid's copy, so
+Steam's, GOG's or another launcher's folder is never changed. Disc folders you supply are never written
+to either: 7thDroid maps them as CD drives through small folders of links under
+`~/.local/share/7thdroid/cd/`.
+
+### The 1998 release
 
 The installer assembles a 1998 game from images (`.cue`/`.bin`, cdrdao `.toc`/`.toc.bin`, Alcohol
 `.mds`/`.mdf` or `.iso`) or copied folders of the Install Disc and play discs, movies included, and
-always into 7thDroid's prefix (`C:\FINAL FANTASY VII`),
-like the other releases. Picking one image is enough: the other discs in its folder are found, and a
-missing one is asked for. Steam's, GOG's and other launchers' game folders are never changed. The stock
-executables are kept in `7H2.0-BACKUP`, and
-7thDroid turns them into the 1.02 English `ff7.exe` and `FF7Config.exe` with small binary diffs
-(`assets/patches`; see [LOADER.md](LOADER.md)). A diff applies only to the exact original file it was made
-from and is checked afterwards, so a modified or unknown executable is left as it is. French, German and
-Spanish discs are converted to English file names, so the English executable and mods work with them.
-The patch table knows the English (US and Europe), French, German and Spanish originals. The mod loader
-itself also runs the 1.02 French, German and Spanish executables, for a game folder that already has one.
+always into 7thDroid's prefix (`C:\FINAL FANTASY VII`), like the other releases. Picking one image is
+enough: the other discs in its folder are found, and a missing one is asked for. The stock executables
+are kept in `7H2.0-BACKUP`, and 7thDroid turns them into the 1.02 English `ff7.exe` and `FF7Config.exe`
+with small binary diffs (`assets/patches`; see [BUILDING.md](BUILDING.md#the-1998-patch-diffs)). A diff
+applies only to the exact original file it was made from and is checked afterwards, so a modified or
+unknown executable is left as it is. French, German and Spanish discs are converted to English file
+names, so the English executable and mods work with them. The patch table knows the English (US and
+Europe), French, German and Spanish originals. The mod loader itself also runs the 1.02 French, German
+and Spanish executables, for a game folder that already has one.
+
+### Steam achievements
+
+For Steam copies only: start **7thDroid** from Steam's library and play from there. FFNx's Steam
+Compatibility is turned on and FF7's Steam app (39140 or 3837340) is passed to the Steam API, so the
+overlay and achievements work. The 7thDroid tile on DroidDeck's Desktop page is outside Steam, so games
+started from it have neither. Steam Cloud doesn't sync these saves, because they're kept in 7thDroid's
+prefix.
+
+### Installed mods
 
 **Installed mods** shows the current profile and everything in it: the active mods numbered in load
 order, then the inactive ones, each with its version and category, and mods whose files are missing.
@@ -76,8 +178,12 @@ category** reorders the profile the way 7th Heaven does, and a move that would b
 `OrderConstraints` is refused with the reason. Removing a mod whose files are locked queues the files
 and retries later.
 
+### Profiles
+
 **Profiles** lists the profiles, marks the current one, and lets you switch, create an empty profile
 and delete a profile. Play loads the current one. The current profile can't be deleted.
+
+### Catalogs
 
 **Catalogs** starts with the search field, then **Filter** and **Sort** and the list of mods; the
 **Sources** section after the list holds **Subscriptions**, which adds and removes catalogs, and
@@ -94,9 +200,9 @@ interruptible. Mega links are not supported yet.
 Installed mods land in the library as `<ModID>_<Name>_<Version>.iro` or a folder and get a profile
 entry. Local `.iro`, `.zip`, `.7z` and folder mods can be installed too. Updates use a catalog `.irop`
 patch when one is available and fall back to the full version; each mod's update policy (**Updates** on
-its catalog page) can be Notify, Install automatically, or Ignore. An interrupted or unreadable download leaves the library unchanged. A
-catalog's `DownloadSize` is only a hint (catalogs often leave it stale), so the downloaded archive is
-what gets verified.
+its catalog page) can be Notify, Install automatically, or Ignore. An interrupted or unreadable
+download leaves the library unchanged. A catalog's `DownloadSize` is only a hint (catalogs often leave
+it stale), so the downloaded archive is what gets verified.
 
 ## Long operations
 
@@ -110,10 +216,31 @@ the next install starts from a clean state.
 - **Update or repair** runs the installer again over the install, refreshing 7thDroid's files and
   settings. A game already in the prefix is kept as it is; uninstall first to replace it, including to
   assemble the 1998 discs from scratch.
-- **Update FFNx** downloads the newest stable FFNx driver and installs it, keeping your FFNx settings.
-  The copy bundled in the AppImage is used for setup and repairs; this is the explicit update path.
+- **Update FFNx** downloads the newest stable FFNx driver and installs it. The copy bundled in the
+  AppImage (the newest stable release when the AppImage was built) is used for setup and repairs, so
+  they work offline; this is the explicit update path. An FFNx older than 1.25 is also updated during
+  **Update or repair** or before a launch. Your FFNx settings are kept, and the old `FFNx.toml` is saved
+  beside the new one as `FFNx.toml.7thdroid-bak`.
 - **Add to Steam** adds 7thDroid to Steam's library (Steam copies of FF7).
-- **Back up**, **Restore a backup** and **Uninstall**.
+- **Back up**, **Restore a backup** and **Uninstall** (see [Backups](#backups) and
+  [Updating and uninstalling](#updating-and-uninstalling)).
+
+### Backups
+
+**Back up** saves your FF7 saves, settings, profiles, controls presets and FFNx settings, and, if you
+want, your mods, as one `.tar` file in Android's Documents folder (`Documents/7thDroid Backups`). That
+folder outlives uninstalling 7thDroid and reinstalling DroidDeck, and you can copy it to a PC.
+
+- 7thDroid also offers a backup before **Update or repair** and before uninstalling, and offers to
+  restore one after a fresh install.
+- **Restore a backup** puts everything back into the current install, keeping its game and mod-library
+  locations. Saves from a different FF7 release are left out unless you ask for them, since they don't
+  always carry over.
+- FFNx settings restored before FFNx is installed apply from the launch after it is installed.
+- Each backup is read back right after it is saved, and again before a restore changes anything, so a
+  damaged or incomplete one (from a full card, say) is caught instead of half-restored.
+- Backups from before the workshop folder was renamed to `C:\7thDroid` still restore.
+- Backups are never deleted automatically; remove old ones in Android's Documents folder.
 
 ## Settings
 
@@ -128,6 +255,11 @@ the next install starts from a clean state.
 Turning auto-activation off, or leaving the code warning on, means a mod copied into the library is
 listed but not enabled.
 
+The graphics, controls, speed hack and debug choices are written to `FFNx.toml` just before each launch,
+so they replace what the file had for those keys; everything else in it is kept. Graphics API **Auto**
+means Vulkan, 7thDroid's chosen default, instead of letting FFNx's own Auto choose. FFNx's Steam
+Compatibility is on when the game is started under Steam and off otherwise.
+
 **Key bindings** picks one of the controls presets and shows each action's keyboard key and controller
 button. Tap an action, then press the new key or button, or pick one from a list. An input that another
 action already used is cleared there. The built-in presets are never changed: your first edit saves a
@@ -136,5 +268,49 @@ action already used is cleared there. The built-in presets are never changed: yo
 ## Logs
 
 **Show the last log** opens the latest install log, including the one a failed install leaves behind.
-**Save logs** gathers DroidDeck's, 7thDroid's, 7th Heaven's and FFNx's logs into one redacted `.zip` in
-`Documents/7thDroid Logs`; it works before anything is installed.
+
+**Save logs** works before anything is installed. It gathers, in one `.zip` in
+`Documents/7thDroid Logs`:
+
+- DroidDeck's three newest session logs (desktop, Steam and app sessions alike), and its recent tool and
+  store logs;
+- 7thDroid's install logs (the last three runs), launch logs (the last two launches) and its window's
+  log;
+- the workshop's `applog.txt` and `settings.xml`, and 7th Heaven's installer log if an earlier
+  7thDroid left one;
+- `FFNx.log`, `FFNx.toml` and `AppLoader.log` from the game folder;
+- an `info.txt` with the versions and setup.
+
+Every file goes through the same redaction as DroidDeck's own Share logs. It removes tokens, passwords,
+Steam Guard codes, account names, emails, Steam IDs, device serials and network addresses, and leaves
+out binary files. Still, look through it before you share it.
+
+## Troubleshooting
+
+To report a problem, choose **Save logs** on the **Logs** tab or on an error page, and attach the `.zip`
+it saves in `Documents/7thDroid Logs`. For a graphics or FFNx problem, turn on
+**Settings > Debug > Detailed FFNx logs** before playing; that adds the renderer's diagnostics to
+`FFNx.log`.
+
+- **The Steam entry doesn't start.** It is a Linux script. If Steam tries to run it with Proton, open
+  its Properties → Compatibility and turn off the forced compatibility tool.
+- **The Steam entry wasn't added.** Steam has to be closed while it is written. Choose
+  **Manage > Add to Steam**, and 7thDroid asks you to close Steam.
+- **FF7 says "Steam must be running".** Steam Compatibility was left on in `FFNx.toml`. Play once from
+  7thDroid: it sets it to match how the game is started.
+- **Achievements don't unlock.** They need a Steam copy of FF7, 7thDroid started from Steam's library,
+  and Steam online.
+- **"Could not find file '…\FFNx_steam_api.dll'" when launching the game.** The game folder has an FFNx
+  older than 1.25. Run **Manage > Update FFNx** or **Update or repair**, and 7thDroid updates it.
+- **FF7 does not start on DroidDeck 0.8.0.** The x86-64 DroidDeck-Proton build cannot start 32-bit
+  FINAL FANTASY VII (FEX has no 32-bit Vulkan there, so the game exits in `bgfx::Dxgi::init`). 7thDroid
+  picks the ARM64 build, installs it when only the x86-64 one is present, and switches an install made
+  with the x86-64 build on the next Play.
+- **Mods don't load.** Please report it, with the saved logs.
+- **An earlier 7thDroid installed into Steam's FF7 prefix.** That prefix is left as it is. If vanilla
+  FF7 misbehaves, delete `~/.local/share/Steam/steamapps/compatdata/39140` (or `3837340`) and Steam
+  recreates it the next time the game starts.
+- **Paths to DroidDeck's helpers changed.** Each one can be overridden: `DROIDDECK_BIN` (the folder with
+  DroidDeck's helper scripts), `DROIDDECK_PROTON_RUN`, `DROIDDECK_PROTON_EXTRA`,
+  `DROIDDECK_INNOEXTRACT`, `DROIDDECK_MSITOOLS`, `DROIDDECK_STEAM_SHORTCUTS`, `DROIDDECK_APPS_DIR`
+  (where earlier versions' tiles are removed from) and `STEAM_ROOT`.

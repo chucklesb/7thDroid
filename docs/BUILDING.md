@@ -48,6 +48,25 @@ Steam entries, GOG paths and the 1998 assembly against fixture trees. The Python
 manager core, catalogs, downloads, the loader's profile, FFNx, the 1998 installer and its binary diffs, LGP
 archives and disc readers.
 
+The release workflow also lints the shell scripts:
+
+```bash
+shellcheck -x 7thdroid.sh packaging/AppRun tests/test_install.sh tests/stubs/droiddeck-proton-run tests/stubs/innoextract
+shellcheck -s sh packaging/build-appimage.sh
+```
+
+## Layout of the source
+
+The app is `lib/app.py`. It owns the tabs and starts `7thdroid.sh` tasks, which attach to its window
+through `lib/ui.sh`, so their questions and progress appear in the same window. The script's task
+options are only how the app and the tests drive it; there is no supported command line.
+
+`lib/manager/` is the manager core: 7th Heaven's settings, library and profile writers, catalogs and
+their cache, downloads, installation, `.iro` archives and `mod.xml`. It runs without a display;
+`tests/test_manager.py`, `tests/test_install.py` and `tests/test_settings.py` cover it. The window is
+`lib/ui_gtk.py`, on DroidDeck's own `python3` and GTK 3; `lib/ui.sh` talks to it one request at a time.
+The mod loader's source is in `loader/` (see [LOADER.md](LOADER.md#layout-of-the-source)).
+
 ## The mod loader
 
 The mod loader (`dinput.dll`, see [LOADER.md](LOADER.md)) is built with [Nix](https://nixos.org),
@@ -146,6 +165,28 @@ AppImage is an ARM64 ELF, and DroidDeck's AppImage import is the supported way t
 
 ## Releases
 
-The release workflow and versioning rules are described in the main [README](../README.md#releases).
-Only a tag matching `VERSION` publishes a normal release; a pre-release `VERSION` publishes a
-canary build.
+Pushing a tag `vX.Y.Z` that matches the `VERSION` file runs `.github/workflows/release.yml`: it runs
+the tests, builds `7thDroid-X.Y.Z-aarch64.AppImage` with `packaging/build-appimage.sh` (7thDroid's
+scripts in a SquashFS image behind the [AppImage type2 runtime](https://github.com/AppImage/type2-runtime)
+for aarch64, pinned by its SHA-256), and publishes it as a release, which is what DroidDeck's
+**Add an app > GitHub** installs. Without a way to push tags, run the workflow by hand on `master`
+instead (**Actions > Release > Run workflow**): it does the same and creates the tag `v<VERSION>`
+itself. A pull request only tests and builds; its AppImage is kept as the run's artifact.
+
+For a testing pre-release, set `VERSION` on a branch to a SemVer pre-release (for example
+`0.3.0-beta.1`) and run the workflow by hand on that branch. To test several feature or fix branches
+together, build them on a `canary` branch: start it from `master`, merge each branch in, and commit the
+pre-release `VERSION` on top, so the feature branches themselves never carry it. For the next beta,
+rebuild `canary` the same way and raise the number. It publishes a pre-release, which DroidDeck's
+**Add an app > GitHub** passes over while a normal release is among the 15 newest. Install it by
+downloading the AppImage and adding it with **Desktop > Add an app > AppImage**. Delete old
+pre-releases once the normal release is out. `master` only publishes normal releases.
+
+A pre-release is built as `7thDroid-Canary-<version>-aarch64.AppImage`, named **7thDroid Canary** and
+with a red icon (`packaging/7thdroid-canary.png`), so its tile is told apart from the release's. Both
+tiles work on the same install.
+
+Release notes: a normal release uses its `## [X.Y.Z]` section of `CHANGELOG.md` ([Keep a
+Changelog](https://keepachangelog.com/) format), and the workflow stops if that section is missing. A
+pre-release lists the commit subjects since the last normal release, leaving out merges and `VERSION`
+bumps.
