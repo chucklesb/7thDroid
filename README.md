@@ -17,8 +17,9 @@ that runs Steam and Windows games with Valve's ARM64 Proton and FEX.
 mods into the game with its own mod loader (a single `dinput.dll`, see [docs/LOADER.md](docs/LOADER.md)), and uses
 7th Heaven's library, profiles and settings files and its controls presets, but never opens 7th Heaven's window.
 
-7thDroid grew out of [7thDeck](https://github.com/dotaxis/7thDeck), which is now deprecated in favour of
-[MateriaForge](https://github.com/dotaxis/MateriaForge-rs). It is a new project, written only for DroidDeck.
+7thDroid was inspired by [7thDeck](https://github.com/dotaxis/7thDeck) (now deprecated in favour of
+[MateriaForge](https://github.com/dotaxis/MateriaForge-rs)) and started in a fork of its repository, but it
+is a separate program written for DroidDeck and shares no code with it.
 
 ## What it does
 
@@ -226,6 +227,9 @@ GPL-3.0. See [LICENSE](LICENSE).
 7thDroid bundles 7th Heaven's controls presets, language files and variable table in
 `assets/7th-heaven/`, which are distributed under the Microsoft Public License (MS-PL); see `assets/7th-heaven/LICENSE.txt`. They are a separate component and
 not part of 7thDroid's GPL-3.0 code.
+
+7thDroid's icon combines two marks: its 7 is drawn after 7th Heaven's logo (MS-PL, see the license
+above), and its D with the blue dot after DroidDeck's logo (GPL-3.0).
 
 The AppImage also bundles FFNx, the FINAL FANTASY VII graphics and audio driver, under GPL-3.0 (the
 same licence as 7thDroid). FFNx's `COPYING.TXT` ships in each variant folder, and the AppImage's

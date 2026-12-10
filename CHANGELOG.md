@@ -65,8 +65,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- 7thDroid, a 7th Heaven installer for DroidDeck, replacing 7thDeck. 7th Heaven gets its own
-  DroidDeck-Proton prefix, whatever the FF7 source.
+- 7thDroid, a 7th Heaven installer for DroidDeck, in place of 7thDeck in this repository. 7th Heaven
+  gets its own DroidDeck-Proton prefix, whatever the FF7 source.
 - The 7thDroid AppImage, with on-screen windows, a menu and uninstall.
 
 [0.2.0]: https://github.com/chucklesb/7thDroid/compare/v0.1.2...v0.2.0
