@@ -230,6 +230,44 @@ class InstallTest(unittest.TestCase):
             self.assertEqual([os.path.basename(path) for path in found["play"]],
                              ["disc1.iso", "disc2.iso", "disc3.iso"])
             self.assertEqual(found["unknown"], [])
+            self.assertEqual(found["missing"], [])
+
+    def test_one_disc_image_finds_the_others_beside_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_iso(os.path.join(d, "install.iso"), label="FF7INSTALL")
+            make_iso(os.path.join(d, "disc1.iso"), label="FF7DISC1")
+            make_iso(os.path.join(d, "disc2.iso"), label="FF7DISC2")
+            make_iso(os.path.join(d, "disc3.iso"), label="FF7DISC3")
+            found = game_install.find_discs(os.path.join(d, "disc2.iso"))
+            self.assertTrue(found["install"].endswith("install.iso"))
+            self.assertEqual([os.path.basename(path) for path in found["play"]],
+                             ["disc1.iso", "disc2.iso", "disc3.iso"])
+            self.assertEqual(found["missing"], [])
+
+    def test_a_cue_brings_its_bin_but_counts_as_one_disc(self):
+        from test_disc import make_bin_and_cue
+        with tempfile.TemporaryDirectory() as d:
+            cue, _bin = make_bin_and_cue(d, label="FF7DISC1")
+            make_iso(os.path.join(d, "install.iso"), label="FF7INSTALL")
+            found = game_install.find_discs(cue)
+            self.assertEqual([os.path.basename(path) for path in found["play"]],
+                             [os.path.basename(cue)])
+            self.assertEqual(found["missing"], ["FF7DISC2", "FF7DISC3"])
+
+    def test_the_missing_discs_are_named(self):
+        with tempfile.TemporaryDirectory() as d:
+            make_iso(os.path.join(d, "install.iso"), label="FF7INSTALL")
+            make_iso(os.path.join(d, "disc1.iso"), label="FF7DISC1")
+            found = game_install.find_discs(os.path.join(d, "disc1.iso"))
+            self.assertEqual(found["missing"], ["FF7DISC2", "FF7DISC3"])
+
+    def test_the_missing_install_disc_is_named(self):
+        with tempfile.TemporaryDirectory() as d:
+            for number in (1, 2, 3):
+                make_iso(os.path.join(d, "disc%d.iso" % number),
+                         label="FF7DISC%d" % number)
+            found = game_install.find_discs(os.path.join(d, "disc2.iso"))
+            self.assertEqual(found["missing"], ["FF7INSTALL"])
 
 
 if __name__ == "__main__":

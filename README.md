@@ -30,10 +30,11 @@ mods into the game with its own mod loader (a single `dinput.dll`, see [docs/LOA
    - an installed game folder;
    - a GOG installer (`setup_final_fantasy_vii_*.exe`);
    - the 1998 CD-ROM release, as `.cue`/`.bin`/`.iso` disc images or folders copied from the
-     discs. A complete set is assembled straight from the discs; a lone Install Disc still runs
-     the original `setup.exe`.
+     discs. Picking one image finds the other discs in its folder, and a missing one is asked for;
+     a complete set is assembled straight from the discs. Copied folders with no play discs still
+     run the original `setup.exe`.
 2. **Prepares a Proton prefix of its own**, made by [DroidDeck-Proton](https://github.com/Droid-Deck/DroidDeck-Proton).
-   - For an installed Steam or GOG game, or a game folder you name, it offers to copy the game (3–4 GB) into the prefix and use the copy (`C:\FINAL FANTASY VII`), so the original game files are never changed. Without the copy, the game files stay where they are, and the game is reached through Wine's `Z:` drive, which is the whole Linux file system.
+   - It copies the game (3–4 GB) into the prefix and uses the copy (`C:\FINAL FANTASY VII`), so the original game files are never changed. The copy is part of the prefix, so uninstalling removes it.
    - No other prefix is touched, including the one Steam made for FF7, so vanilla FF7 from Steam keeps working as before.
    - If DroidDeck-Proton isn't your default Proton, 7thDroid sets it for its own prefix only, the same way picking a game's Proton in the DroidDeck app does.
    - It makes Wine prefer 7th Heaven's `dinput.dll`. Without that, mods silently don't load.
@@ -71,7 +72,7 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
 ### Good to know
 
 - **Saves:** FF7 played from 7thDroid keeps its saves in 7thDroid's prefix, separate from vanilla FF7 started from Steam.
-- **Game files:** preparing the game writes into the game folder (for the 2026 and GOG releases, `ff7/workingdir` and the patched `ff7_en.exe`), as 7th Heaven does on Windows. With the copy in the prefix (offered during install), that's the copy, and the original game stays untouched. Without it, Steam's "Verify integrity of game files" restores the originals. The copy is part of the prefix, so uninstalling removes it.
+- **Game files:** preparing the game writes into the game folder (for the 2026 and GOG releases, `ff7/workingdir` and the patched `ff7_en.exe`), as 7th Heaven does on Windows. The installer copies the game into 7thDroid's prefix, so that's the copy; Steam's, GOG's or another launcher's folder is never changed. The copy is part of the prefix, so uninstalling removes it.
 - **Disc folders you supply are never written to:** 7thDroid maps them as CD drives through small folders of links under `~/.local/share/7thdroid/cd/`.
 - **Playing:** **Play with mods** loads the current profile through 7thDroid's own mod loader, a single
   `dinput.dll` (see [docs/LOADER.md](docs/LOADER.md)): 7thDroid writes the profile, copies the DLL beside
@@ -122,9 +123,8 @@ Without that, the GOG installer stops with "File not fpund". 7thDroid passes the
 2. Enter `chucklesb/7thDroid`. DroidDeck downloads the newest 7thDroid AppImage from this repository's
    releases and adds a **7thDroid** tile to the Desktop page.
 3. Open the tile. 7thDroid opens full screen; choose **Install**. It first shows its warning, then asks
-   its questions one page at a time: which copy of FF7 to use and whether to copy the game into the
-   prefix. A file browser opens in Android's Downloads folder when you need to point it at
-   an installer or disc images. While it works, the **Log** tab shows the install log as it is written.
+   its questions one page at a time: which copy of FF7 to use. A file browser opens in Android's
+   Downloads folder when you need to point it at an installer or disc images. While it works, the **Log** tab shows the install log as it is written.
 4. When it's done, the app has four tabs: **Play**, **Manage**, **Settings** and **Logs**. Each task returns
    to the tabs when it finishes.
 
@@ -133,8 +133,8 @@ kept. An install from before the workshop folder was renamed from `C:\7th Heaven
 moved when 7thDroid next opens. Then run **Manage > Update or repair** once, which also updates the copy
 that Steam's entry runs.
 
-Uninstalling removes 7thDroid's prefix (the workshop, the mods, the FF7 saves made with it, and the game copy
-if you made one), its Steam entry and its downloads. Your original FF7 game files are never touched. It
+Uninstalling removes 7thDroid's prefix (the workshop, the mods, the FF7 saves made with it, and the game copy),
+its Steam entry and its downloads. Your original FF7 game files are never touched. It
 offers to back up first, and its backups are kept.
 
 [docs/USING.md](docs/USING.md) describes every page of the app, and [docs/LOADER.md](docs/LOADER.md) the mod loader.

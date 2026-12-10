@@ -19,7 +19,7 @@ run_install() {
   ensure_droiddeck_proton
 
   step "Finding FINAL FANTASY VII"
-  APPID='' GAME_COPY=0 GAME_COPY_ACTION=none FF7_VERSION=''
+  APPID='' GAME_COPY=0 FF7_VERSION=''
   if [ ${#SOURCES[@]} -gt 0 ]; then
     manual_source "${SOURCES[@]}"
   else
@@ -45,9 +45,15 @@ run_install() {
     unpack_gog_setup || true
   fi
   if [ "$SOURCE_KIND" = cd-assemble ]; then
-    [ -n "$GAME_DIR" ] || GAME_DIR=$(default_1998_dir)
-    GAME_DIR=${GAME_DIR/#\~/$HOME}
-    assemble_1998 "$GAME_DIR"
+    GAME_DIR=$(default_1998_dir)
+    if [ -f "$GAME_DIR/ff7.exe" ]; then
+      info "The 1998 game is already assembled in 7thDroid's prefix; using it as it is."
+      GAME_EXE=$GAME_DIR/ff7.exe
+      SOURCE_KIND=folder
+      FF7_VERSION=Original98
+    else
+      assemble_1998 "$GAME_DIR"
+    fi
   fi
   case $SOURCE_KIND in
     steam|folder|gog) ok "Game: $GAME_EXE" ;;
@@ -61,9 +67,7 @@ run_install() {
   COMPATDATA=$DEDICATED
   select_seventh_heaven
   case $SOURCE_KIND in
-    steam|gog|folder)
-      ask_game_copy "$COMPATDATA"
-      ask_ff7_version ;;
+    steam|gog|folder) ask_ff7_version ;;
   esac
   # An install that is about to change can be backed up first; a fresh one can get a backup restored.
   BACKUP_WANT=0 restore_file=''
@@ -103,18 +107,17 @@ run_install() {
       step "Installing FINAL FANTASY VII"
       install_pending_game "$COMPATDATA"
       ask_ff7_version ;;
-    *) copy_game "$COMPATDATA" ;;
   esac
+  copy_game "$COMPATDATA"
   prefix_extras "$COMPATDATA" "$APPID"
 
   step "Installing 7thDroid's files"
-  install_seventh_heaven "$COMPATDATA"
+  install_seventh_heaven "$COMPATDATA" "$GAME_DIR"
   if [ "$FF7_VERSION" = Original98 ]; then
     apply_1998_patch "$GAME_DIR" "$COMPATDATA"
   fi
-  # before configure_seventh_heaven, while settings.xml still names the exe 7th Heaven itself chose
-  update_old_ffnx "$COMPATDATA" || warn "FFNx is out of date and could not be updated now. Play tries again."
   configure_seventh_heaven "$COMPATDATA" "$GAME_EXE" "$FF7_VERSION"
+  update_old_ffnx "$COMPATDATA" || warn "FFNx is out of date and could not be updated now. Play tries again."
 
   write_app_launcher
   [ "$DRY_RUN" = 1 ] || save_state SOURCE_KIND APPID GAME_DIR GAME_EXE GAME_COPY COMPATDATA FF7_VERSION SEVENTH_CHANNEL SEVENTH_TAG

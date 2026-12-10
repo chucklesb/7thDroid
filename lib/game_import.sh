@@ -13,27 +13,58 @@ is_iso() { [[ ${1,,} == *.iso ]]; }
 is_image() { [[ ${1,,} == *.iso || ${1,,} == *.cue || ${1,,} == *.bin ]]; }
 is_exe() { [[ ${1,,} == *.exe ]]; }
 
+# cd_scan PATHS... - find_discs over PATHS: CD_INSTALL, CD_PLAY and CD_MISSING. Returns 0 when the
+# Install Disc and all three play discs are there.
+cd_scan() {
+  local json
+  json=$(python "$LIB_DIR/manager/game_install.py" find "$@" 2>/dev/null) || return 1
+  CD_INSTALL=$(printf '%s\n' "$json" | python -c 'import json,sys; print(json.load(sys.stdin).get("install") or "")' 2>/dev/null) || return 1
+  mapfile -t CD_PLAY < <(printf '%s\n' "$json" | python -c 'import json,sys; [print(p) for p in json.load(sys.stdin).get("play", [])]' 2>/dev/null)
+  mapfile -t CD_MISSING < <(printf '%s\n' "$json" | python -c 'import json,sys; [print(p) for p in json.load(sys.stdin).get("missing", [])]' 2>/dev/null)
+  [ -n "$CD_INSTALL" ] && [ ${#CD_PLAY[@]} -gt 0 ] && [ ${#CD_MISSING[@]} -eq 0 ]
+}
+
 # try_cd_assemble PATHS... - detect the 1998 Install Disc and play discs and switch to the
 # deterministic assembler. Returns 1 when the paths are not a complete disc set.
 try_cd_assemble() {
-  local json install
-  json=$(python "$LIB_DIR/manager/game_install.py" find "$@" 2>/dev/null) || return 1
-  install=$(printf '%s\n' "$json" | python -c 'import json,sys; print(json.load(sys.stdin).get("install") or "")' 2>/dev/null) || return 1
-  [ -n "$install" ] || return 1
-  mapfile -t CD_PLAY < <(printf '%s\n' "$json" | python -c 'import json,sys; [print(p) for p in json.load(sys.stdin).get("play", [])]' 2>/dev/null)
-  [ ${#CD_PLAY[@]} -gt 0 ] || return 1
-  CD_INSTALL=$install
+  cd_scan "$@" || return 1
   SOURCE_KIND=cd-assemble
   return 0
 }
 
-default_1998_dir() {
-  if [ -d "$HOME/Storage" ]; then
-    printf '%s\n' "$HOME/Storage/Games/FINAL FANTASY VII (1998)"
-  else
-    printf '%s\n' "$HOME/Games/FINAL FANTASY VII (1998)"
-  fi
+# disc_name LABEL -> how a disc is named in a question.
+disc_name() {
+  case $1 in
+    FF7INSTALL) printf 'the Install Disc' ;;
+    FF7DISC*) printf 'Disc %s' "${1#FF7DISC}" ;;
+    *) printf '%s' "$1" ;;
+  esac
 }
+
+# ask_missing_discs ISOS_VAR DIRS... - ask for the discs cd_scan found missing and add the picked
+# images to ISOS_VAR, scanning their folders too. Asks for nothing else; a --yes run has no one to
+# ask and stops with the list.
+ask_missing_discs() {
+  local -n __isos=$1
+  local dirs=("${@:2}") label names reply
+  local picked=()
+  while [ ${#CD_MISSING[@]} -gt 0 ]; do
+    names=''
+    for label in "${CD_MISSING[@]}"; do names+=${names:+, }$(disc_name "$label"); done
+    [ "$ASSUME_YES" != 1 ] || die "The 1998 discs are incomplete: $names. Give all four with --source."
+    can_ask
+    ui_paths reply "Choose the missing 1998 disc image(s): $names" files \
+      "Disc images | *.cue *.CUE *.bin *.BIN *.iso *.ISO"
+    mapfile -t picked <<< "$reply"
+    [ -n "${picked[0]:-}" ] || die "No disc image was given."
+    __isos+=("${picked[@]}")
+    cd_scan "${dirs[@]}" "${__isos[@]}" || true
+  done
+}
+
+# The 1998 game lives in 7thDroid's own prefix, like every other release, so uninstalling takes it
+# with the prefix and the next install starts from an empty folder.
+default_1998_dir() { game_copy_dir "$DEDICATED"; }
 
 assemble_1998() {
   local target=$1 args result resources
@@ -123,7 +154,7 @@ pick_source() {
   case $kind in
     0) ui_paths reply "Choose the folder that holds FF7's .exe" folder ;;
     1) ui_paths reply "Choose the GOG installer" file "GOG installer | *.exe *.EXE" ;;
-    2) ui_paths reply "Choose the disc images (select all discs)" files \
+    2) ui_paths reply "Choose a 1998 disc image; the other discs in its folder are found for you" files \
          "Disc images | *.cue *.CUE *.bin *.BIN *.iso *.ISO" ;;
     3) ui_paths reply "Choose the disc folders (select all discs)" folders ;;
   esac
@@ -185,7 +216,14 @@ manual_source() {
     if try_cd_assemble "${dirs[@]}" "${isos[@]}"; then
       return
     fi
+    if [ ${#isos[@]} -gt 0 ] && { [ -n "$CD_INSTALL" ] || [ ${#CD_PLAY[@]} -gt 0 ]; }; then
+      # One image was picked: ask only for the discs it did not bring along.
+      ask_missing_discs isos "${dirs[@]}"
+      try_cd_assemble "${dirs[@]}" "${isos[@]}" && return
+      die "The 1998 disc images could not be assembled."
+    fi
     if [ ${#isos[@]} -gt 0 ]; then
+      # No FF7 disc label at all: an image 7thDroid cannot identify still goes through its installer.
       [ "$HAVE_7Z" = 1 ] || die "Unpacking .iso files needs DroidDeck's 7z ($MSITOOLS_DIR/7z). Extract the discs to folders and give those instead."
     fi
     local i=1 iso dest
@@ -332,55 +370,39 @@ install_pending_game() {
 
 game_copy_dir() { printf '%s\n' "$1/pfx/drive_c/FINAL FANTASY VII"; }
 
-# ask_game_copy COMPATDATA -> GAME_COPY_ACTION: copy, reuse (a copy already in the prefix) or none.
-# 7th Heaven writes into the game folder (its patched exe, workingdir); a copy inside its prefix keeps
-# the original untouched. The prefix may not exist yet, so free space is checked where it will be.
-ask_game_copy() {
+# copy_game COMPATDATA - the game is always used from 7thDroid's prefix: 7th Heaven and FFNx write
+# into the game folder, and Steam's, GOG's or another launcher's copy must never be changed. A game
+# already in the prefix (an assembled 1998 install, say) is used as it is; one outside is copied once.
+copy_game() {
   local compatdata=$1 dest need free size where
   dest=$(game_copy_dir "$compatdata")
-  GAME_COPY_ACTION=none
-  case $GAME_DIR in "$compatdata"/*) return 0 ;; esac
+  case $GAME_DIR in "$compatdata"/*) GAME_COPY=1; return 0 ;; esac
   if [ -n "$(find_game_exe "$dest" 2>/dev/null)" ]; then
-    want_entry WANT_GAME_COPY "7thDroid's prefix already has a copy of FINAL FANTASY VII. Keep using that copy, so the original game files are never changed?" \
-      && GAME_COPY_ACTION=reuse
+    info "Using the copy of the game already in 7thDroid's prefix."
+    GAME_EXE=$(find_game_exe "$dest")
+    GAME_DIR=$dest
+    GAME_COPY=1
     return 0
   fi
   need=$(du -sk "$GAME_DIR" 2>/dev/null | cut -f1)
   size=$(human_size "${need:-0}")
-  want_entry WANT_GAME_COPY "Copy FINAL FANTASY VII ($size) into 7thDroid's prefix, so 7thDroid never changes the original game files?" \
-    || return 0
   where=$compatdata
   while [ ! -d "$where" ] && [ "$where" != / ]; do where=$(dirname "$where"); done
   free=$(df -Pk "$where" 2>/dev/null | awk 'NR == 2 { print $4 }')
   if [ -n "$free" ] && [ "$free" -lt $((${need:-0} + 512 * 1024)) ]; then
-    warn "There isn't room for a $size copy next to 7thDroid's prefix."
-    ask_yn "Use the original game files instead?" y || die "Not enough space to copy the game. Free some space and try again."
-    return 0
+    die "There isn't room for a $size copy next to 7thDroid's prefix. Free some space and try again."
   fi
-  GAME_COPY_SIZE=$size
-  GAME_COPY_ACTION=copy
-}
-
-# copy_game COMPATDATA - carries out ask_game_copy's answer; GAME_DIR and GAME_EXE then point at the copy.
-copy_game() {
-  local compatdata=$1 dest
-  dest=$(game_copy_dir "$compatdata")
-  case $GAME_COPY_ACTION in
-    reuse) info "Using the copy of the game already in 7thDroid's prefix." ;;
-    copy)
-      step "Copying FINAL FANTASY VII"
-      info "$GAME_COPY_SIZE to $dest. This takes a few minutes."
-      if [ "$DRY_RUN" != 1 ]; then
-        rm -rf -- "$dest.part"
-        mkdir -p "$dest.part"
-        cp -a -- "$GAME_DIR/." "$dest.part/" || { rm -rf -- "$dest.part"; die "Copying the game to $dest failed."; }
-        rm -rf -- "$dest"
-        mv -- "$dest.part" "$dest" || die "Could not move the copied game to $dest."
-      fi
-      ok "Copied the game into 7thDroid's prefix." ;;
-    *) return 0 ;;
-  esac
+  step "Copying FINAL FANTASY VII"
+  info "$size to $dest. This takes a few minutes."
+  if [ "$DRY_RUN" != 1 ]; then
+    rm -rf -- "$dest.part"
+    mkdir -p "$dest.part"
+    cp -a -- "$GAME_DIR/." "$dest.part/" || { rm -rf -- "$dest.part"; die "Copying the game to $dest failed."; }
+    rm -rf -- "$dest"
+    mv -- "$dest.part" "$dest" || die "Could not move the copied game to $dest."
+  fi
   GAME_EXE=$dest/${GAME_EXE#"$GAME_DIR"/}
   GAME_DIR=$dest
   GAME_COPY=1
+  ok "Copied the game into 7thDroid's prefix."
 }

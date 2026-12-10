@@ -110,6 +110,101 @@ def make_iso(path, label="FF7DISC1", data=b"RIFF-movie"):
     return path
 
 
+def _tree_record(name, lba, size, is_dir):
+    length = 33 + len(name)
+    if length % 2:
+        length += 1
+    record = bytearray(length)
+    record[0] = length
+    record[2:6] = lba.to_bytes(4, "little")
+    record[6:10] = lba.to_bytes(4, "big")
+    record[10:14] = size.to_bytes(4, "little")
+    record[14:18] = size.to_bytes(4, "big")
+    record[18:25] = bytes([126, 1, 1, 0, 0, 0, 0])
+    record[25] = 2 if is_dir else 0
+    record[28:30] = (1).to_bytes(2, "little")
+    record[30:32] = (1).to_bytes(2, "big")
+    record[32] = len(name)
+    record[33:33 + len(name)] = name
+    return bytes(record)
+
+
+def make_iso_tree(path, label, files):
+    """A tiny MODE1/2048 ISO whose Joliet tree holds FILES (relative path -> bytes).
+
+    Enough for the disc reader: one Joliet directory tree, files of any size, names as given.
+    Directories must fit in one sector, which the tests' fixtures do.
+    """
+    root = {}
+    for relative, data in files.items():
+        parts = [part for part in relative.replace("\\", "/").split("/") if part]
+        node = root
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+        node[parts[-1]] = data
+
+    directories = []
+
+    def collect(node, prefix):
+        directories.append((prefix, node))
+        for name, child in sorted(node.items()):
+            if isinstance(child, dict):
+                collect(child, (prefix + "/" + name).lstrip("/"))
+
+    collect(root, "")
+
+    lba = 20
+    directory_lba = {}
+    for prefix, _node in directories:
+        directory_lba[prefix] = lba
+        lba += 1
+    file_lba = {}
+    for prefix, node in directories:
+        for name, child in sorted(node.items()):
+            if not isinstance(child, dict):
+                file_lba[(prefix, name)] = lba
+                lba += max(1, (len(child) + SECTOR - 1) // SECTOR)
+
+    def records(prefix, node):
+        parent = prefix.rsplit("/", 1)[0] if "/" in prefix else ""
+        out = [
+            _tree_record(b"\x00", directory_lba[prefix], SECTOR, True),
+            _tree_record(b"\x01", directory_lba[parent], SECTOR, True),
+        ]
+        for name, child in sorted(node.items()):
+            encoded = name.encode("utf-16-be")
+            if isinstance(child, dict):
+                full = (prefix + "/" + name).lstrip("/")
+                out.append(_tree_record(encoded, directory_lba[full], SECTOR, True))
+            else:
+                out.append(_tree_record(encoded, file_lba[(prefix, name)], len(child), False))
+        return b"".join(out)
+
+    def root_record(name):
+        return _tree_record(name, directory_lba[""], SECTOR, True)
+
+    pvd = bytearray(_volume(1, label, root_record(b"\x00")))
+    svd = bytearray(_volume(2, label, root_record(b"\x00"), joliet=True, escape=b"%/@"))
+    terminator = bytearray(SECTOR)
+    terminator[0] = 255
+    terminator[1:6] = b"CD001"
+    terminator[6] = 1
+    sectors = [bytes(SECTOR)] * 16 + [bytes(pvd), bytes(svd), bytes(terminator), bytes(SECTOR)]
+    for prefix, node in directories:
+        entries = records(prefix, node)
+        if len(entries) > SECTOR:
+            raise ValueError("too many entries in %r for this fixture builder" % prefix)
+        sectors.append(entries.ljust(SECTOR, b"\x00"))
+    for prefix, node in directories:
+        for name, child in sorted(node.items()):
+            if not isinstance(child, dict):
+                sectors.append(child.ljust(max(1, (len(child) + SECTOR - 1) // SECTOR) * SECTOR,
+                                           b"\x00"))
+    with open(path, "wb") as f:
+        f.write(b"".join(sectors))
+    return path
+
+
 def make_bin_and_cue(folder, label="FF7DISC1", data=b"RIFF-movie"):
     os.makedirs(folder, exist_ok=True)
     iso = make_iso(os.path.join(folder, "source.iso"), label=label, data=data)

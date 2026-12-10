@@ -71,7 +71,7 @@ logs or anything else in Downloads.
    (and `stop` it again at the end). If the user has a game or Steam session going, ask first.
 2. Run it. With a task option the script runs that task, and it opens a window for its questions
    unless it is told not to: set `UI_MODE=none` and answer every question with an option
-   (`--yes`, `--version`, `--copy-game` ...), or it stops at the first question.
+   (`--yes`, `--version`, `--source` ...), or it stops at the first question.
 
    ```bash
    $CTL guest --timeout 300 -- bash /root/Storage/Download/7thDroid-dev/7thdroid.sh --install --dry-run --yes --version stable 2>/dev/null > "<scratchpad>/run.json"

@@ -177,25 +177,35 @@ def _source_label(source):
 
 
 def find_discs(path):
-    """The install disc and play discs in a folder or list of files, by volume label."""
+    """The install disc and play discs in a folder or list of files, by volume label.
+
+    An image file brings the other images in its folder along: picking one disc finds the rest of
+    the set without making the person find all eight files. `missing` names the volume labels of
+    the FF7 discs that are not there (FF7INSTALL, FF7DISC1-3).
+    """
     paths = [os.fspath(path)] if isinstance(path, (str, bytes, os.PathLike)) else list(path)
     candidates = []
+    folders = set()
     for entry in paths:
         if os.path.isdir(entry):
-            try:
-                names = sorted(os.listdir(entry), key=str.casefold)
-            except OSError:
-                continue
-            for name in names:
-                full = os.path.join(entry, name)
-                if name.lower().endswith((".cue", ".bin", ".iso")):
-                    candidates.append(full)
-                elif os.path.isdir(full) and _source_label(full):
-                    candidates.append(full)
+            folders.add(entry)
             if _source_label(entry):
                 candidates.append(entry)
         else:
             candidates.append(entry)
+            if entry.lower().endswith((".cue", ".bin", ".iso")):
+                folders.add(os.path.dirname(os.path.abspath(entry)))
+    for folder in folders:
+        try:
+            names = sorted(os.listdir(folder), key=str.casefold)
+        except OSError:
+            continue
+        for name in names:
+            full = os.path.join(folder, name)
+            if name.lower().endswith((".cue", ".bin", ".iso")):
+                candidates.append(full)
+            elif os.path.isdir(full) and _source_label(full):
+                candidates.append(full)
     seen = set()
     install = None
     play = []
@@ -228,10 +238,29 @@ def find_discs(path):
             if not (candidate.lower().endswith(".bin")
                     and os.path.abspath(candidate).casefold() in referenced)]
     play.sort(key=lambda item: item[0])
+    found = set()
+    unnamed = 0
+    for label, _candidate in play:
+        if label in PLAY_LABELS:
+            found.add(label)
+        else:
+            unnamed += 1
+    missing = []
+    if install is None:
+        missing.append(INSTALL_LABEL)
+    for label in PLAY_LABELS:
+        if label in found:
+            continue
+        if unnamed:
+            # A copied disc folder carries no volume label; it fills the next gap.
+            unnamed -= 1
+            continue
+        missing.append(label)
     return {
         "install": install,
         "play": [item[1] for item in play],
         "unknown": unknown,
+        "missing": missing,
     }
 
 

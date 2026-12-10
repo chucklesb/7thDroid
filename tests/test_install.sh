@@ -93,7 +93,7 @@ steam_game() { # LIBRARY APPID INSTALLDIR EXE
   printf '"AppState"\n{\n\t"appid"\t\t"%s"\n\t"StateFlags"\t\t"4"\n\t"installdir"\t\t"%s"\n}\n' "$2" "$3" > "$1/steamapps/appmanifest_$2.acf"
 }
 
-installer() { bash "$REPO/7thdroid.sh" --install --yes --version stable --no-copy-game "$@" > "$T/out.log" 2>&1; }
+installer() { bash "$REPO/7thdroid.sh" --install --yes --version stable "$@" > "$T/out.log" 2>&1; }
 settings() { cat "$1/pfx/drive_c/7thDroid/7thWorkshop/settings.xml"; }
 status() { bash "$REPO/7thdroid.sh" --status; }
 field() { python3 -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1]))' "$1"; }
@@ -209,7 +209,9 @@ check "no .NET runtime" test ! -e "$CD/pfx/drive_c/Program Files (x86)/dotnet"
 check "no .NET runtime step" bash -c "! grep -q 'Runtime' '$T/.local/state/7thdroid/install.log'"
 check "no Avalon.Graphics in user.reg" bash -c "! grep -q Avalon.Graphics '$CD/pfx/user.reg'"
 check "dinput override in user.reg" grep -q '"dinput"="native,builtin"' "$CD/pfx/user.reg"
-check "FF7Exe is the game's FFVII.exe" grep -qF "<FF7Exe>Z:${T//\//\\}\\sd\\steamapps\\common\\FINAL FANTASY VII\\FFVII.exe</FF7Exe>" <(settings "$CD")
+check "FF7Exe is the copy in the prefix" grep -qF '<FF7Exe>C:\FINAL FANTASY VII\FFVII.exe</FF7Exe>' <(settings "$CD")
+check "game copied into the prefix" test -f "$CD/pfx/drive_c/FINAL FANTASY VII/FFVII.exe"
+check "the original game folder was not changed" test "$(ls -A "$T/sd/steamapps/common/FINAL FANTASY VII")" = FFVII.exe
 check "version SteamReRelease" grep -q '<FF7InstalledVersion>SteamReRelease</FF7InstalledVersion>' <(settings "$CD")
 check "timeout.exe" test -f "$CD/pfx/drive_c/windows/system32/timeout.exe"
 APP=$T/.local/share/7thdroid/7thDroid.sh
@@ -222,7 +224,7 @@ check "the launcher tree is a full copy" test -f "$T/.local/share/7thdroid/7thdr
 check "no 7th Heaven launchers" test ! -e "$T/.local/share/7thdroid/7th Heaven.sh" -a ! -e "$T/.local/share/7thdroid/7th Heaven.play.sh"
 check "one Steam entry, for 7thDroid" test "$(shortcuts)" = "$(printf '7thDroid\t%s' "$APP")"
 # a second run refreshes the bundled files without asking about 7th Heaven's installer
-check "second run succeeds" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable --no-copy-game >/dev/null 2>&1"
+check "second run succeeds" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable >/dev/null 2>&1"
 check "no 7th Heaven installer on the second run either" bash -c "! grep -q 7thHeaven '$STUB_LOG'"
 check "the controls presets are still there" test -f "$CD/pfx/drive_c/7thDroid/Resources/Controls/[Default] Steam KB+PlayStation (Stock).cfg"
 cleanup
@@ -230,7 +232,7 @@ cleanup
 echo "A fresh install and a Play dry run need no .NET and no AppWrapper"
 fixture
 steam_game "$STEAM_ROOT" 3837340 "FINAL FANTASY VII" FFVII.exe
-check "installer succeeds" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable --no-copy-game > '$T/out.log' 2>&1"
+check "installer succeeds" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable > '$T/out.log' 2>&1"
 CD=$(own_prefix)
 check "status says installed" test "$(status | field installed)" = True
 check "settings written" test -f "$CD/pfx/drive_c/7thDroid/7thWorkshop/settings.xml"
@@ -242,7 +244,7 @@ check "no .NET runtime step" bash -c "! grep -q 'Runtime' '$T/out.log'"
 check "the prefix was still made" test -f "$CD/pfx/user.reg"
 check "dinput override in user.reg" grep -q '"dinput"="native,builtin"' "$CD/pfx/user.reg"
 check "no .NET registry keys" bash -c "! grep -qi dotnet '$CD/pfx/system.reg'"
-RE="$STEAM_ROOT/steamapps/common/FINAL FANTASY VII/ff7"
+RE="$CD/pfx/drive_c/FINAL FANTASY VII/ff7"
 mkdir -p "$RE/workingdir/data/field" "$RE/resources/ff7_1.02"
 touch "$RE/workingdir/data/field/flevel.lgp"
 printf 'stub' > "$RE/resources/ff7_1.02/ff7_en"
@@ -262,16 +264,33 @@ for name in AppProxy.runtimeconfig.json AppProxy.dll SharpCompress.dll AppWrappe
 done
 mkdir -p "$CD/pfx/drive_c/Program Files (x86)/dotnet/shared/Microsoft.NETCore.App/10.0.14"
 touch "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII/AppWrapper.dll" "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII/dinput.dll" "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII/.7thWrapperProfile"
+COPY=$CD/pfx/drive_c/FINAL\ FANTASY\ VII
+touch "$COPY/AppWrapper.dll" "$COPY/dinput.dll" "$COPY/.7thWrapperProfile"
 check "the planted old install is there" test -f "$CD/pfx/drive_c/7thDroid/AppWrapper.dll" -a -d "$CD/pfx/drive_c/Program Files (x86)/dotnet/shared"
-check "update" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable --no-copy-game > '$T/out.log' 2>&1"
+check "update" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable > '$T/out.log' 2>&1"
 check "AppWrapper removed from the install folder" test ! -e "$CD/pfx/drive_c/7thDroid/AppWrapper.dll" -a ! -e "$CD/pfx/drive_c/7thDroid/AppLoader.dll" -a ! -e "$CD/pfx/drive_c/7thDroid/nethost.dll" -a ! -e "$CD/pfx/drive_c/7thDroid/AppProxy.dll"
-check "and from the game folder" test ! -e "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII/AppWrapper.dll" -a ! -e "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII/dinput.dll" -a ! -e "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII/.7thWrapperProfile"
+check "and from 7thDroid's copy of the game" test ! -e "$COPY/AppWrapper.dll" -a ! -e "$COPY/dinput.dll" -a ! -e "$COPY/.7thWrapperProfile"
+check "the original game folder is left alone" test -f "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII/AppWrapper.dll" -a -f "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII/dinput.dll" -a -f "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII/.7thWrapperProfile"
 check ".NET kept" test -d "$CD/pfx/drive_c/Program Files (x86)/dotnet/shared"
 check "the output says what was removed" grep -q "Removed 7th Heaven's AppWrapper files" "$T/out.log"
 check "and that .NET stays" grep -q "left in place" "$T/out.log"
 check "controls kept" test -f "$CD/pfx/drive_c/7thDroid/Resources/Controls/[Default] Steam KB+PlayStation (Stock).cfg"
 check "status still says installed" test "$(status | field installed)" = True
-check "a second update says nothing about removing" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable --no-copy-game > '$T/out2.log' 2>&1 && ! grep -q Removed '$T/out2.log'"
+check "a second update says nothing about removing" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable > '$T/out2.log' 2>&1 && ! grep -q Removed '$T/out2.log'"
+# An install from before the copy feature has settings pointing at Steam's folder. A cleanup must not
+# follow them there.
+python3 - "$CD/pfx/drive_c/7thDroid/7thWorkshop/settings.xml" "$GAME/ff7_en.exe" <<'PY'
+import re, sys
+path, exe = sys.argv[1:]
+text = open(path, encoding="utf-8-sig").read()
+win = "Z:" + exe.replace("/", "\\")
+text = re.sub(r"<FF7Exe>.*?</FF7Exe>", lambda m: "<FF7Exe>%s</FF7Exe>" % win, text, count=1)
+open(path, "w", encoding="utf-8").write(text)
+PY
+touch "$GAME/AppWrapper.dll" "$GAME/dinput.dll"
+check "update with old settings" installer
+check "Steam's folder is still left alone" test -f "$GAME/AppWrapper.dll" -a -f "$GAME/dinput.dll"
+check "settings now point at the prefix copy" grep -qF '<FF7Exe>C:\FINAL FANTASY VII\FFVII.exe</FF7Exe>' "$CD/pfx/drive_c/7thDroid/7thWorkshop/settings.xml"
 cleanup
 
 echo "An install from before the folder rename is moved, and old backups still restore"
@@ -325,7 +344,7 @@ before=$(other_prefixes)
 check "installer succeeds" installer
 CD=$(own_prefix)
 check "Steam's FF7 prefix untouched" test "$(other_prefixes)" = "$before"
-check "Z: path to ff7_en.exe" grep -qF "<FF7Exe>Z:${STEAM_ROOT//\//\\}\steamapps\common\FINAL FANTASY VII\ff7_en.exe</FF7Exe>" <(settings "$CD")
+check "C: path to the copy of ff7_en.exe" grep -qF '<FF7Exe>C:\FINAL FANTASY VII\ff7_en.exe</FF7Exe>' <(settings "$CD")
 check "version Steam" grep -q '<FF7InstalledVersion>Steam</FF7InstalledVersion>' <(settings "$CD")
 check "play dry run" play --dry-run
 check "play reports app 39140" grep -qF 'SteamAppId=39140' "$T/play.log"
@@ -335,7 +354,7 @@ cleanup
 echo "Steam 2013 release copied into the prefix"
 fixture
 steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
-check "installer succeeds" installer --copy-game
+check "installer succeeds" installer
 CD=$(own_prefix)
 COPY="$CD/pfx/drive_c/FINAL FANTASY VII"
 check "game copied into the prefix" test -f "$COPY/ff7_en.exe"
@@ -346,7 +365,6 @@ check "the copy is in the saved state" grep -qx 'GAME_COPY=1' "$T/.local/share/7
 check "original game folder unchanged" test "$(ls -A "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII")" = ff7_en.exe
 touch "$COPY/modded"
 check "a re-run reuses the copy" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable >/dev/null 2>&1 && test -f '$COPY/modded' && grep -qF 'C:\\FINAL FANTASY VII' '$CD/pfx/drive_c/7thDroid/7thWorkshop/settings.xml'"
-check "--no-copy-game goes back to the original" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable --no-copy-game >/dev/null 2>&1 && grep -qF 'steamapps\\common\\FINAL FANTASY VII\\ff7_en.exe' '$CD/pfx/drive_c/7thDroid/7thWorkshop/settings.xml'"
 cleanup
 
 echo "GOG through Heroic (Flatpak)"
@@ -356,7 +374,9 @@ touch "$T/Games/Heroic/FINAL FANTASY VII/FFVII.exe"
 printf '{"installed":[{"appName":"1698970154","install_path":"%s","platform":"windows"}]}' "$T/Games/Heroic/FINAL FANTASY VII" \
   > "$T/.var/app/com.heroicgameslauncher.hgl/config/heroic/gog_store/installed.json"
 rerelease_files "$T/Games/Heroic/FINAL FANTASY VII"
+GOG_TREE=$(cd "$T/Games/Heroic/FINAL FANTASY VII" && find . -type f -exec md5sum {} + | sort | md5sum)
 check "installer succeeds" installer
+check "the original GOG folder is unchanged" test "$(cd "$T/Games/Heroic/FINAL FANTASY VII" && find . -type f -exec md5sum {} + | sort | md5sum)" = "$GOG_TREE"
 check "detected as Heroic Flatpak" grep -q "GOG via Heroic (Flatpak)" "$T/out.log"
 ID=$(python3 "$REPO/lib/steam_shortcut.py" appid "$T/.local/share/7thdroid/7th Heaven.sh" "7th Heaven")
 check "dedicated prefix named after the shortcut id" test -f "$STEAM_ROOT/steamapps/compatdata/$ID/pfx/drive_c/7thDroid/7thWorkshop/settings.xml"
@@ -403,7 +423,7 @@ check "game at the top of the folder" test -f "$T/Games/FF7/FFVII.exe" -a -f "$T
 check "GOG support files merged in" test -f "$T/Games/FF7/goggame-1698970154.ico" -a -f "$T/Games/FF7/webcache.zip"
 check "no app/ or tmp/ folder" test ! -e "$T/Games/FF7/app" -a ! -e "$T/Games/FF7/tmp"
 check "no staging folder left" bash -c "! compgen -G '$T/Games/FF7.*'"
-check "FF7Exe is the unpacked FFVII.exe" grep -qF "<FF7Exe>Z:${T//\//\\}\\Games\\FF7\\FFVII.exe</FF7Exe>" <(settings "$(own_prefix)")
+check "FF7Exe is the unpacked copy in the prefix" grep -qF '<FF7Exe>C:\FINAL FANTASY VII\FFVII.exe</FF7Exe>' <(settings "$(own_prefix)")
 cleanup
 
 echo "GOG installer unpacked with the game under app/"
@@ -460,6 +480,31 @@ for number in (1, 2, 3):
 PY
 }
 
+# disc_images ROOT - the same four discs as ISO images under ROOT/images. Each play disc carries a
+# different movie, so a test can tell that all three were read.
+disc_images() {
+  PYTHONPATH="$REPO/lib:$REPO/tests" python3 - "$1" <<'PY'
+import os, sys
+from test_game_install import install_folder
+from test_disc import make_iso_tree
+root = os.path.join(sys.argv[1], "images")
+os.makedirs(root, exist_ok=True)
+install = install_folder(os.path.join(sys.argv[1], "disc-data"))
+open(os.path.join(install, "SETUP.EXE"), "wb").close()
+files = {}
+for folder, _dirs, names in os.walk(install):
+    for name in names:
+        path = os.path.join(folder, name)
+        with open(path, "rb") as f:
+            files[os.path.relpath(path, install).replace(os.sep, "/")] = f.read()
+make_iso_tree(os.path.join(root, "FF7INSTALL.iso"), "FF7INSTALL", files)
+movies = {1: ("bike.avi", b"disc 1"), 2: ("ending2.avi", b"disc 2"), 3: ("ending3.avi", b"disc 3")}
+for number, (name, data) in movies.items():
+    make_iso_tree(os.path.join(root, "FF7DISC%d.iso" % number), "FF7DISC%d" % number,
+                  {"ff7/movies/" + name: data})
+PY
+}
+
 echo "1998 CD-ROM assembled from the four discs"
 fixture
 four_discs "$T"
@@ -503,6 +548,68 @@ check "dry run succeeds" logged "$T/out.log" bash "$REPO/7thdroid.sh" --assemble
 check "dry run wrote nothing" test ! -e "$T/game"
 cleanup
 
+echo "1998 CD-ROM images: one picked image finds the other discs"
+fixture
+disc_images "$T"
+check "a dry run succeeds" logged "$T/out.log" bash "$REPO/7thdroid.sh" --install --dry-run --yes --version stable --source "$T/images/FF7DISC1.iso"
+check "the dry run wrote nothing" test ! -e "$(own_prefix)"
+ARGS=(--install --version stable --source "$T/images/FF7DISC1.iso")
+# warning: Continue
+check "install succeeds" windowed 7thdroid.sh yes
+CD=$(own_prefix)
+TARGET="$CD/pfx/drive_c/FINAL FANTASY VII"
+check "the game is assembled in the prefix" test -f "$TARGET/ff7.exe"
+check "all three play discs were read" test -f "$TARGET/data/movies/bike.avi" -a -f "$TARGET/data/movies/ending2.avi" -a -f "$TARGET/data/movies/ending3.avi"
+check "nothing was assembled outside the prefix" test ! -e "$T/Games" -a ! -e "$T/Storage/Games"
+check "no disc question was asked" bash -c "! grep -q '^paths' '$T/ui.log'"
+check "settings point at the prefix copy" grep -qF '<FF7Exe>C:\FINAL FANTASY VII\ff7.exe</FF7Exe>' <(settings "$CD")
+cleanup
+
+echo "1998 CD-ROM images: only the missing disc is asked for"
+fixture
+disc_images "$T"
+mkdir -p "$T/other"
+mv "$T/images/FF7DISC2.iso" "$T/other/"
+ARGS=(--install --version stable --source "$T/images/FF7DISC1.iso")
+# warning: Continue; the missing Disc 2
+check "install succeeds" windowed 7thdroid.sh yes "$T/other/FF7DISC2.iso"
+CD=$(own_prefix)
+TARGET="$CD/pfx/drive_c/FINAL FANTASY VII"
+check "the game is assembled in the prefix" test -f "$TARGET/ff7.exe"
+check "all three play discs were read" test -f "$TARGET/data/movies/ending2.avi" -a -f "$TARGET/data/movies/ending3.avi"
+check "the question named only Disc 2" bash -c "grep '^paths' '$T/ui.log' | grep -qF 'Disc 2' && ! grep '^paths' '$T/ui.log' | grep -qF 'Disc 3'"
+cleanup
+
+echo "1998 CD-ROM images: a headless run names the missing discs"
+fixture
+disc_images "$T"
+mkdir -p "$T/other"
+mv "$T/images/FF7DISC2.iso" "$T/images/FF7DISC3.iso" "$T/other/"
+check "stops" bash -c "! bash '$REPO/7thdroid.sh' --install --yes --version stable --source '$T/images/FF7DISC1.iso' > '$T/out.log' 2>&1"
+check "names Disc 2 and Disc 3" grep -qF 'Disc 2, Disc 3' "$T/out.log"
+check "no prefix made" test ! -e "$(own_prefix)"
+cleanup
+
+echo "1998 CD-ROM is assembled into the prefix and removed with it"
+fixture
+four_discs "$T"
+check "installer succeeds" installer --source "$T/discs"
+CD=$(own_prefix)
+TARGET="$CD/pfx/drive_c/FINAL FANTASY VII"
+check "the game is in the prefix" test -f "$TARGET/ff7.exe"
+check "nothing was assembled outside it" test ! -e "$T/Games" -a ! -e "$T/Storage/Games"
+check "FF7Exe is the prefix copy, on C:" grep -qF '<FF7Exe>C:\FINAL FANTASY VII\ff7.exe</FF7Exe>' <(settings "$CD")
+check "the game is marked as the prefix copy" grep -qx 'GAME_COPY=1' "$T/.local/share/7thdroid/install.env"
+check "a second install keeps the assembled game" installer --source "$T/discs"
+check "and says so" grep -qF "already assembled in 7thDroid's prefix" "$T/out.log"
+ARGS=(--uninstall)
+# back up first: no; remove: yes
+check "uninstall succeeds" windowed 7thdroid.sh cancel yes
+check "the game folder went with the prefix" test ! -e "$TARGET"
+check "reinstall succeeds" installer --source "$T/discs"
+check "the game is assembled again" test -f "$TARGET/ff7.exe"
+cleanup
+
 echo "French 1998 discs are converted to English"
 fixture
 PYTHONPATH="$REPO/lib:$REPO/tests" python3 - "$T" <<'PY'
@@ -534,7 +641,7 @@ python3 "$REPO/lib/steam_shortcut.py" add "$DD_BIN/droiddeck-steam-shortcuts" "$
   "$T/.local/share/7thdroid/7th Heaven.play.sh" "$T" "$T/icon.png" >/dev/null
 check "--steam-shortcut succeeds" bash -c "bash '$REPO/7thdroid.sh' --yes --steam-shortcut >'$T/out.log' 2>&1"
 check "one entry again: the old ones are replaced" test "$(shortcuts)" = "$(printf '7thDroid\t%s' "$APP")"
-GAME="$STEAM_ROOT/steamapps/common/FINAL FANTASY VII"
+GAME="$CD/pfx/drive_c/FINAL FANTASY VII"
 touch "$GAME/AF3DN.P" "$GAME/FFNx_steam_api.dll"
 printf 'renderer_backend = 0\nenable_steam_achievements = false\nshow_fps = false\n' > "$GAME/FFNx.toml"
 printf '{"show_fps": true, "renderer_backend": 3}' > "$T/.local/share/7thdroid/prefs.json"
@@ -645,7 +752,7 @@ x86_64_proton
 python3 "$REPO/lib/proton_tool.py" request "$DD_BIN" "$ID" "DroidDeck-Proton-11-11.9 x86-64" \
   && python3 "$DD_BIN/steam-compatibility" "$STEAM_ROOT" > /dev/null
 check "the prefix starts on the x86-64 build" test "$(proton_for "$ID")" = "DroidDeck-Proton-11-11.9 x86-64"
-GAME="$STEAM_ROOT/steamapps/common/FINAL FANTASY VII"
+GAME="$CD/pfx/drive_c/FINAL FANTASY VII"
 touch "$GAME/AF3DN.P" "$GAME/FFNx_steam_api.dll"
 printf 'renderer_backend = 0\nenable_steam_achievements = false\n' > "$GAME/FFNx.toml"
 check "play succeeds" play
@@ -683,8 +790,9 @@ cleanup
 echo "An FFNx too old for 7th Heaven 4.6 is updated"
 fixture
 steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
-GAME="$STEAM_ROOT/steamapps/common/FINAL FANTASY VII"
 check "installer succeeds" installer
+CD=$(own_prefix)
+GAME="$CD/pfx/drive_c/FINAL FANTASY VII"
 check "no FFNx yet: nothing to update" bash -c "! grep -q 'Updating FFNx' '$T/out.log'"
 old_ffnx "$GAME"
 check "Update or repair succeeds" installer
@@ -696,7 +804,7 @@ check "subfolders unpacked" test -f "$GAME/shaders/a.bin"
 check "the FFNx settings kept" grep -q '^renderer_backend = 5' "$GAME/FFNx.toml"
 check "new FFNx options added" grep -q '^new_key = true' "$GAME/FFNx.toml"
 check "the old FFNx.toml kept beside it" test -f "$GAME/FFNx.toml.7thdroid-bak"
-check "a current FFNx is left alone" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable --no-copy-game > '$T/out.log' 2>&1 && ! grep -q 'Updating FFNx' '$T/out.log'"
+check "a current FFNx is left alone" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable > '$T/out.log' 2>&1 && ! grep -q 'Updating FFNx' '$T/out.log'"
 old_ffnx "$GAME"
 : > "$STUB_LOG"
 check "play with an old FFNx" play
@@ -717,7 +825,7 @@ echo "Backup and restore: 2026 release copied into the prefix, with mods"
 fixture
 steam_game "$STEAM_ROOT" 3837340 "FINAL FANTASY VII" FFVII.exe
 mkdir -p "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII/ff7/workingdir"
-check "installer succeeds" installer --copy-game
+check "installer succeeds" installer
 CD=$(own_prefix)
 WD="$CD/pfx/drive_c/FINAL FANTASY VII/ff7/workingdir"
 WS="$CD/pfx/drive_c/7thDroid/7thWorkshop"
@@ -750,7 +858,7 @@ check "a second backup" test "$(backups | wc -l)" -eq 2
 check "the done text names it" grep -q "Your.*backup.*is.*$T/backups/7thDroid-" "$T/ui.log"
 check "prefix removed" test ! -e "$CD"
 check "backups kept" test -f "$B"
-ARGS=(--install --version stable --copy-game)
+ARGS=(--install --version stable)
 # warning: Continue; the Steam copy; restore: the older backup (the list is newest first after "Don't restore")
 check "reinstall with a restore" windowed 7thdroid.sh yes 0 2
 check "the restore was offered" grep -qF "Don't restore" "$T/ui.log"
@@ -778,8 +886,8 @@ check "FFNx's new options kept" grep -qx 'new_key = 1' "$WD/FFNx.toml"
 check "nothing left pending" test ! -e "$WD/FFNx.toml.7thdroid-restore"
 : > "$STUB_LOG"
 ARGS=(--install)
-# warning: Continue; the Steam copy; Stable; no backup
-check "update or repair" windowed 7thdroid.sh yes 0 0 no
+# warning: Continue; the Steam copy; back up first: yes; include the mods: no
+check "update or repair" windowed 7thdroid.sh yes 0 yes cancel
 check "it doesn't ask again whether to update" bash -c "! grep -q 'Run.*its.*installer.*again' '$T/ui.log'"
 check "the bundled files were refreshed" test -f "$CD/pfx/drive_c/7thDroid/Resources/Controls/[Default] Steam KB+PlayStation (Stock).cfg"
 check "7th Heaven's installer did not run" bash -c "! grep -q 7thHeaven '$STUB_LOG'"
@@ -798,7 +906,7 @@ mkdir -p "$MODS/Mine"
 echo '<Library>mine</Library>' > "$WS/library.xml"
 check "Update or repair with --yes backs up first" installer
 check "the backup is made before anything else" bash -c "a=\$(grep -n 'Backed up to' '$T/out.log' | cut -d: -f1); b=\$(grep -n 'Choosing the Proton prefix' '$T/out.log' | cut -d: -f1); [ -n \"\$a\" ] && [ \"\$a\" -lt \"\$b\" ]"
-check "--no-backup skips it" bash -c "n=\$(find '$T/backups' -name '*.tar' | wc -l); bash '$REPO/7thdroid.sh' --install --yes --version stable --no-copy-game --no-backup >/dev/null 2>&1 && [ \$(find '$T/backups' -name '*.tar' | wc -l) -eq \$n ]"
+check "--no-backup skips it" bash -c "n=\$(find '$T/backups' -name '*.tar' | wc -l); bash '$REPO/7thdroid.sh' --install --yes --version stable --no-backup >/dev/null 2>&1 && [ \$(find '$T/backups' -name '*.tar' | wc -l) -eq \$n ]"
 rm -f "$T/backups"/*.tar
 check "--backup --no-mods" bash -c "bash '$REPO/7thdroid.sh' --backup --yes --no-mods > '$T/out.log' 2>&1"
 B=$(backups | tail -n1)
@@ -884,10 +992,10 @@ check "save logs before installing" windowed 7thdroid.sh
 check "a bundle without an install" bash -c "python3 -c 'import sys, zipfile; print(zipfile.ZipFile(sys.argv[1]).read(\"info.txt\").decode())' \"\$(find '$T/logs' -name '*.zip' | head -n1)\" | grep -q '7thDroid is not set up'"
 rm -f "$T/logs"/*.zip
 check "installer succeeds" installer
-check "a second run keeps the first run's log" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable --no-copy-game --no-backup >/dev/null 2>&1 && test -f '$T/.local/state/7thdroid/install.log.1'"
-check "a third keeps two" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable --no-copy-game --no-backup >/dev/null 2>&1 && test -f '$T/.local/state/7thdroid/install.log.2' -a ! -e '$T/.local/state/7thdroid/install.log.3'"
+check "a second run keeps the first run's log" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable --no-backup >/dev/null 2>&1 && test -f '$T/.local/state/7thdroid/install.log.1'"
+check "a third keeps two" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable --no-backup >/dev/null 2>&1 && test -f '$T/.local/state/7thdroid/install.log.2' -a ! -e '$T/.local/state/7thdroid/install.log.3'"
 CD=$(own_prefix)
-GAME="$STEAM_ROOT/steamapps/common/FINAL FANTASY VII"
+GAME="$CD/pfx/drive_c/FINAL FANTASY VII"
 mkdir -p "$T/ddlogs/2026-11-09-01-desktop" "$T/ddlogs/2026-11-09-02-steam/steam" "$T/ddlogs/tools" "$T/ddlogs/not-a-session" \
   "$T/root/.local/share/Steam/config"
 echo "start access_token=abcdef123456 for maskedplayer" > "$T/ddlogs/2026-11-09-01-desktop/session.log"
@@ -953,8 +1061,8 @@ touch "$GAME_SRC/ff7/workingdir/data/field/flevel.lgp"
 printf 'stub' > "$GAME_SRC/ff7/resources/ff7_1.02/ff7_en"
 printf 'stub' > "$GAME_SRC/ff7/resources/ff7_1.02/ff7_ja"
 ARGS=(--install --version stable)
-# warning: Continue; the Heroic copy; copy the game: yes
-check "installer succeeds" windowed 7thdroid.sh yes 0 yes
+# warning: Continue; the Heroic copy
+check "installer succeeds" windowed 7thdroid.sh yes 0
 CD=$(own_prefix)
 check "the warning comes first" bash -c "grep -m1 '^question' '$T/ui.log' | grep -F 'THIS SOFTWARE IS EXPERIMENTAL' | grep -qF 'ok: Continue'"
 check "copies offered in a list" grep -q '^choose ' "$T/ui.log"
@@ -1015,9 +1123,9 @@ mkdir -p "$T/Download"
 echo stub > "$T/Download/setup_final_fantasy_vii_2.0_(gog).exe"
 ARGS=(--install --version stable)
 check "installer succeeds" windowed 7thdroid.sh yes 1 "$T/Download/setup_final_fantasy_vii_2.0_(gog).exe" "$T/Games/FF7"
-check "no copy offered for a game it installed" bash -c "! grep -q 'Copy FINAL' '$T/ui.log'"
 check "file picker filtered to installers" grep -q '^paths .*filter: GOG installer' "$T/ui.log"
 check "game installed where chosen" test -f "$T/Games/FF7/FFVII.exe"
+check "and copied into the prefix" test -f "$(own_prefix)/pfx/drive_c/FINAL FANTASY VII/FFVII.exe"
 cleanup
 
 echo "Windows: Quit at the warning"

@@ -79,16 +79,16 @@ install_seventh_resources() {
   run cp -rf -- "$source/Resources/Languages/." "$target/Resources/Languages/"
 }
 
-# remove_legacy_loader COMPATDATA - an update removes the AppWrapper files an older 7thDroid copied into
-# the install folder, and any a game folder still holds. The .NET runtime it installed stays in the
-# prefix: other programs in it may use it, and removing it gains the user little.
+# remove_legacy_loader COMPATDATA [GAME_FOLDER] - an update removes the AppWrapper files an older
+# 7thDroid copied into the install folder, and any the game folder 7thDroid uses still holds. GAME_FOLDER
+# is the prefix copy: Steam's or GOG's own folder is never touched. The .NET runtime it installed stays
+# in the prefix: other programs in it may use it, and removing it gains the user little.
 remove_legacy_loader() {
-  local compatdata=$1 dir=$1/pfx/drive_c/$WORKSHOP_FOLDER name found=0 game_folder
+  local compatdata=$1 dir=$1/pfx/drive_c/$WORKSHOP_FOLDER name found=0 game_folder=${2:-}
   for name in "${LEGACY_LOADER_FILES[@]}"; do
     [ -e "$dir/$name" ] && found=1
   done
-  if [ "$DRY_RUN" != 1 ] && game_folder=$(python "$LIB_DIR/launch.py" folder "$compatdata" 2>/dev/null) \
-     && [ -n "$game_folder" ] && [ -f "$game_folder/AppWrapper.dll" ]; then
+  if [ "$DRY_RUN" != 1 ] && [ -n "$game_folder" ] && [ -f "$game_folder/AppWrapper.dll" ]; then
     found=1
     python "$LIB_DIR/launch.py" cleanup "$game_folder" || warn "Could not clean $game_folder."
   fi
@@ -103,14 +103,14 @@ remove_legacy_loader() {
 }
 
 install_seventh_heaven() {
-  local compatdata=$1 what="7th Heaven's controls presets and language files"
+  local compatdata=$1 game_folder=${2:-} what="7th Heaven's controls presets and language files"
   if [ "$DRY_RUN" = 1 ]; then
     info "Would copy $what to $SEVENTH_DIR_WIN."
     return 0
   fi
   info "Copying $what to $SEVENTH_DIR_WIN."
   install_seventh_resources "$compatdata"
-  remove_legacy_loader "$compatdata"
+  remove_legacy_loader "$compatdata" "$game_folder"
   remove_seventh_front_end "$compatdata"
   ok "$what installed."
 }

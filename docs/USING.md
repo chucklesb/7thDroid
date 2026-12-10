@@ -19,7 +19,10 @@ start: those patches fit the stock game code and break mods that move it. For a 
 exposes a labelled `FF7DISC1` CD drive, so the game's disc check passes without a disc.
 
 The installer assembles a 1998 game from images (`.cue`, `.bin` or `.iso`) or copied folders of the
-Install Disc and play discs, movies included. The stock executables are kept in `7H2.0-BACKUP`, and
+Install Disc and play discs, movies included, and always into 7thDroid's prefix (`C:\FINAL FANTASY VII`),
+like the other releases. Picking one image is enough: the other discs in its folder are found, and a
+missing one is asked for. Steam's, GOG's and other launchers' game folders are never changed. The stock
+executables are kept in `7H2.0-BACKUP`, and
 7thDroid turns them into the 1.02 English `ff7.exe` and `FF7Config.exe` with small binary diffs
 (`assets/patches`; see [LOADER.md](LOADER.md)). A diff applies only to the exact original file it was made
 from and is checked afterwards, so a modified or unknown executable is left as it is. French, German and
@@ -59,8 +62,9 @@ what gets verified.
 
 ## Manage
 
-- **Update or repair** runs the installer again over the install. It asks which copy of FF7 to use, so
-  this is also how to switch to another one, including assembling the 1998 discs.
+- **Update or repair** runs the installer again over the install, refreshing 7thDroid's files and
+  settings. A game already in the prefix is kept as it is; uninstall first to replace it, including to
+  assemble the 1998 discs from scratch.
 - **Add to Steam** adds 7thDroid to Steam's library (Steam copies of FF7).
 - **Back up**, **Restore a backup** and **Uninstall**.
 

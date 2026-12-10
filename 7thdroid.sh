@@ -48,10 +48,10 @@ EOF
 TASK=''
 SEVENTH_CHANNEL='' SOURCES=() GAME_DIR=''
 RUNTIME_DEBUG=${SEVENTHDROID_RUNTIME_DEBUG:-0}
-WANT_GAME_COPY='' WANT_MODS='' NO_BACKUP=0 RESTORE_FILE='' VANILLA=0
-CD_DISCS=() CD_DRIVES=() ASSEMBLED_1998=''
+WANT_MODS='' NO_BACKUP=0 RESTORE_FILE='' VANILLA=0
+CD_DISCS=() CD_DRIVES=() CD_INSTALL='' CD_PLAY=() CD_MISSING=() ASSEMBLED_1998=''
 
-# shellcheck disable=SC2034 # WANT_GAME_COPY and WANT_MODS are read by name in want_entry
+# shellcheck disable=SC2034 # WANT_MODS is read by name in want_entry
 while [ $# -gt 0 ]; do
   case $1 in
     --install) TASK=install ;;
@@ -72,8 +72,6 @@ while [ $# -gt 0 ]; do
     --version) SEVENTH_CHANNEL=${2:?--version needs a value}; shift ;;
     --source) SOURCES+=("${2:?--source needs a path}"); shift ;;
     --game-dir) GAME_DIR=${2:?--game-dir needs a path}; shift ;;
-    --copy-game) WANT_GAME_COPY=1 ;;
-    --no-copy-game) WANT_GAME_COPY=0 ;;
     --runtime-debug) RUNTIME_DEBUG=1 ;;
     --yes) ASSUME_YES=1 ;;
     --dry-run) DRY_RUN=1 ;;

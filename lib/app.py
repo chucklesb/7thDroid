@@ -306,7 +306,7 @@ class App(ui_gtk.Window):
             self.section("Install"),
             self.menu_row(keep, "Update or repair",
                           lambda: self.start_task(["--install"]),
-                          "Run the installer again; it can also switch to another copy of FF7"),
+                          "Run the installer again to refresh 7thDroid's files"),
             self.menu_row(keep, "Add to Steam", lambda: self.start_task(["--steam-shortcut"]),
                           "Play from Steam for the overlay and achievements"),
             self.section("Backup"),
