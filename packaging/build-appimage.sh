@@ -19,14 +19,14 @@ VERSION=$(cat VERSION)
 
 # DroidDeck installs a pre-release as a tile beside the GitHub release, so it is named "7thDroid
 # Canary" and gets a red icon. DroidDeck takes a tile's icon from the largest <Icon>.png anywhere in
-# the AppImage, and assets/7th-heaven.png is in there too, so the red one needs a name of its own.
+# the AppImage, and assets/7thdroid.png is in there too, so the red one needs a name of its own.
 case $VERSION in
   *-*)
     APP_TITLE="7thDroid Canary" ICON_NAME=7thdroid-canary
     OUTNAME="7thDroid-Canary-$VERSION-$ARCH.AppImage"
     ICON="packaging/$ICON_NAME.png" ;;
   *)
-    APP_TITLE=7thDroid ICON_NAME=7th-heaven
+    APP_TITLE=7thDroid ICON_NAME=7thdroid
     OUTNAME="7thDroid-$VERSION-$ARCH.AppImage"
     ICON="assets/$ICON_NAME.png" ;;
 esac

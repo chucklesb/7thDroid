@@ -114,6 +114,11 @@ The script:
 
 `build/` and `dist/` are ignored by git. The script replaces both.
 
+The icons are drawn in `packaging/icons/` (`7thdroid.svg`, and `7thdroid-canary.svg` for a
+pre-release). The PNGs the build uses, `assets/7thdroid.png` and `packaging/7thdroid-canary.png`, are
+committed, so a build needs no SVG renderer; after changing an SVG, run `packaging/icons/render.sh`
+(needs Inkscape) and commit the new PNGs.
+
 ### FFNx in the AppImage
 
 `packaging/fetch-ffnx.py` resolves `releases/latest` (GitHub excludes drafts and pre-releases; the

@@ -11,7 +11,9 @@ OLD_PLAY_LAUNCHER=$DATA_DIR/$LAUNCHER_NAME.play.sh
 
 APP_LAUNCHER=$DATA_DIR/$APP_NAME.sh
 LAUNCHER_TREE=$DATA_DIR/7thdroid
-ICON=$DATA_DIR/7th-heaven.png
+ICON=$DATA_DIR/7thdroid.png
+# Earlier versions' icon. A Steam entry they wrote still names it until the entry is written again.
+OLD_ICON=$DATA_DIR/7th-heaven.png
 APP_ENTRY_ID=7thheaven
 
 # The id of the prefix for a game that is not from Steam: the id Steam gives a shortcut to the launcher,
@@ -56,7 +58,8 @@ write_app_launcher() {
   copy_launcher_tree
   [ "$DRY_RUN" = 1 ] && return 0
   mkdir -p "$DATA_DIR"
-  cp -f "$ASSETS_DIR/7th-heaven.png" "$ICON"
+  cp -f "$ASSETS_DIR/7thdroid.png" "$ICON"
+  [ -f "$OLD_ICON" ] && cp -f "$ICON" "$OLD_ICON"
   cat > "$APP_LAUNCHER" <<EOF
 #!/bin/bash
 # Opens $APP_NAME under Steam. Written by $APP_NAME; Update or repair replaces it.
@@ -81,6 +84,7 @@ remove_steam_shortcuts() {
   for exe in "$APP_LAUNCHER" "$LAUNCHER" "$OLD_PLAY_LAUNCHER"; do
     run python "$LIB_DIR/steam_shortcut.py" remove "$SHORTCUTS_TOOL" "$STEAM_ROOT" "$exe" >/dev/null || status=1
   done
+  [ "$status" = 0 ] && run rm -f -- "$OLD_ICON"
   return "$status"
 }
 

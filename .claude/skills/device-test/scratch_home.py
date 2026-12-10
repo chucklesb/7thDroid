@@ -42,7 +42,7 @@ def main():
         text = f.read()
     with open(os.path.join(folder, "mod.xml"), "w", encoding="utf-8") as f:
         f.write(text.replace("</ModInfo>", "<PreviewFile>preview.png</PreviewFile></ModInfo>"))
-    shutil.copy(os.path.join(repo, "assets", "7th-heaven.png"), os.path.join(folder, "preview.png"))
+    shutil.copy(os.path.join(repo, "assets", "7thdroid.png"), os.path.join(folder, "preview.png"))
 
     os.makedirs(os.path.join(dest, "data", "7thdroid"))
     with open(os.path.join(dest, "data", "7thdroid", "install.env"), "w", encoding="utf-8") as f:

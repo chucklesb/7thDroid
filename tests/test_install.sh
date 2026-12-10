@@ -151,6 +151,15 @@ for item in tool["parse"](open(sys.argv[2], "rb").read())["shortcuts"].values():
 }
 
 # zip_names FILE -> the entries of a log bundle, one per line
+shortcut_icons() {
+  python3 -c '
+import runpy, sys
+tool = runpy.run_path(sys.argv[1])
+for item in tool["parse"](open(sys.argv[2], "rb").read())["shortcuts"].values():
+    print(item["icon"])
+' "$DD_BIN/droiddeck-steam-shortcuts" "$STEAM_ROOT/userdata/12345/config/shortcuts.vdf"
+}
+
 zip_names() { python3 -c 'import sys, zipfile; print("\n".join(zipfile.ZipFile(sys.argv[1]).namelist()))' "$1"; }
 # tar_names FILE -> the entries of a backup, one per line
 tar_names() { python3 -c 'import sys, tarfile; print("\n".join(tarfile.open(sys.argv[1]).getnames()))' "$1"; }
@@ -849,6 +858,8 @@ python3 "$REPO/lib/steam_shortcut.py" add "$DD_BIN/droiddeck-steam-shortcuts" "$
   "$T/.local/share/7thdroid/7th Heaven.play.sh" "$T" "$T/icon.png" >/dev/null
 check "--steam-shortcut succeeds" bash -c "bash '$REPO/7thdroid.sh' --yes --steam-shortcut >'$T/out.log' 2>&1"
 check "one entry again: the old ones are replaced" test "$(shortcuts)" = "$(printf '7thDroid\t%s' "$APP")"
+check "the entry shows 7thDroid's icon" test "$(shortcut_icons)" = "$T/.local/share/7thdroid/7thdroid.png"
+check "the icon file is the bundled one" cmp -s "$T/.local/share/7thdroid/7thdroid.png" "$REPO/assets/7thdroid.png"
 GAME="$CD/pfx/drive_c/FINAL FANTASY VII"
 touch "$GAME/AF3DN.P" "$GAME/FFNx_steam_api.dll"
 printf 'renderer_backend = 0\nenable_steam_achievements = false\nshow_fps = false\n' > "$GAME/FFNx.toml"
@@ -875,7 +886,9 @@ rm -f "$STEAM_ROOT/userdata/12345/config/shortcuts.vdf"
 # an earlier version's entry, with its script
 OLD="$T/.local/share/7thdroid/7th Heaven.play.sh"
 printf '#!/bin/bash\n' > "$OLD"
-python3 "$REPO/lib/steam_shortcut.py" add "$DD_BIN/droiddeck-steam-shortcuts" "$STEAM_ROOT" "7th Heaven" "$OLD" "$T" "$T/icon.png" >/dev/null
+OLD_ICON="$T/.local/share/7thdroid/7th-heaven.png"
+printf 'old icon' > "$OLD_ICON"
+python3 "$REPO/lib/steam_shortcut.py" add "$DD_BIN/droiddeck-steam-shortcuts" "$STEAM_ROOT" "7th Heaven" "$OLD" "$T" "$OLD_ICON" >/dev/null
 # a process named steam, as steam_running looks for
 printf '#!/bin/bash\nwhile :; do sleep 1; done\n' > "$T/steam"
 chmod +x "$T/steam"
@@ -886,9 +899,12 @@ kill "$STEAM_PID" 2>/dev/null; wait "$STEAM_PID" 2>/dev/null
 check "says how to add it later" grep -qF 'Add it later with Manage > Add to Steam' "$T/out.log"
 check "Steam's list is left alone" test "$(shortcuts)" = "$(printf '7th Heaven\t%s' "$OLD")"
 check "the listed old script now opens 7thDroid" grep -qF "7thDroid.sh" "$OLD"
+check "the listed old icon now shows 7thDroid's" cmp -s "$OLD_ICON" "$REPO/assets/7thdroid.png"
 check "adding it later replaces the old entry" bash -c "bash '$REPO/7thdroid.sh' --yes --steam-shortcut >'$T/out.log' 2>&1"
 check "one entry, for 7thDroid" test "$(shortcuts)" = "$(printf '7thDroid\t%s' "$T/.local/share/7thdroid/7thDroid.sh")"
 check "and the old script is gone" test ! -e "$OLD"
+check "and the old icon" test ! -e "$OLD_ICON"
+check "the new entry names the new icon" test "$(shortcut_icons)" = "$T/.local/share/7thdroid/7thdroid.png"
 cleanup
 
 echo "Update removes what earlier versions added"

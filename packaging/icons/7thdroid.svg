@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<!-- 7thDroid's icon. The 7 is drawn after 7th Heaven's logo (MS-PL) and the D with the dot after
+     DroidDeck's mark (GPL-3.0). packaging/icons/render.sh renders it to PNG. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b1f3b"/>
+      <stop offset="0.5" stop-color="#152a5c"/>
+      <stop offset="1" stop-color="#1078ad"/>
+    </linearGradient>
+    <path id="seven" d="M248 444H801V568L683 773H758L687 898H612L446 1186H304L469 898H282L354 773H540L658 568H177Z"/>
+  </defs>
+  <circle cx="256" cy="256" r="250" fill="url(#bg)"/>
+  <g transform="translate(6,0)">
+    <g transform="translate(18,22)" opacity="0.5" fill="#0b1028">
+      <use href="#seven" transform="translate(56,126) scale(0.35) translate(-177,-444)"/>
+      <path d="M312 126A130 130 0 0 1 312 386Z"/>
+    </g>
+    <use href="#seven" fill="#fff" transform="translate(56,126) scale(0.35) translate(-177,-444)"/>
+    <path fill="#fff" d="M312 126A130 130 0 0 1 312 386Z"/>
+    <circle cx="312" cy="256" r="51" fill="#131c3d"/>
+    <circle cx="312" cy="256" r="40" fill="#1a9fff"/>
+  </g>
+</svg>
