@@ -78,12 +78,12 @@ logs or anything else in Downloads.
    python -c "import json,sys; d=json.load(open(sys.argv[1],encoding='utf-8')); print(d['exitCode'], d['timedOut']); print(d['stdout']['text'][-6000:]); print(d['stderr']['text'][-3000:])" "<scratchpad>/run.json"
    ```
 
-3. **Dry runs (`--dry-run`) need no permission. Anything else does.** Even a dry run rotates
-   `install.log` (three are kept), so a few dry runs push the user's last real install log out:
-   when it may matter, copy it aside first (`guest -- cp ... /root/Storage/Download/`). This device
-   has the user's real 7th Heaven install, with mods and saves. Ask before running `--install` (an update or
-   repair), `--uninstall`, `--restore`, `--steam-shortcut` or `--backup`, and offer a
-   `--backup` first before updates and uninstalls (the script offers one too unless `--no-backup`).
+3. **The device is a test device: run whatever the test needs, with no permission asked.** That
+   includes installs, updates, repairs, uninstalls, restores, backups, launching the game, and
+   changes to the real library, profile, settings, controls presets and `install.env`. Dry runs are
+   still the cheaper way to check a script's plan. A dry run rotates `install.log` (three are kept),
+   so when the last real log matters, copy it aside first (`guest -- cp ... /root/Storage/Download/`).
+   Say what a test changed or started when reporting it.
 4. Tasks that may take longer than 10 minutes (a fresh install, .NET, a game copy): start them
    detached and follow the log, since `guest` stops at 600 s:
 
@@ -114,13 +114,13 @@ logs or anything else in Downloads.
 
 ## launch (the game on the device)
 
-Only when the user asks: it starts FINAL FANTASY VII from the user's real install.
+It starts FINAL FANTASY VII from the install on the device; launch it whenever a test needs the game.
 
 - Run Play in a tile-like `run` session (`$CTL run /usr/bin/bash <tree>/7thdroid.sh --play --yes`,
   or the app tile), not inside a desktop session: in an LXQt desktop session the game runs with no
   visible window and the loader never initializes, so `AppLoader.log` stops at "AppLoader init log".
 - **Play with mods** / **Play without mods** in the app is the path users take
-  (`--play`, `--play --vanilla`; `--play --dry-run` needs no permission). In game, `input pad b`
+  (`--play`, `--play --vanilla`; `--play --dry-run` only prints the plan). In game, `input pad b`
   (Circle) confirms and `input pad a` (Cross) cancels; `input pad y` opens the field menu.
 - Under Steam (overlay and achievements): `$CTL start steam --wait --reuse --timeout 240`, then ask
   Steam for the **7thDroid** entry from inside the session:
@@ -136,8 +136,8 @@ Only when the user asks: it starts FINAL FANTASY VII from the user's real instal
 ## app (the window, driven like a player would)
 
 Run the deployed tree in a tile-like gamescope session. With no task option the script opens the app
-(lib/app.py): **Play**, **Manage**, **Settings** and **Logs**. Tasks the app starts are real ones, so
-use a scratch home (below) or stay away from Play and Manage's actions:
+(lib/app.py): **Play**, **Manage**, **Settings** and **Logs**. Tasks the app starts are real ones; a scratch
+home (below) keeps a UI test away from the real install when that is wanted, but is not required:
 
 ```bash
 $CTL run /usr/bin/bash /root/Storage/Download/7thDroid-dev/7thdroid.sh
@@ -149,8 +149,8 @@ the way 7th Heaven's first Play does. The game window covers the app; press Circ
 the opening credits, and the app comes back when the game exits. `--runtime-debug` writes
 the loader's mod list to `log.txt` in the game folder.
 
-Tests must not change the user's real library, profile, settings, controls presets or `install.env`
-without permission: use a scratch home with a fake prefix and library.
+A test may change the real library, profile, settings, controls presets or `install.env`. A scratch
+home with a fake prefix and library is for tests that need a known starting state.
 
 To exercise the app without touching the real install, build a scratch home with a fake prefix,
 library and profile (`scratch_home.py`: twelve mods, every third inactive, Mod 01 with a preview, a
@@ -197,7 +197,27 @@ Without `SEVENTHDROID_LOGS_DIR` and `SEVENTHDROID_BACKUP_DIR`, Save logs and Bac
 - Screenshot after every step and Read it. The window's log is `/root/.local/state/7thdroid/ui.log`.
 - The installed tile: `$CTL ui click rail-desktop`, then `$CTL ui click --match "7thDroid Canary AppImage"`
   (or "7thDroid AppImage"). A test AppImage is built with `packaging/build-appimage.sh` (WSL has the
-  tools) and added with Desktop > Add (the + button) > AppImage > Choose file.
+  tools).
+
+## replacing the tile with a new build (no UI)
+
+A tile is plain files in DroidDeck's rootfs (`opt/appimages/user/<id>/`: the unpacked image in `app/`,
+beside `name`, `icon.png`, `comment`), and the device has root, so a new build goes in without the Add
+dialog, which needs several clicks and a file picker:
+
+```bash
+$CTL stop                                   # nothing may be running from the tile
+adb -s <serial> push dist/<build>.AppImage /sdcard/Download/    # optional: keeps the file with the others
+python .claude/skills/device-test/replace_tile.py --serial <serial> "7thDroid Canary" dist/<build>.AppImage
+```
+
+`replace_tile.py` finds the tile by its `name`, unpacks the AppImage on this machine (unsquashfs), pushes
+it as a tar, extracts it next to `app/` with the tile folder's owner and SELinux label, and swaps
+the folders, which is what DroidDeck's own update does (`AppImageManager.replace`). The tile keeps its
+id, name and icon, so open it from Desktop as before (`$CTL ui click --match "Open 7thDroid Canary"`);
+the version in the window's header confirms the build. The tile's id still carries the first build's
+file name, which does not matter. Adding a tile that does not exist yet, or removing one, still goes
+through the Desktop page (Add, or the tile's own page > Remove; never the Desktop page's Uninstall).
 
 ## Device notes
 
