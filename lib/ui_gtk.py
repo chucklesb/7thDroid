@@ -91,6 +91,9 @@ SIZES = {
     "osk_gap": 2, "osk_radius": 5,
 }
 
+# Page heights the right stick scrolls per 30 ms tick at full deflection; less when pushed less.
+STICK_SCROLL = 0.10
+
 # How far a press may wander, at 720p, before it is a drag that scrolls instead of a tap.
 DRAG_SLOP = 16
 
@@ -1809,7 +1812,7 @@ class Window:
         if scroller is None:
             return
         adjustment = scroller.get_vadjustment()
-        step = max(8.0, adjustment.get_page_size() * 0.04)
+        step = max(8.0, adjustment.get_page_size() * STICK_SCROLL)
         adjustment.set_value(adjustment.get_value() + amount * step)
 
     def check_owner(self):
