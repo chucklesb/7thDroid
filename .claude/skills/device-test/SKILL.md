@@ -201,6 +201,17 @@ Without `SEVENTHDROID_LOGS_DIR` and `SEVENTHDROID_BACKUP_DIR`, Save logs and Bac
 
 ## replacing the tile with a new build (no UI)
 
+**Quick path: "put my changes in the tile so I can test them".** One command builds the working tree
+(uncommitted work included) as a Canary AppImage in a staged copy, stops the session and swaps it into the
+"7thDroid Canary" tile:
+
+```bash
+.claude/skills/device-test/build_tile.sh --serial 10.0.10.187:5555 keyboard.1   # LABEL: any name.N
+```
+
+The deployed tree (`sync`) is not the tile: it only runs through `droiddeckctl run`. Do this whenever the user
+wants to try a change themselves, and say which build the tile holds. The steps behind it follow.
+
 A tile is plain files in DroidDeck's rootfs (`opt/appimages/user/<id>/`: the unpacked image in `app/`,
 beside `name`, `icon.png`, `comment`), and the device has root, so a new build goes in without the Add
 dialog, which needs several clicks and a file picker:
