@@ -19,7 +19,7 @@ class LayoutTest(unittest.TestCase):
             self.assertEqual(sum(key.width for key in row), osk.ROW_WIDTH, "row %d" % number)
         self.assertEqual(len(osk.ROWS), 5)
         labels = [key.label for row in osk.ROWS for key in row]
-        for label in ("Tab", "Caps", "Enter", "Space"):
+        for label in ("Tab", "Caps", "Enter", "Hide", "Space"):
             self.assertIn(label, labels)
         self.assertIn("backspace", [key.name for row in osk.ROWS for key in row])
 
@@ -48,11 +48,13 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(osk.move_focus(osk.ROWS, 0, 3, "up"), (0, 3))
 
     def test_a_wide_key_finds_the_key_over_its_centre(self):
-        # Space is 22 units wide; Up from its centre reaches the row above's middle.
+        # Space is 18 units wide between Hide and the arrows; Up from its centre reaches the
+        # row above's middle.
         row, index = osk.by_name("space")
-        anchor = osk.ROWS[row][index].width / 2.0
+        start, end = osk.row_spans(osk.ROWS[row])[index]
+        anchor = (start + end) / 2.0
         target = osk.move_focus(osk.ROWS, row, index, "up", anchor)
-        self.assertEqual(osk.ROWS[target[0]][target[1]].name, "v")
+        self.assertEqual(osk.ROWS[target[0]][target[1]].name, "b")
         # And back down stays on the space bar.
         self.assertEqual(osk.move_focus(osk.ROWS, target[0], target[1], "down", anchor), (row, index))
 
@@ -91,6 +93,7 @@ class TypingTest(unittest.TestCase):
         self.assertEqual(typing.press(osk.key("space")), " ")
         self.assertIsNone(typing.press(osk.key("enter")))
         self.assertIsNone(typing.press(osk.key("backspace")))
+        self.assertIsNone(typing.press(osk.key("hide")))
         typing.toggle_shift()
         typing.press(osk.key("space"))
         self.assertFalse(typing.shift, "the space typed the shifted character")

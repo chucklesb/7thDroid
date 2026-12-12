@@ -36,6 +36,7 @@ except (ImportError, ValueError):
 if GTK:
     import app  # noqa: E402
     import ui_gtk  # noqa: E402
+    import ui_keyboard  # noqa: E402
     from manager import prefs, workshop  # noqa: E402
     from manager import catalog_store, paths  # noqa: E402
     from test_manager import CATALOG, SETTINGS, write_test_mod  # noqa: E402
@@ -443,6 +444,45 @@ class NavigationTest(unittest.TestCase):
         self.press("left", "down")
         self.assertEqual(self.app.keyboard.focus_name(), "v")
         self.assertFalse(self.app.popup)
+
+    def test_the_hide_key_closes_the_keyboard_on_a_tap(self):
+        self.cache_catalog()
+        self.app.show_catalogs()
+        self.settle()
+        entry = self.entry()
+        self.app.open_keyboard(entry)
+        self.settle()
+        row, index = ui_keyboard.by_name("hide")
+        self.app.keyboard.buttons[row][index].emit("clicked")
+        self.settle()
+        self.assertFalse(self.app.keyboard.is_open())
+        self.assertIsNone(self.app.keyboard.get_parent())
+        self.assertIs(self.app.win.get_focus(), entry)
+
+    def test_a_tap_outside_the_keyboard_closes_it(self):
+        self.cache_catalog()
+        self.app.show_catalogs()
+        self.settle()
+        entry = self.entry()
+        self.app.open_keyboard(entry)
+        self.settle()
+        win = self.app.win
+        # A tap on the keyboard itself (padding included) leaves it open.
+        x, y = self.app.keyboard.translate_coordinates(win, 0, 0)
+        self.app._window_pressed(None, 1, x + 10, y + 10)
+        self.settle()
+        self.assertTrue(self.app.keyboard.is_open())
+        # So does a tap on the entry being edited.
+        x, y = entry.translate_coordinates(win, 0, 0)
+        self.app._window_pressed(None, 1, x + 10, y + 10)
+        self.settle()
+        self.assertTrue(self.app.keyboard.is_open())
+        # Anywhere else closes it and puts the selection back on the entry.
+        self.app._window_pressed(None, 1, 10, 100)
+        self.settle()
+        self.assertFalse(self.app.keyboard.is_open())
+        self.assertIsNone(self.app.keyboard.get_parent())
+        self.assertIs(self.app.win.get_focus(), entry)
 
     def test_the_keyboard_types_with_a_and_enter_searches(self):
         self.cache_catalog()

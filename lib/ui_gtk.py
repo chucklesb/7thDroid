@@ -458,11 +458,12 @@ class Window:
         self.win.connect("key-press-event", self.on_key)
         self.win.connect_after("set-focus", self._on_set_focus)
         self.win.connect("delete-event", lambda *_: self.cancel() or True)
-        # A touch or a click anywhere hides the selection ring until the next pad or key input.
+        # A touch or a click anywhere hides the selection ring until the next pad or key input;
+        # outside the open keyboard it closes the keyboard too, keeping a tap on its entry.
         self.touch = Gtk.GestureMultiPress.new(self.win)
         self.touch.set_button(0)
         self.touch.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-        self.touch.connect("pressed", lambda *_: self._touched())
+        self.touch.connect("pressed", self._window_pressed)
         self.keynav(True)  # a handheld: the controller comes first
         if os.environ.get("SEVENTHDROID_UI_WINDOWED") != "1":
             self.win.fullscreen()
@@ -1353,6 +1354,30 @@ class Window:
         self._end_layout_watches()
         self.keynav(False)
         self.nav_column = None
+
+    def _window_pressed(self, _gesture, _n_press, x, y):
+        """A touch anywhere hides the ring; outside the open keyboard it closes the keyboard.
+
+        A tap on the entry keeps it open (the entry's own handler then moves the cursor or
+        selects all), and taps on the keyboard belong to its keys.
+        """
+        self._touched()
+        if not self.keyboard.is_open():
+            return
+        if self._point_in(self.keyboard, x, y) or self._point_in(self.keyboard.entry, x, y):
+            return
+        self.close_keyboard()
+
+    def _point_in(self, widget, x, y):
+        """Whether window point (X, Y) is inside WIDGET's allocation."""
+        if widget is None or not widget.get_mapped():
+            return False
+        point = widget.translate_coordinates(self.win, 0, 0)
+        if point is None:
+            return False
+        left, top = point
+        allocation = widget.get_allocation()
+        return left <= x < left + allocation.width and top <= y < top + allocation.height
 
     def _scroller_of(self, widget):
         root = self.nav_root()

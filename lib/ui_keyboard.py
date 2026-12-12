@@ -14,7 +14,7 @@ from ui_gamepad import REPEAT_DELAY, REPEAT_EVERY
 ROW_WIDTH = 30
 DEFAULT_FOCUS = "g"
 
-FUNCTION_KINDS = {"backspace", "tab", "caps", "enter", "shift", "left", "right", "up", "down"}
+FUNCTION_KINDS = {"backspace", "tab", "caps", "enter", "shift", "hide", "left", "right", "up", "down"}
 REPEAT_KINDS = {"backspace", "left", "right", "up", "down"}
 
 
@@ -53,7 +53,8 @@ ROWS = [
     + _letters("zxcvbnm", "ZXCVBNM")
     + [Key(",", shift="<"), Key(".", shift=">"), Key("/", shift="?"),
        Key("shift", "Shift", width=5, kind="shift", hint="L2")],
-    [Key("space", "Space", width=22, kind="space", hint="Y"),
+    [Key("hide", "Hide", width=4, kind="hide"),
+     Key("space", "Space", width=18, kind="space", hint="Y"),
      Key("left", "◀", kind="left"), Key("right", "▶", kind="right"),
      Key("up", "▲", kind="up"), Key("down", "▼", kind="down")],
 ]
@@ -393,6 +394,8 @@ if Gtk is not None:
                 self.backspace()
             elif item.kind == "enter":
                 self.enter()
+            elif item.kind == "hide":
+                self.window.close_keyboard()
             elif item.kind == "tab":
                 self.insert("\t")
             elif item.kind == "shift":
