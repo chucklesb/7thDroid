@@ -69,10 +69,16 @@ back up first, and its backups are kept.
 
 ## Moving around
 
-The header holds the four tabs. Touch works throughout: drag anywhere on a page to scroll it and tap a
-row to open it. With a controller, the D-pad or left stick moves between items, **A** selects, **B**
-cancels or goes back, **LB/RB** or **L2/R2** switch tabs, and the right stick scrolls. **B** on a tab
-asks before exiting. The window follows the session's shape, landscape or portrait, at any resolution.
+The header holds the four tabs. Touch works throughout: drag anywhere on a page to scroll it (a flick
+keeps it coasting; touch it to stop) and tap a row to open it. With a controller, the D-pad or left
+stick moves between items, **A** selects, **B** cancels or goes back, **LB/RB** or **L2/R2** switch
+tabs, and the right stick scrolls. **B** on a tab asks
+before exiting. The window follows the session's shape, landscape or portrait, at any resolution.
+
+A resting finger stops a coasting page only if DroidDeck passes the touch on at once. Under DroidDeck's
+in-game menu > Controller > Mouse and touch, set **Touch and hold** to **Hold left button**; with
+**Right click** (the default) a touch is held back until the finger moves, lifts or turns into a
+right-click, so only a tap or a drag stops the page.
 
 Controller navigation is the same every time:
 

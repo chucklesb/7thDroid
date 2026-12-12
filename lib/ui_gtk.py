@@ -16,7 +16,7 @@ close. See handle_* below for each one's fields.
 
 The look follows DroidDeck's own pages: tab chips beside the title, upper-case section headers and
 rows grouped into cards, in its dark or light colours. Touch comes first: big rows and buttons, a
-drag anywhere on a page scrolls it, and the layout follows the window's shape (landscape or
+drag anywhere on a page scrolls it (a flick keeps coasting), and the layout follows the window's shape (landscape or
 portrait) and size (720p or native). Controllers: the D-pad or left stick moves the focus, A
 selects, B cancels or goes back, LB/RB and L2/R2 switch tabs, the right stick scrolls
 (lib/ui_gamepad.py). A on a text entry, or a tap on it, opens the on-screen keyboard
@@ -55,6 +55,7 @@ from gi.repository import Gdk, GdkPixbuf, GLib, GObject, Gtk, Pango  # noqa: E40
 import build_info  # noqa: E402
 import ui_gamepad  # noqa: E402
 import ui_keyboard  # noqa: E402
+import ui_scroll  # noqa: E402
 from manager import prefs  # noqa: E402
 from ui_model import friendly_path, human_size, list_folder, log_excerpt  # noqa: E402
 
@@ -867,19 +868,55 @@ class Window:
         return False
 
     def _drag_scrolls(self, widget, scroller):
-        """A drag that starts anywhere on WIDGET moves SCROLLER.
+        """A drag that starts anywhere on WIDGET moves SCROLLER, and a flick keeps it coasting.
 
         The gesture watches in the capture phase, ahead of the buttons, and takes the press over only
         once it has clearly become a vertical drag with somewhere to go. Until then, and on a page that
-        fits, the press stays an ordinary tap however much the finger wobbles.
+        fits, the press stays an ordinary tap however much the finger wobbles. A press on a page that
+        is still coasting only stops it: it never taps what is underneath.
         """
         gesture = Gtk.GestureDrag.new(widget)
         gesture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-        state = {"value": 0.0, "dragging": False}
+        state = {"value": 0.0, "dragging": False, "samples": [], "tick": None}
 
-        def begin(_gesture, _x, _y):
+        def stop_coasting():
+            if state["tick"] is not None:
+                widget.remove_tick_callback(state["tick"])
+                state["tick"] = None
+                return True
+            return False
+
+        def coast(velocity):
+            fling = ui_scroll.Fling(velocity, self.px(DRAG_SLOP) / DRAG_SLOP)
+            if fling.done:
+                return
+            adjustment = scroller.get_vadjustment()
+            frame = {"time": None, "value": adjustment.get_value()}
+
+            def tick(_widget, clock):
+                now = clock.get_frame_time() / 1e6
+                last, frame["time"] = frame["time"], now
+                if abs(adjustment.get_value() - frame["value"]) > 1:
+                    state["tick"] = None  # something else moved the page: the pad, a new page
+                    return False
+                top = adjustment.get_lower()
+                bottom = adjustment.get_upper() - adjustment.get_page_size()
+                wanted = frame["value"] + fling.step(0.0 if last is None else min(now - last, 0.05))
+                adjustment.set_value(max(top, min(wanted, bottom)))
+                frame["value"] = adjustment.get_value()
+                if fling.done or not top < wanted < bottom:
+                    state["tick"] = None
+                    return False
+                return True
+
+            state["tick"] = widget.add_tick_callback(tick)
+
+        def begin(gesture, _x, _y):
             state["value"] = scroller.get_vadjustment().get_value()
             state["dragging"] = False
+            state["samples"] = []
+            if stop_coasting():
+                gesture.set_state(Gtk.EventSequenceState.CLAIMED)
 
         def update(gesture, dx, dy):
             adjustment = scroller.get_vadjustment()
@@ -893,9 +930,21 @@ class Window:
                 state["dragging"] = True
                 gesture.set_state(Gtk.EventSequenceState.CLAIMED)
             adjustment.set_value(state["value"] - dy)
+            now = time.monotonic()
+            samples = state["samples"]
+            samples.append((now, dy))
+            while len(samples) > 2 and now - samples[0][0] > ui_scroll.SAMPLE_WINDOW * 2:
+                samples.pop(0)
+
+        def end(_gesture, _dx, _dy):
+            if state["dragging"]:
+                state["dragging"] = False
+                coast(ui_scroll.release_velocity(state["samples"], time.monotonic()))
+            state["samples"] = []
 
         gesture.connect("drag-begin", begin)
         gesture.connect("drag-update", update)
+        gesture.connect("drag-end", end)
         widget.drag_gesture = gesture  # keeps it alive as long as the widget
 
     def _motion_events(self, widget):
