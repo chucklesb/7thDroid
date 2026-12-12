@@ -237,7 +237,10 @@ if Gtk is not None:
             self.grid.set_column_spacing(max(1, window.px(2)))
             self.grid.set_row_spacing(max(1, window.px(2)))
             self.grid.set_hexpand(True)
-            self.grid.set_vexpand(True)
+            # Explicitly not expanding: the keys expand to fill their rows, and without this the
+            # grid reports that upwards, so Gtk.Box shares the spare height with the page and
+            # centres the keyboard in its row. Its height is set in resize() instead.
+            self.grid.set_vexpand(False)
             self.buttons = []
             for row_number, row in enumerate(ROWS):
                 made = []

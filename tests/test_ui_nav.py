@@ -421,6 +421,16 @@ class NavigationTest(unittest.TestCase):
         return next(widget for widget in self.app._controls(self.app.nav_root())
                     if ui_gtk.nav_key(widget) == key)
 
+    def assert_keyboard_docked_bottom(self):
+        """The keyboard ends at the window's bottom edge, with the page directly above it."""
+        win = self.app.win
+        x, top = self.app.keyboard.translate_coordinates(win, 0, 0)
+        bottom = top + self.app.keyboard.get_allocated_height()
+        x, page_top = self.app.stack.translate_coordinates(win, 0, 0)
+        page_bottom = page_top + self.app.stack.get_allocated_height()
+        self.assertEqual(page_bottom, top)
+        self.assertEqual(bottom, win.get_allocated_height())
+
     def test_a_opens_the_keyboard_on_the_catalogs_search(self):
         self.cache_catalog()
         self.app.show_catalogs()
@@ -428,6 +438,7 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(self.focus(), "search")
         self.press("activate")
         self.assertTrue(self.app.keyboard.is_open())
+        self.assert_keyboard_docked_bottom()
         self.assertEqual(self.app.keyboard.focus_name(), "g")
         self.press("left", "down")
         self.assertEqual(self.app.keyboard.focus_name(), "v")
@@ -487,6 +498,7 @@ class NavigationTest(unittest.TestCase):
         self.app.open_keyboard(entry)
         self.settle()
         self.assertTrue(self.app.keyboard.get_reveal_child())
+        self.assert_keyboard_docked_bottom()
         self.assertGreater(self.app.keyboard.get_preferred_height().natural_height,
                            int(self.app.win.get_allocated_height() * 0.3))
         self.assertLessEqual(self.app.keyboard.get_preferred_width().natural_width,
