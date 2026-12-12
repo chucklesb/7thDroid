@@ -328,6 +328,12 @@ class RangeHandler(http.server.BaseHTTPRequestHandler):
         if range_header and range_header.startswith("bytes="):
             start = int(range_header[6:].split("-", 1)[0])
         body = type(self).data[start:]
+        if start and start >= len(type(self).data):
+            self.send_response(416)
+            self.send_header("Content-Range", "bytes */%d" % len(type(self).data))
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if start:
             self.send_response(206)
             self.send_header("Content-Range", "bytes %d-%d/%d" % (
@@ -432,6 +438,93 @@ class DownloadTest(unittest.TestCase):
             timer.cancel()
         self.assertLess(time.monotonic() - start, 1.0)
         self.assertFalse(os.path.exists(self.path))
+
+    def seed_partial(self, size=4000):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        with open(self.path, "wb") as f:
+            f.write(RangeHandler.data[:size])
+
+    def test_pause_keeps_the_partial_file_and_resumes_by_range(self):
+        self.seed_partial()
+        state = {"stop": None}
+
+        def progress(done, total):
+            if done:
+                state["stop"] = "pause"
+
+        task = download.Download([self.base + "/mod"], self.path, stop=lambda: state["stop"],
+                                 progress=progress)
+        with self.assertRaises(download.Paused):
+            task.run()
+        self.assertEqual(os.path.getsize(self.path), 4000)
+        resumed = download.Download([self.base + "/mod"], self.path,
+                                    expected_size=len(RangeHandler.data), stop=lambda: None)
+        resumed.run()
+        with open(self.path, "rb") as f:
+            self.assertEqual(f.read(), RangeHandler.data)
+
+    def test_pause_before_the_first_request_keeps_the_partial_file(self):
+        self.seed_partial()
+        task = download.Download([self.base + "/mod"], self.path, stop=lambda: "pause")
+        with self.assertRaises(download.Paused):
+            task.run()
+        self.assertEqual(os.path.getsize(self.path), 4000)
+
+    def test_pause_shortens_the_retry_wait_and_keeps_the_partial_file(self):
+        self.seed_partial()
+        state = {"stop": None}
+        timer = threading.Timer(0.1, lambda: state.update(stop="pause"))
+        timer.start()
+        task = download.Download([self.base + "/mod"], self.path, stop=lambda: state["stop"])
+        start = time.monotonic()
+        try:
+            with self.assertRaises(download.Paused):
+                task._pause(5)
+        finally:
+            timer.cancel()
+        self.assertLess(time.monotonic() - start, 1.0)
+        self.assertEqual(os.path.getsize(self.path), 4000)
+
+    def test_stop_cancel_deletes_the_partial_file(self):
+        self.seed_partial()
+        task = download.Download([self.base + "/mod"], self.path, stop=lambda: "cancel")
+        with self.assertRaises(download.Cancelled):
+            task.run()
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_a_pause_is_not_retried_as_a_network_error(self):
+        self.seed_partial()
+        calls = []
+
+        def stop():
+            calls.append(1)
+            return "pause" if len(calls) > 2 else None
+
+        task = download.Download([self.base + "/missing", self.base + "/mod"], self.path,
+                                 stop=stop, retries=3)
+        with self.assertRaises(download.Paused):
+            task.run()
+        self.assertEqual(os.path.getsize(self.path), 4000)
+
+    def test_a_complete_partial_file_is_finished_even_with_a_stale_catalog_size(self):
+        self.seed_partial(len(RangeHandler.data))
+        task = download.Download([self.base + "/mod"], self.path, expected_size=12, retries=0)
+        task.run()
+        with open(self.path, "rb") as f:
+            self.assertEqual(f.read(), RangeHandler.data)
+
+    def test_a_partial_file_longer_than_the_server_file_starts_again(self):
+        self.seed_partial(len(RangeHandler.data))
+        with open(self.path, "ab") as f:
+            f.write(b"junk")
+        task = download.Download([self.base + "/mod"], self.path, retries=0)
+        task.run()
+        with open(self.path, "rb") as f:
+            self.assertEqual(f.read(), RangeHandler.data)
+
+    def test_download_to_temp_passes_stop_through(self):
+        with self.assertRaises(download.Paused):
+            download.download_to_temp(self.dir.name, "x.iro", [self.base + "/mod"], stop=lambda: "pause")
 
 
 class InstallerTest(WorkshopFixture):

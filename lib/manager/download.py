@@ -1,8 +1,8 @@
-"""HTTP downloads for the mod library: redirects, Range resume, retries, progress and cancel.
+"""HTTP downloads for the mod library: redirects, Range resume, retries, progress, pause and cancel.
 
 7th Heaven downloads to `LibraryLocation/temp` and resumes a partial file with a Range request.
 The same rules apply here; a cancelled download removes its partial file, while a failed network
-attempt leaves it so the next try can resume.
+attempt or a pause leaves it so the next try can resume.
 """
 
 import html.parser
@@ -23,6 +23,10 @@ class DownloadError(Exception):
 
 class Cancelled(DownloadError):
     pass
+
+
+class Paused(DownloadError):
+    """The download was stopped on request; the partial file is kept so a later run resumes it."""
 
 
 class _DrivePage(html.parser.HTMLParser):
@@ -67,14 +71,18 @@ def gdrive_confirmation(markup, base_url):
 
 class Download:
     def __init__(self, urls, destination, expected_size=0, timeout=45, retries=2,
-                 progress=None, cancel=None):
+                 progress=None, cancel=None, stop=None):
         self.urls = [url for url in urls if url]
         self.destination = os.fspath(destination)
         self.expected_size = int(expected_size or 0)
         self.timeout = timeout
         self.retries = retries
         self.progress = progress or (lambda done, total: None)
-        self.cancel = cancel or (lambda: False)
+        # STOP returns None, "pause" or "cancel"; the older CANCEL returns a bool.
+        if stop is None:
+            cancel = cancel or (lambda: False)
+            stop = lambda: "cancel" if cancel() else None  # noqa: E731
+        self.stop = stop
         self.size_mismatch = None
         self._cancelled = False
         self._confirmed = False
@@ -87,13 +95,11 @@ class Download:
         errors = []
         for url in self.urls:
             for attempt in range(self.retries + 1):
-                if self.cancel():
-                    self._remove()
-                    raise Cancelled("The download was cancelled.")
+                self._check_stop()
                 try:
                     self._one(url)
                     return self.destination
-                except Cancelled:
+                except (Cancelled, Paused):
                     raise
                 except (urllib.error.URLError, urllib.error.HTTPError, OSError, ValueError) as e:
                     errors.append("%s: %s" % (url, e))
@@ -102,13 +108,20 @@ class Download:
         self._remove()
         raise DownloadError("Could not download the mod. " + "; ".join(errors[-2:]))
 
+    def _check_stop(self):
+        """Raise Cancelled (the partial is removed) or Paused (it is kept) when asked to stop."""
+        why = self.stop()
+        if why == "cancel":
+            self._remove()
+            raise Cancelled("The download was cancelled.")
+        if why == "pause":
+            raise Paused("The download was paused.")
+
     def _pause(self, seconds):
-        """The retry backoff, cut short (and the partial removed) when the download is cancelled."""
+        """The retry backoff, cut short when the download is cancelled or paused."""
         end = time.monotonic() + seconds
         while time.monotonic() < end:
-            if self.cancel():
-                self._remove()
-                raise Cancelled("The download was cancelled.")
+            self._check_stop()
             time.sleep(min(0.1, end - time.monotonic()))
 
     def _size(self):
@@ -135,10 +148,17 @@ class Download:
         try:
             response = self._opener.open(request, timeout=self.timeout)
         except urllib.error.HTTPError as e:
-            if e.code == 416 and offset and self.expected_size and offset == self.expected_size:
+            if e.code == 416 and offset:
+                # The partial file is as long as the server's file or longer: finished when the
+                # lengths agree (the catalog's size is often stale, so the server's counts first),
+                # otherwise it is not a prefix of this file and the download starts again.
+                total = _range_total(e.headers.get("Content-Range")) or self.expected_size
                 e.close()
-                self.progress(offset, offset)
-                return
+                if total == offset:
+                    self.progress(offset, offset)
+                    return
+                self._remove()
+                return self._one(url, referer=referer)
             e.close()
             raise
         with response:
@@ -164,10 +184,9 @@ class Download:
                 self.progress(done, total)
             with open(self.destination, mode) as f:
                 while True:
-                    if self.cancel():
-                        f.close()
-                        self._remove()
-                        raise Cancelled("The download was cancelled.")
+                    if self.stop():
+                        f.close()  # a cancel removes the file, a pause keeps what is written
+                        self._check_stop()
                     chunk = response.read(CHUNK)
                     if not chunk:
                         break
@@ -185,6 +204,11 @@ class Download:
             self.progress(size, size)
 
 
+def _range_total(header):
+    """The file size in a `Content-Range: bytes */N` or `bytes a-b/N` header, or 0."""
+    return _int(str(header or "").rpartition("/")[2], 0)
+
+
 def _int(value, default=0):
     try:
         return int(str(value).strip())
@@ -193,11 +217,11 @@ def _int(value, default=0):
 
 
 def download_to_temp(library_folder, filename, urls, expected_size=0, progress=None, cancel=None,
-                     timeout=45, retries=2):
+                     timeout=45, retries=2, stop=None):
     """Download FILENAME under the library's temp folder and return its path."""
     folder = os.path.join(library_folder, "temp")
     os.makedirs(folder, exist_ok=True)
     destination = os.path.join(folder, filename)
     task = Download(urls, destination, expected_size=expected_size, progress=progress,
-                    cancel=cancel, timeout=timeout, retries=retries)
+                    cancel=cancel, stop=stop, timeout=timeout, retries=retries)
     return task.run()
