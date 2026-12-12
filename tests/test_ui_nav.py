@@ -594,6 +594,53 @@ class NavigationTest(unittest.TestCase):
         self.press("activate")
         self.assertEqual(entry.get_text(), "q")
 
+    def keyboard_with_ring_hidden(self):
+        self.cache_catalog()
+        self.app.show_catalogs()
+        self.settle()
+        self.press("activate")
+        self.assertTrue(self.has_keynav())
+        self.app._touched()
+        self.assertFalse(self.has_keynav())
+
+    def has_keynav(self):
+        return self.app.win.get_style_context().has_class("keynav")
+
+    def test_a_tap_on_a_key_leaves_no_key_highlighted(self):
+        self.keyboard_with_ring_hidden()
+        keyboard = self.app.keyboard
+        row, index = ui_keyboard.by_name("k")
+        keyboard._clicked(keyboard.buttons[row][index], ui_keyboard.key("k"))
+        self.assertEqual(keyboard.focus_name(), "k")
+        self.assertFalse(self.has_keynav())  # the CSS draws the cursor only under .keynav
+
+    def test_the_first_pad_press_after_a_tap_only_shows_the_highlight(self):
+        self.keyboard_with_ring_hidden()
+        keyboard = self.app.keyboard
+        self.press("left")
+        self.assertEqual(keyboard.focus_name(), "g")
+        self.assertTrue(self.has_keynav())
+        self.press("left")
+        self.assertEqual(keyboard.focus_name(), "f")
+
+    def test_a_after_a_tap_does_not_type_an_unseen_key(self):
+        self.keyboard_with_ring_hidden()
+        self.press("activate")
+        self.assertEqual(self.entry().get_text(), "")
+        self.press("activate")
+        self.assertEqual(self.entry().get_text(), "g")
+
+    def test_a_held_repeat_key_is_marked_down_until_released(self):
+        self.keyboard_with_ring_hidden()
+        keyboard = self.app.keyboard
+        row, index = ui_keyboard.by_name("backspace")
+        button = keyboard.buttons[row][index]
+        down = lambda: button.get_style_context().has_class("osk-down")
+        keyboard._pressed(button, None, ui_keyboard.key("backspace"))
+        self.assertTrue(down())
+        keyboard._released(button, None, ui_keyboard.key("backspace"))
+        self.assertFalse(down())
+
     def test_b_closes_the_keyboard_and_restores_selection_and_scroll(self):
         self.cache_catalog(30)
         self.app.show_catalogs()

@@ -105,7 +105,9 @@ Caps lock, **LB**/**RB** move the text cursor, and **B** closes the keyboard wit
 Hold **L2** while typing for uppercase letters and the shifted symbol on a number or punctuation key;
 the keyboard's own **Shift** key does the same for one character, and **Caps** keeps it on for letters.
 
-Every key also works by touch, and Backspace and the arrow keys repeat while held. Each text field
+Every key also works by touch, and Backspace and the arrow keys repeat while held. A key lights up
+only while it is held down. The controller's highlight hides after a touch, and the first controller
+press after that only brings it back. Each text field
 has a small **✕** at its right end, shown only while it has text; tap it to clear the field. The
 D-pad never opens the keyboard, so moving past a field leaves it as it is.
 

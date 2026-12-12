@@ -16,6 +16,8 @@ DEFAULT_FOCUS = "g"
 
 FUNCTION_KINDS = {"backspace", "tab", "caps", "enter", "shift", "hide", "left", "right", "up", "down"}
 REPEAT_KINDS = {"backspace", "left", "right", "up", "down"}
+# Pad actions that depend on which key is highlighted.
+CURSOR_ACTIONS = {"up", "down", "left", "right", "activate"}
 
 
 class Key:
@@ -493,12 +495,13 @@ if Gtk is not None:
             self.set_focus(*self._position(item))
             self.type_key(item)
 
-        def _pressed(self, _button, _event, item):
+        def _pressed(self, button, _event, item):
             """Backspace and the arrows act at once and repeat while held."""
             self.set_focus(*self._position(item))
             self.type_key(item)
             self._stop_repeat()
             self.repeat_key = item
+            _style(button, "osk-down")
             self.repeat_timer = GLib.timeout_add(max(10, int(REPEAT_DELAY * 1000)), self._repeat_start)
             return True
 
@@ -526,3 +529,6 @@ if Gtk is not None:
                 GLib.source_remove(self.repeat_timer)
                 self.repeat_timer = None
             self.repeat_key = None
+            for buttons in self.buttons:
+                for button in buttons:
+                    button.get_style_context().remove_class("osk-down")

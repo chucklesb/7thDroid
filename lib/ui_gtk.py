@@ -21,7 +21,9 @@ portrait) and size (720p or native). Controllers: the D-pad or left stick moves 
 selects, B cancels or goes back, LB/RB and L2/R2 switch tabs, the right stick scrolls
 (lib/ui_gamepad.py). A on a text entry, or a tap on it, opens the on-screen keyboard
 (lib/ui_keyboard.py): the D-pad moves its highlight, A types, X is Backspace, Y Space, L2 Shift,
-R2 Enter, L3 Caps, LB/RB move the cursor and B closes it; its keys also react to touch. Every entry
+R2 Enter, L3 Caps, LB/RB move the cursor and B closes it; its keys also react to touch, and show
+as pressed only while held (the highlight follows the controller and hides after touch, like the
+blue outline). Every entry
 has a ✕ that clears it. Keyboard: arrows, Enter, PageUp/PageDown for tabs, Escape to cancel.
 
 Controller and arrow-key navigation does not use GTK's focus chain. nav() walks lines built from the
@@ -186,19 +188,22 @@ entry:focus {{ border-color: {primary}; }}
 .osk {{ background-color: #24262D; padding: {osk_pad}px; }}
 button.osk-key {{ background-color: #0F141A; border: none; border-radius: {osk_radius}px;
                   color: #F2F4F7; padding: 0; min-height: 0; min-width: 0; font-size: {osk_font}px; }}
-button.osk-key:active {{ background-color: #1B212A; }}
 button.osk-fn {{ background-color: #000000; }}
 button.osk-on {{ background-color: #343A43; }}
-button.osk-hot, button.osk-hot:active {{ background-color: #FFFFFF; }}
-button.osk-hot label {{ color: #0F141A; }}
+button.osk-key:active, button.osk-key.osk-down, .keynav button.osk-hot, .keynav button.osk-hot:active
+    {{ background-color: #FFFFFF; }}
+button.osk-key:active label, button.osk-key.osk-down label, .keynav button.osk-hot label {{ color: #0F141A; }}
 .osk-main {{ font-size: {osk_font}px; font-weight: 600; }}
 button.osk-fn .osk-main {{ font-size: {osk_fn_font}px; }}
 button.osk-space .osk-main {{ color: #8A9099; font-size: {font_s}px; }}
 .osk-shift {{ color: #8A9099; font-size: {osk_shift}px; }}
 .osk-hint {{ color: #9AA3AF; background-color: #2B2F37; border-radius: {osk_gap}px;
              padding: 0 {osk_gap}px; font-size: {osk_hint}px; font-weight: 700; }}
-button.osk-hot .osk-shift, button.osk-hot .osk-hint {{ color: #4A5059; }}
-button.osk-hot .osk-hint {{ background-color: #E4E6E9; }}
+button.osk-key:active .osk-shift, button.osk-key.osk-down .osk-shift, .keynav button.osk-hot .osk-shift,
+button.osk-key:active .osk-hint, button.osk-key.osk-down .osk-hint, .keynav button.osk-hot .osk-hint
+    {{ color: #4A5059; }}
+button.osk-key:active .osk-hint, button.osk-key.osk-down .osk-hint, .keynav button.osk-hot .osk-hint
+    {{ background-color: #E4E6E9; }}
 textview, textview text {{ background-color: {surface}; color: {text}; }}
 .log text {{ font-family: monospace; font-size: {font_s}px; }}
 .pathbar {{ color: {muted}; font-size: {font_s}px; }}
@@ -2003,7 +2008,12 @@ class Window:
         self._end_layout_watches()
         if self.keyboard.is_open():
             # The keyboard owns the pad while it is open: no page navigation, no tab switching.
-            self.keynav(True)
+            shown = self.keynav(True)
+            if not shown and action in ui_keyboard.CURSOR_ACTIONS:
+                # After a touch the first press only brings the highlight back, so A cannot type a
+                # key the player cannot see.
+                self._trace_soon(self._action_name(action))
+                return
             if self.keyboard.handle(action):
                 self._trace_soon(self._action_name(action))
             return
