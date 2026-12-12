@@ -187,7 +187,9 @@ Without `SEVENTHDROID_LOGS_DIR` and `SEVENTHDROID_BACKUP_DIR`, Save logs and Bac
 
   `nav-landscape.json` and `nav-portrait.json` (portrait stacks the Play buttons, one more Down) cover
   the tabs' first items, a choice popup and its return, tab memory, the right stick, both ends of
-  Settings, a mod page and back, and two ▲ moves. They expect a fresh scratch home and app: push it
+  Settings, a mod page and back, and two ▲ moves. `nav-keyboard.json` opens Catalogs, opens the
+  on-screen keyboard, moves across its rows, types with A and the face buttons, uses LB/RB and both
+  triggers, submits with R2 and closes with B. They expect a fresh scratch home and app: push it
   again and restart the app between runs. Delete the old `trace.jsonl` first.
 - Touch: `$CTL input tap X Y` in session pixels (`state` → `session.output`), or Android taps
   (`adb shell input tap`, screen pixels) when DroidDeck's touch mode is **direct**; in **touchpad**

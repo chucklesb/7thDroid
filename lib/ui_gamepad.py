@@ -8,10 +8,13 @@ Mapper turns raw events into the window's actions; it does no I/O, so it is test
   D-pad / left stick -> "up", "down", "left", "right" (repeating while held)
   A                  -> "activate"
   B                  -> "cancel"
-  LB / RB            -> "prev_tab" / "next_tab"
-  L2 / R2            -> "prev_tab" / "next_tab"
+  X / Y              -> "x" / "y"                   (the keyboard: Backspace, Space)
+  L3 / R3            -> "l3" / "r3"                 (the keyboard: Caps, unused)
+  LB / RB            -> "prev_tab" / "next_tab", and ("hold", "lb"/"rb", pressed)
+  L2 / R2            -> "prev_tab" / "next_tab", and ("hold", "lt"/"rt", pressed)
   right stick (Y)    -> ("scroll", amount) while held
-The other buttons do nothing.
+The hold reports let the on-screen keyboard use LB/RB as cursor keys, L2 as Shift and R2 as Enter;
+page navigation ignores them. The other buttons do nothing.
 """
 
 import fcntl
@@ -21,8 +24,9 @@ import struct
 import time
 
 EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
-BTN_SOUTH, BTN_EAST = 304, 305
+BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST = 304, 305, 307, 308
 BTN_TL, BTN_TR, BTN_TL2, BTN_TR2 = 310, 311, 312, 313
+BTN_THUMBL, BTN_THUMBR = 317, 318
 BTN_DPAD_UP, BTN_DPAD_DOWN, BTN_DPAD_LEFT, BTN_DPAD_RIGHT = 544, 545, 546, 547
 ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ = 0, 1, 2, 3, 4, 5
 ABS_HAT0X, ABS_HAT0Y = 16, 17
@@ -109,13 +113,32 @@ class Mapper:
                           BTN_TL2: "prev_tab", BTN_TR2: "next_tab"}.get(code)
                 if action:
                     actions.append(action)
+                hold = {BTN_TL: "lb", BTN_TR: "rb", BTN_TL2: "lt",
+                        BTN_TR2: "rt"}.get(code)
+                if hold:
+                    actions.append(("hold", hold, True))
+                # DroidDeck's pad names 307 X and 308 Y, as Steam's keyboard shows them; Linux's
+                # usual BTN_NORTH/BTN_WEST names are the other way round.
+                button = {BTN_NORTH: "x", BTN_WEST: "y",
+                          BTN_THUMBL: "l3", BTN_THUMBR: "r3"}.get(code)
+                if button:
+                    actions.append(button)
+            elif value == 0:
+                hold = {BTN_TL: "lb", BTN_TR: "rb", BTN_TL2: "lt",
+                        BTN_TR2: "rt"}.get(code)
+                if hold:
+                    actions.append(("hold", hold, False))
         elif event_type == EV_ABS and code in (ABS_Z, ABS_RZ):
             pressed = self._normalized(code, value) >= 0.6
-            if pressed and code not in self.trigger_axes:
+            was = code in self.trigger_axes
+            if pressed and not was:
                 self.trigger_axes.add(code)
+                side = "lt" if code == ABS_Z else "rt"
                 actions.append("prev_tab" if code == ABS_Z else "next_tab")
-            elif not pressed:
+                actions.append(("hold", side, True))
+            elif not pressed and was:
                 self.trigger_axes.discard(code)
+                actions.append(("hold", "lt" if code == ABS_Z else "rt", False))
             return actions
         elif event_type == EV_ABS and code in (ABS_X, ABS_Y, ABS_RX, ABS_RY, ABS_HAT0X, ABS_HAT0Y):
             self.axes[code] = self._normalized(code, value)

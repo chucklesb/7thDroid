@@ -22,8 +22,8 @@ sys.path.insert(0, LIB)
 import ui_gamepad  # noqa: E402
 import ui_model  # noqa: E402
 from ui_gamepad import (ABS_HAT0X, ABS_HAT0Y, ABS_RY, ABS_RZ, ABS_X, ABS_Y, ABS_Z,  # noqa: E402
-                        BTN_EAST, BTN_SOUTH, BTN_TL, BTN_TL2, BTN_TR, BTN_TR2, EV_ABS,
-                        EV_KEY, Mapper)
+                        BTN_EAST, BTN_NORTH, BTN_SOUTH, BTN_THUMBL, BTN_THUMBR, BTN_TL,
+                        BTN_TL2, BTN_TR, BTN_TR2, BTN_WEST, EV_ABS, EV_KEY, Mapper)
 
 
 class ModelTest(unittest.TestCase):
@@ -118,20 +118,35 @@ class MapperTest(unittest.TestCase):
         m = Mapper()
         self.assertEqual(m.feed(EV_KEY, BTN_SOUTH, 1, 0), ["activate"])
         self.assertEqual(m.feed(EV_KEY, BTN_SOUTH, 0, 0), [])
-        self.assertEqual(m.feed(EV_KEY, BTN_TL, 1, 0), ["prev_tab"])
-        self.assertEqual(m.feed(EV_KEY, BTN_TR, 1, 0), ["next_tab"])
-        self.assertEqual(m.feed(EV_KEY, BTN_TL2, 1, 0), ["prev_tab"])
-        self.assertEqual(m.feed(EV_KEY, BTN_TR2, 1, 0), ["next_tab"])
+        self.assertEqual(m.feed(EV_KEY, BTN_TL, 1, 0), ["prev_tab", ("hold", "lb", True)])
+        self.assertEqual(m.feed(EV_KEY, BTN_TL, 0, 0), [("hold", "lb", False)])
+        self.assertEqual(m.feed(EV_KEY, BTN_TR, 1, 0), ["next_tab", ("hold", "rb", True)])
+        self.assertEqual(m.feed(EV_KEY, BTN_TR, 0, 0), [("hold", "rb", False)])
+        self.assertEqual(m.feed(EV_KEY, BTN_TL2, 1, 0), ["prev_tab", ("hold", "lt", True)])
+        self.assertEqual(m.feed(EV_KEY, BTN_TL2, 0, 0), [("hold", "lt", False)])
+        self.assertEqual(m.feed(EV_KEY, BTN_TR2, 1, 0), ["next_tab", ("hold", "rt", True)])
+        self.assertEqual(m.feed(EV_KEY, BTN_TR2, 0, 0), [("hold", "rt", False)])
         self.assertEqual(m.feed(EV_KEY, BTN_EAST, 1, 0), ["cancel"])
         self.assertEqual(m.feed(EV_KEY, BTN_EAST, 0, 0), [])
 
+    def test_the_keyboard_buttons_report_on_press(self):
+        m = Mapper()
+        # DroidDeck's pad names evdev 307 X and 308 Y (opposite Linux's usual faces), as
+        # Steam's own keyboard shows: 307 is Backspace, 308 is Space.
+        self.assertEqual(m.feed(EV_KEY, BTN_NORTH, 1, 0), ["x"])
+        self.assertEqual(m.feed(EV_KEY, BTN_NORTH, 0, 0), [])
+        self.assertEqual(m.feed(EV_KEY, BTN_WEST, 1, 0), ["y"])
+        self.assertEqual(m.feed(EV_KEY, BTN_THUMBL, 1, 0), ["l3"])
+        self.assertEqual(m.feed(EV_KEY, BTN_THUMBR, 1, 0), ["r3"])
+        self.assertEqual(m.feed(EV_KEY, BTN_NORTH, 2, 0), [], "autorepeat isn't a press")
+
     def test_trigger_axes_switch_tabs_once_per_pull(self):
         m = Mapper({ABS_Z: (0, 255), ABS_RZ: (0, 255)})
-        self.assertEqual(m.feed(EV_ABS, ABS_Z, 255, 0), ["prev_tab"])
+        self.assertEqual(m.feed(EV_ABS, ABS_Z, 255, 0), ["prev_tab", ("hold", "lt", True)])
         self.assertEqual(m.feed(EV_ABS, ABS_Z, 255, 0), [], "held trigger doesn't repeat")
-        self.assertEqual(m.feed(EV_ABS, ABS_Z, 0, 0), [])
-        self.assertEqual(m.feed(EV_ABS, ABS_RZ, 255, 0), ["next_tab"])
-        self.assertEqual(m.feed(EV_ABS, ABS_RZ, 0, 0), [])
+        self.assertEqual(m.feed(EV_ABS, ABS_Z, 0, 0), [("hold", "lt", False)])
+        self.assertEqual(m.feed(EV_ABS, ABS_RZ, 255, 0), ["next_tab", ("hold", "rt", True)])
+        self.assertEqual(m.feed(EV_ABS, ABS_RZ, 0, 0), [("hold", "rt", False)])
         self.assertEqual(m.feed(EV_KEY, BTN_SOUTH, 2, 0), [], "autorepeat isn't a press")
 
     def test_dpad_hat_repeats_while_held(self):

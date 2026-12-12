@@ -1,0 +1,130 @@
+[
+[
+"down",
+{
+"page": "menu/Play",
+"focus": "Finish setup"
+}
+],
+[
+"down",
+{
+"focus": "Installed mods"
+}
+],
+[
+"down",
+{
+"focus": "Profiles"
+}
+],
+[
+"down",
+{
+"focus": "Catalogs"
+}
+],
+[
+"a",
+{
+"page": "catalogs",
+"focus": "search"
+}
+],
+[
+"a",
+{
+"page": "keyboard",
+"focus": "g"
+}
+],
+[
+"left",
+{
+"page": "keyboard",
+"focus": "f"
+}
+],
+[
+"down",
+{
+"focus": "v"
+}
+],
+[
+"up",
+{
+"focus": "f"
+}
+],
+[
+"a",
+{
+"page": "keyboard",
+"focus": "f"
+}
+],
+[
+"x",
+{
+"action": "x",
+"page": "keyboard"
+}
+],
+[
+"y",
+{
+"action": "y",
+"page": "keyboard"
+}
+],
+[
+"lb",
+{
+"action": "lb press",
+"page": "keyboard"
+}
+],
+[
+"rb",
+{
+"action": "rb press",
+"page": "keyboard"
+}
+],
+[
+"trigger:left:1",
+{
+"action": "lt press",
+"page": "keyboard"
+}
+],
+[
+"a",
+{
+"page": "keyboard",
+"focus": "f"
+}
+],
+[
+"trigger:right:1",
+{
+"page": "catalogs",
+"focus": "search"
+}
+],
+[
+"a",
+{
+"page": "keyboard",
+"focus": "g"
+}
+],
+[
+"b",
+{
+"page": "catalogs",
+"focus": "search"
+}
+]
+]

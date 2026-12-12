@@ -11,6 +11,7 @@ input then adds one JSON line to that file once its result is settled.
 SCENARIO.json is a list of steps, each [INPUT, EXPECT] (EXPECT may be omitted or null):
 
     INPUT   a pad button: up, down, left, right, a, b, x, y, lb, rb, start, select
+            or "trigger:left:1" / "trigger:right:1": a trigger held for 200 ms
             or "stick:DY:MS": the right stick held at y=DY (-1..1) for MS milliseconds
             or "wait:MS"
             or "shot:NAME": a screenshot (Android's screencap) to SHOTS/NAME.png on the device
@@ -43,6 +44,9 @@ STEP_TIMEOUT_MS = 6000
 def request(step):
     if step in BUTTONS:
         return {"type": "pad", "button": step, "action": "tap", "holdMs": 60}
+    if step.startswith("trigger:"):
+        _, side, value = step.split(":")
+        return {"type": "trigger", "trigger": side, "value": float(value), "holdMs": 200}
     if step.startswith("stick:"):
         _, dy, ms = step.split(":")
         return {"type": "stick", "stick": "right", "x": 0, "y": float(dy), "holdMs": int(ms)}

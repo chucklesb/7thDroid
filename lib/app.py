@@ -1506,8 +1506,7 @@ class App(ui_gtk.Window):
         return "Profile %d" % number
 
     def show_new_profile(self):
-        entry = Gtk.Entry()
-        entry.set_text(self.suggest_profile_name())
+        entry = self.text_entry(self.suggest_profile_name())
         entry.connect("activate", lambda *_: self.create_profile(entry.get_text()))
         create = self.button("Create profile", lambda: self.create_profile(entry.get_text()),
                              primary=True)
@@ -1722,10 +1721,7 @@ class App(ui_gtk.Window):
                 self.auto_update_queue.extend(pending)
                 self.start_install(self.auto_update_queue.pop(0), automatic=True)
                 return
-        entry = Gtk.Entry()
-        entry.set_text(self.catalog_search)
-        entry.set_placeholder_text("Search mods")
-        entry.nav_key = "search"
+        entry = self.text_entry(self.catalog_search, placeholder="Search mods", nav_key="search")
         entry.connect("activate", lambda *_: self.show_catalogs(search=entry.get_text()))
         search_button = self.button("Search", lambda: self.show_catalogs(search=entry.get_text()))
         search_line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=self.px(12))
@@ -2339,10 +2335,8 @@ class App(ui_gtk.Window):
         self.show_subscriptions(note="Removed %s." % (subscription.name or subscription.url))
 
     def show_add_subscription(self):
-        name = Gtk.Entry()
-        name.set_text("")
-        url = Gtk.Entry()
-        url.set_placeholder_text("iros://Url/https$example.com/catalog.xml or https://…")
+        name = self.text_entry("")
+        url = self.text_entry("", placeholder="iros://Url/https$example.com/catalog.xml or https://…")
         create = self.button("Add subscription", lambda: self.add_subscription(name.get_text(),
                                                                               url.get_text()),
                              primary=True)

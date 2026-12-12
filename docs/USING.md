@@ -86,6 +86,20 @@ Controller navigation is the same every time:
 - The blue selection outline shows while you use the controller and hides after a touch; the first
   press after a touch only brings it back.
 
+### Text entry and the keyboard
+
+Press **A** on a text field, or tap it, to open 7thDroid's own keyboard at the bottom of the window:
+a dark, Steam-style QWERTY layout. The page shrinks so the field stays in view. With the controller,
+the D-pad or left stick moves the highlight, **A** types the highlighted key, **X** is Backspace,
+**Y** is Space, **R2** is Enter (it submits the field and closes the keyboard), **L3** switches
+Caps lock, **LB**/**RB** move the text cursor, and **B** closes the keyboard without submitting.
+Hold **L2** while typing for uppercase letters and the shifted symbol on a number or punctuation key;
+the keyboard's own **Shift** key does the same for one character, and **Caps** keeps it on for letters.
+
+Every key also works by touch, and Backspace and the arrow keys repeat while held. Each text field
+has a small **✕** at its right end, shown only while it has text; tap it to clear the field. The
+D-pad never opens the keyboard, so moving past a field leaves it as it is.
+
 ## First run
 
 The first time 7thDroid opens it shows **Set up 7thDroid**, a four-step checklist:

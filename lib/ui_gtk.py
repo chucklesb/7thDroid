@@ -19,7 +19,10 @@ rows grouped into cards, in its dark or light colours. Touch comes first: big ro
 drag anywhere on a page scrolls it, and the layout follows the window's shape (landscape or
 portrait) and size (720p or native). Controllers: the D-pad or left stick moves the focus, A
 selects, B cancels or goes back, LB/RB and L2/R2 switch tabs, the right stick scrolls
-(lib/ui_gamepad.py). Keyboard: arrows, Enter, PageUp/PageDown for tabs, Escape to cancel.
+(lib/ui_gamepad.py). A on a text entry, or a tap on it, opens the on-screen keyboard
+(lib/ui_keyboard.py): the D-pad moves its highlight, A types, X is Backspace, Y Space, L2 Shift,
+R2 Enter, L3 Caps, LB/RB move the cursor and B closes it; its keys also react to touch. Every entry
+has a ✕ that clears it. Keyboard: arrows, Enter, PageUp/PageDown for tabs, Escape to cancel.
 
 Controller and arrow-key navigation does not use GTK's focus chain. nav() walks lines built from the
 widget tree (nav_lines: a row of buttons side by side is one line), so a press always lands on the
@@ -47,10 +50,11 @@ import gi  # noqa: E402
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, GLib, GObject, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, GLib, GObject, Gtk, Pango  # noqa: E402
 
 import build_info  # noqa: E402
 import ui_gamepad  # noqa: E402
+import ui_keyboard  # noqa: E402
 from manager import prefs  # noqa: E402
 from ui_model import friendly_path, human_size, list_folder, log_excerpt  # noqa: E402
 
@@ -82,6 +86,8 @@ SIZES = {
     "tab": 62, "tab_pad": 24, "tab_bar": 4, "focus": 3, "scroll": 8,
     "switch_w": 76, "switch_h": 42, "knob": 30, "knob_gap": 5, "chip_w": 230, "ring": 52,
     "ring_line": 6, "check": 46, "glow": 14,
+    "osk_font": 24, "osk_fn_font": 15, "osk_shift": 11, "osk_hint": 10, "osk_pad": 5,
+    "osk_gap": 2, "osk_radius": 5,
 }
 
 # How far a press may wander, at 720p, before it is a drag that scrolls instead of a tap.
@@ -165,6 +171,22 @@ entry {{ background-image: none; background-color: {surface_variant}; color: {te
          border-radius: {radius_s}px; padding: {pad_s}px {pad}px; min-height: {touch}px; font-size: {font}px;
          box-shadow: none; caret-color: {primary}; }}
 entry:focus {{ border-color: {primary}; }}
+.osk {{ background-color: #24262D; padding: {osk_pad}px; }}
+button.osk-key {{ background-color: #0F141A; border: none; border-radius: {osk_radius}px;
+                  color: #F2F4F7; padding: 0; min-height: 0; min-width: 0; font-size: {osk_font}px; }}
+button.osk-key:active {{ background-color: #1B212A; }}
+button.osk-fn {{ background-color: #000000; }}
+button.osk-on {{ background-color: #343A43; }}
+button.osk-hot, button.osk-hot:active {{ background-color: #FFFFFF; }}
+button.osk-hot label {{ color: #0F141A; }}
+.osk-main {{ font-size: {osk_font}px; font-weight: 600; }}
+button.osk-fn .osk-main {{ font-size: {osk_fn_font}px; }}
+button.osk-space .osk-main {{ color: #8A9099; font-size: {font_s}px; }}
+.osk-shift {{ color: #8A9099; font-size: {osk_shift}px; }}
+.osk-hint {{ color: #9AA3AF; background-color: #2B2F37; border-radius: {osk_gap}px;
+             padding: 0 {osk_gap}px; font-size: {osk_hint}px; font-weight: 700; }}
+button.osk-hot .osk-shift, button.osk-hot .osk-hint {{ color: #4A5059; }}
+button.osk-hot .osk-hint {{ background-color: #E4E6E9; }}
 textview, textview text {{ background-color: {surface}; color: {text}; }}
 .log text {{ font-family: monospace; font-size: {font_s}px; }}
 .pathbar {{ color: {muted}; font-size: {font_s}px; }}
@@ -426,6 +448,9 @@ class Window:
         self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
         self.stack.set_transition_duration(self.TRANSITION_MS)
         self.root_box.pack_start(self.stack, True, True, 0)
+        # The on-screen keyboard docks below the page while it is open, shrunk by the box then.
+        self.keyboard = ui_keyboard.Keyboard(self)
+        self.keyboard_scroll = None
         self.overlay = Gtk.Overlay()
         self.overlay.add(self.root_box)
         self.win.add(self.overlay)
@@ -499,6 +524,7 @@ class Window:
         landscape = width >= height
         changed = landscape != self.landscape
         self.landscape = landscape
+        self.keyboard.resize(width, height)
         self.relayout(width, changed)
 
     def column_width(self, width=None):
@@ -662,6 +688,182 @@ class Window:
         widget.connect("clicked", self._pressed)  # before the callback, which may change the page
         widget.connect("clicked", lambda *_: callback())
         return widget
+
+    # ---- text entries and the on-screen keyboard ----------------------------------------------
+
+    CLEAR_ICON_SIZE = 18
+
+    def clear_icon(self):
+        """The ✕ for an entry: the theme's symbolic icon, else a drawn one."""
+        size = self.px(self.CLEAR_ICON_SIZE)
+        cached = getattr(self, "_clear_icon_cache", None)
+        if cached is not None and cached[0] == size:
+            return cached[1]
+        theme = Gtk.IconTheme.get_default()
+        if theme is not None and theme.has_icon("edit-clear-symbolic"):
+            value = ("name", "edit-clear-symbolic")
+        else:
+            value = ("pixbuf", self._x_pixbuf(size))
+        self._clear_icon_cache = (size, value)
+        return value
+
+    def _x_pixbuf(self, size):
+        """A small ✕ drawn into a pixbuf: DroidDeck's icon theme may have no clear icon."""
+        data = bytearray(size * size * 4)
+        colour = (0x9A, 0xA3, 0xAF, 0xFF)
+        margin = max(2, size // 5)
+
+        def put(x, y):
+            if 0 <= x < size and 0 <= y < size:
+                offset = (y * size + x) * 4
+                data[offset:offset + 4] = bytes(colour)
+
+        for step in range(size - 2 * margin):
+            x = margin + step
+            put(x, margin + step)
+            put(x + 1, margin + step)
+            put(x, margin + step + 1)
+            put(x, size - 1 - margin - step)
+            put(x + 1, size - 1 - margin - step)
+            put(x, size - 2 - margin - step)
+        return GdkPixbuf.Pixbuf.new_from_bytes(
+            GLib.Bytes.new(bytes(data)), GdkPixbuf.Colorspace.RGB, True, 8, size, size, size * 4)
+
+    def text_entry(self, text="", placeholder=None, nav_key=None):
+        """A one-line text field with a ✕ that clears it and a tap that opens the keyboard."""
+        entry = Gtk.Entry()
+        entry.set_text(text)
+        entry.set_activates_default(False)
+        if placeholder:
+            entry.set_placeholder_text(placeholder)
+        if nav_key:
+            entry.nav_key = nav_key
+        entry.clear_visible = False
+        position = Gtk.EntryIconPosition.SECONDARY
+
+        def update_clear(*_):
+            visible = bool(entry.get_text())
+            entry.clear_visible = visible
+            if visible:
+                kind, value = self.clear_icon()
+                if kind == "name":
+                    entry.set_icon_from_icon_name(position, value)
+                else:
+                    entry.set_icon_from_pixbuf(position, value)
+                entry.set_icon_tooltip_text(position, "Clear")
+                entry.set_icon_activatable(position, True)
+            else:
+                entry.set_icon_from_icon_name(position, None)
+                entry.set_icon_from_pixbuf(position, None)
+
+        def clear(*_):
+            entry.set_text("")
+            entry.set_position(-1)
+            return True
+
+        def tapped(widget, event):
+            if event.button != 1:
+                return False
+            area = widget.get_icon_area(position)
+            if area.width and area.height and area.x <= event.x < area.x + area.width \
+                    and area.y <= event.y < area.y + area.height:
+                return False  # the ✕ clears; it must not open the keyboard
+            GLib.idle_add(self._open_entry_keyboard, widget)
+            return False
+
+        entry.connect("changed", update_clear)
+        entry.connect("icon-release", lambda _e, where, _ev: clear() if where == position else False)
+        entry.connect("button-release-event", tapped)
+        update_clear()
+        return entry
+
+    def _open_entry_keyboard(self, entry):
+        page = self.stack.get_visible_child()
+        if entry.get_mapped() and page is not None and entry.is_ancestor(page) \
+                and self.popup is None:
+            self.open_keyboard(entry)
+        return False
+
+    def open_keyboard(self, entry):
+        """Edit ENTRY with the on-screen keyboard, selecting all its text first."""
+        if entry is None:
+            return
+        page = self.stack.get_visible_child()
+        if page is None or not entry.is_ancestor(page):
+            return
+        if self.popup is not None:
+            self.close_popup()
+        if not self.keyboard.is_open():
+            scroller = self.shown["scroller"]
+            self.keyboard_scroll = (scroller.get_vadjustment().get_value()
+                                    if scroller is not None else None)
+        self.keyboard.open(entry)
+        if self.TRANSITION_MS <= 0:
+            self.keyboard.set_reveal_child(True)
+        if self.keyboard.get_parent() is None:
+            self.root_box.pack_start(self.keyboard, False, False, 0)
+        self.keyboard.show_all()
+        self.root_box.check_resize()
+        self.win.check_resize()  # packing a revealer into a live window doesn't always reallocate
+        if self.TRANSITION_MS > 0:
+            # A revealer packed into an already mapped window needs a layout pass before its slide.
+            GLib.timeout_add(1, self._reveal_keyboard, entry)
+        else:
+            self._after_layout(self.keyboard, lambda: self._reveal(entry, *self._edges(entry)))
+
+    def _reveal_keyboard(self, entry):
+        if not self.keyboard.is_open():
+            return False
+        self.keyboard.set_reveal_child(True)
+        self.root_box.check_resize()
+        self.win.check_resize()
+        # The page is shorter now: keep the entry above the keyboard.
+        self._after_layout(self.keyboard, lambda: self._reveal(entry, *self._edges(entry)))
+        GLib.timeout_add(self.TRANSITION_MS + 20, self._settle_keyboard)
+        return False
+
+    def _settle_keyboard(self):
+        if not self.keyboard.is_open():
+            return False
+        self.root_box.check_resize()
+        self.win.check_resize()
+        entry = self.keyboard.entry
+        page = self.stack.get_visible_child()
+        if entry is not None and entry.get_mapped() and page is not None \
+                and entry.is_ancestor(page):
+            self._reveal(entry, *self._edges(entry))
+        return False
+
+    def close_keyboard(self):
+        """Put the keyboard away, select the entry again and restore the page's scroll."""
+        if not self.keyboard.is_open():
+            return False
+        entry = self.keyboard.entry
+        scroll = self.keyboard_scroll
+        self.keyboard_scroll = None
+        self.keyboard.set_reveal_child(False)
+        self.keyboard.close()
+        # Take the revealer out of the layout again once it has slid away (unless it reopened).
+        if self.TRANSITION_MS > 0:
+            GLib.timeout_add(self.TRANSITION_MS, self._hide_keyboard)
+        else:
+            self._hide_keyboard()
+        page = self.stack.get_visible_child()
+        if entry is not None and entry.get_mapped() and page is not None \
+                and entry.is_ancestor(page):
+            self._select(entry)
+        scroller = self.shown["scroller"]
+        if scroller is not None and scroll is not None:
+            scroller.get_vadjustment().set_value(scroll)
+        return True
+
+    def _hide_keyboard(self):
+        if not self.keyboard.is_open():
+            self.keyboard.hide()
+            parent = self.keyboard.get_parent()
+            if parent is not None:
+                parent.remove(self.keyboard)
+        return False
 
     def _drag_scrolls(self, widget, scroller):
         """A drag that starts anywhere on WIDGET moves SCROLLER.
@@ -851,6 +1053,7 @@ class Window:
 
         Closing it selects ORIGIN again (the control that opened it, by default the selected one)
         and puts the page back where it was scrolled to."""
+        self.close_keyboard()
         reopened = self.popup is not None
         if reopened:
             kept = self.popup
@@ -936,6 +1139,7 @@ class Window:
         scroll position. FOCUS selects a control explicitly; otherwise a page seen for the first
         time starts on its first control, scrolled to the top.
         """
+        self.close_keyboard()
         self.close_popup(restore=False)
         self._remember()
         old = self.stack.get_visible_child()
@@ -1008,6 +1212,9 @@ class Window:
         state["id"] = widget.connect("size-allocate", allocated)
         self.layout_watches.append(stop)
         GLib.timeout_add(self.LAYOUT_SETTLE_MS, stop)
+        # A page that was allocated before the watch went on still gets its first pass.
+        state["pending"] = GLib.timeout_add(1, run)
+        widget.queue_resize()
 
     def _end_layout_watches(self):
         """Input arrived: from now on the page stays where the user puts it."""
@@ -1430,9 +1637,13 @@ class Window:
         focus = self.win.get_focus()
         controls = self._controls(root) if root is not None else []
         scroller = self.shown["scroller"]
-        record = {"seq": self.trace_seq, "event": event, "action": action, "page": self.page_key,
-                  "popup": self.popup is not None, "focus": nav_key(focus),
-                  "index": controls.index(focus) if focus in controls else None,
+        keyboard_open = self.keyboard.is_open()
+        record = {"seq": self.trace_seq, "event": event, "action": action,
+                  "page": "keyboard" if keyboard_open else self.page_key,
+                  "popup": self.popup is not None,
+                  "focus": self.keyboard.focus_name() if keyboard_open else nav_key(focus),
+                  "index": None if keyboard_open else (controls.index(focus)
+                                                       if focus in controls else None),
                   "scroll": int(round(scroller.get_vadjustment().get_value())) if scroller else None,
                   "keynav": self.win.get_style_context().has_class("keynav")}
         try:
@@ -1472,10 +1683,17 @@ class Window:
 
     def pad_action(self, action):
         self._end_layout_watches()
-        if isinstance(action, tuple):
+        if self.keyboard.is_open():
+            # The keyboard owns the pad while it is open: no page navigation, no tab switching.
             self.keynav(True)
-            self.scroll(action[1])
-            self._trace_soon("scroll")
+            if self.keyboard.handle(action):
+                self._trace_soon(self._action_name(action))
+            return
+        if isinstance(action, tuple):
+            if action[0] == "scroll":
+                self.keynav(True)
+                self.scroll(action[1])
+                self._trace_soon("scroll")
             return
         if action in ("up", "down", "left", "right"):
             if self._wake():
@@ -1489,13 +1707,21 @@ class Window:
                 if isinstance(focus, Gtk.Button):
                     focus.clicked()
                 elif isinstance(focus, Gtk.Entry):
-                    focus.emit("activate")
+                    self.open_keyboard(focus)
                 elif focus is not None:
                     focus.activate()
         elif action in ("prev_tab", "next_tab") and self.tabs:
             self.keynav(True)
             self.switch_tab(self.tab_index + (-1 if action == "prev_tab" else 1))
+        else:
+            return  # x, y, l3, r3 and the hold reports belong to the keyboard only
         self._trace_soon(action)
+
+    @staticmethod
+    def _action_name(action):
+        if isinstance(action, tuple):
+            return "%s %s" % (action[1], "press" if action[2] else "release")
+        return action
 
     def scroll(self, amount):
         widget = self.win.get_focus()
@@ -1538,6 +1764,8 @@ class Window:
             self.show(self.waiting_page())
 
     def cancel(self):
+        if self.close_keyboard():
+            return
         if self.popup is not None:
             self.close_popup()
         elif self.on_cancel is not None:
@@ -1591,9 +1819,7 @@ class Window:
 
     def handle_entry(self, request):
         """text, default. Reply ok <value> or cancel."""
-        entry = Gtk.Entry()
-        entry.set_text(request.get("default", ""))
-        entry.set_activates_default(False)
+        entry = self.text_entry(request.get("default", ""))
         entry.connect("activate", lambda *_: self.answer("ok", entry.get_text()))
         ok = self.button("OK", lambda: self.answer("ok", entry.get_text()), primary=True)
         cancel = self.button("Cancel", lambda: self.answer("cancel"))
