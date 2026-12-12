@@ -11,6 +11,29 @@ installed() {
 # only work then, so Play turns FFNx's Steam Compatibility on when 7thDroid itself runs under Steam.
 under_steam() { [ -n "${SteamGameId:-}${SteamOverlayGameId:-}" ]; }
 
+# start_focus_watcher GAME_APP - in a Steam session, keeps FF7's window in front of 7thDroid's.
+# The game runs as GAME_APP (for the Steam API and FFNx), but Steam only shows the app it started: the
+# 7thDroid entry, whose id is this script's own SteamAppId. lib/steam_focus.py tags the game's window
+# with that id. It ends when stop_focus_watcher kills it, or when this script is gone.
+FOCUS_WATCHER_PID=
+start_focus_watcher() {
+  local game_app=$1 focus_app=${SteamAppId:-} display=${STEAM_GAME_DISPLAY_0:-${DISPLAY:-}}
+  case $focus_app$game_app in *[!0-9]*) return 0 ;; esac
+  [ -n "$focus_app" ] && [ -n "$game_app" ] && [ -n "$display" ] && [ "$focus_app" != "$game_app" ] || return 0
+  # python3 itself, not the python() wrapper: in the background that runs in a subshell, and the pid
+  # kept here must be the watcher's for stop_focus_watcher to reach it.
+  python3 -I "$LIB_DIR/steam_focus.py" watch --display "$display" --game-app "$game_app" \
+    --focus-app "$focus_app" --parent $$ >>"$LOG_FILE" 2>&1 &
+  FOCUS_WATCHER_PID=$!
+}
+
+stop_focus_watcher() {
+  [ -n "$FOCUS_WATCHER_PID" ] || return 0
+  kill "$FOCUS_WATCHER_PID" 2>/dev/null
+  wait "$FOCUS_WATCHER_PID" 2>/dev/null || true
+  FOCUS_WATCHER_PID=
+}
+
 # apply_ffnx_settings STEAM - 7thDroid's settings into FFNx.toml (lib/ffnx.py settings).
 apply_ffnx_settings() {
   local status=0
@@ -128,6 +151,7 @@ play_game() {
     return 0
   fi
   step "Launching the game"
+  [ "$steam" = 1 ] && start_focus_watcher "$appid"
   # The game and its Wine processes can outlive the game itself. Give them the log file rather than
   # the task's stdout pipe, or tee never sees EOF and the app's task never finishes.
   (
@@ -135,6 +159,7 @@ play_game() {
     run env "${game_env[@]}" "$PROTON_RUN" --prefix "$PREFIX_ID" "${options[@]}" "$game_exe" >>"$LOG_FILE" 2>&1
   )
   status=$?
+  stop_focus_watcher
   step "The game has exited (status $status). Cleaning up…"
 
   [ -f "$backup" ] && run mv -f -- "$backup" "$toml"

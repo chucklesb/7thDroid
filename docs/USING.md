@@ -170,9 +170,9 @@ and Spanish executables, for a game folder that already has one.
 
 For Steam copies only: start **7thDroid** from Steam's library and play from there. FFNx's Steam
 Compatibility is turned on and FF7's Steam app (39140 or 3837340) is passed to the Steam API, so the
-overlay and achievements work. The 7thDroid tile on DroidDeck's Desktop page is outside Steam, so games
-started from it have neither. Steam Cloud doesn't sync these saves, because they're kept in 7thDroid's
-prefix.
+overlay and achievements work, and the game's window comes to the front of 7thDroid's by itself. The
+7thDroid tile on DroidDeck's Desktop page is outside Steam, so games started from it have neither.
+Steam Cloud doesn't sync these saves, because they're kept in 7thDroid's prefix.
 
 ### Installed mods
 
