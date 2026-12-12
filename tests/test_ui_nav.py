@@ -420,7 +420,7 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(self.focus(), "install")
         self.assertEqual(self.scroll(), 0)
 
-    def test_catalogs_search_first_then_sources_then_the_list(self):
+    def test_catalogs_search_first_then_subscriptions_then_the_list(self):
         self.cache_catalog()
         self.app.show_catalogs()
         self.settle()
@@ -434,7 +434,7 @@ class NavigationTest(unittest.TestCase):
         self.press("down")
         self.assertEqual(self.focus(), "Subscriptions")
         keys = self.walk("down")
-        self.assertEqual(keys[-4:], ["Subscriptions", "Refresh catalogs",
+        self.assertEqual(keys[-3:], ["Subscriptions",
                                      "catalog/8db9ba1a-99ec-4d07-9341-8f87e4ab07e7", "back"])
         # A new search starts the page afresh.
         self.app.show_catalogs(search="example")
@@ -587,7 +587,7 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(entry.get_text(), "q")
 
     def test_b_closes_the_keyboard_and_restores_selection_and_scroll(self):
-        self.cache_catalog()
+        self.cache_catalog(30)
         self.app.show_catalogs()
         self.settle()
         for _ in range(40):

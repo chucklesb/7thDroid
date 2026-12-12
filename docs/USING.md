@@ -115,7 +115,7 @@ The first time 7thDroid opens it shows **Set up 7thDroid**, a four-step checklis
 2. **FFNx** — installed from the copy bundled in the AppImage, so it works with the network off.
    The page names the bundled version.
 3. **Mod catalogs** — fetches the subscribed catalogs once. If the network is off, use **Retry** or
-   continue; **Catalogs > Refresh catalogs** does it later.
+   continue; **Catalogs > Subscriptions > Refresh all catalogs** does it later.
 4. **Steam shortcut** — optional. It adds 7thDroid to Steam's library; **Not now** skips it and can
    be undone with **Manage > Add to Steam**.
 
@@ -206,10 +206,9 @@ and delete a profile. Play loads the current one. The current profile can't be d
 ### Catalogs
 
 **Catalogs** starts with the search field, with a funnel (**Filter**) and a sort button beside it, then
-the **Sources** section and the list of mods. **Sources** holds **Subscriptions**, which adds and
-removes catalogs, and **Refresh catalogs**; a refresh fetches each catalog once and keeps the last good
-copy when one fails. The list shows the first sixty mods and adds more as you scroll toward its end, so
-a long catalog needs no button.
+**Subscriptions**, which adds and removes catalogs and has **Refresh all catalogs**: a refresh fetches
+each catalog once and keeps the last good copy when one fails. Then comes the list of mods, which shows the first sixty and adds more as you scroll toward its
+end, so a long catalog needs no button.
 The list follows the search as you type, after a short pause; the ✕ in the field clears it and shows
 every mod again. Search matches names, authors, tags, categories and languages. The funnel opens
 **Filter**, which narrows by category, game language, installed state or update available, and turns

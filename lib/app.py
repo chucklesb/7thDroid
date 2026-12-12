@@ -568,7 +568,7 @@ class App(ui_gtk.Window):
     def setup_catalogs_finished(self, _store, result, error):
         if error:
             self.show_setup(note="Could not fetch the catalogs: %s. You can retry, or continue "
-                                 "and fetch them later from Catalogs." % error)
+                                 "and fetch them later from Catalogs > Subscriptions." % error)
         elif result is not None and result.failed:
             self.show_setup(note="Fetched %d catalog%s; could not fetch: %s." % (
                 len(result.fetched), "" if len(result.fetched) == 1 else "s",
@@ -1803,17 +1803,11 @@ class App(ui_gtk.Window):
                           for subscription in subscriptions) or "no subscriptions"
         fill_results(results)
         # Search and narrow first, then where the mods come from, then the mods: a list that loads
-        # as it is read has no bottom to keep the sources at.
+        # as it is read has no bottom to keep the subscriptions at.
         content = [label("Catalogs", "page-title"), toolbar]
         if note:
             content.append(self.text_card(note))
-        content += [
-            self.section("Sources"),
-            self.row("Subscriptions", self.show_subscriptions, detail=names),
-            self.row("Refresh catalogs", self.refresh_catalogs,
-                     detail="Fetch every subscribed catalog again", chevron=False),
-            results,
-        ]
+        content += [self.row("Subscriptions", self.show_subscriptions, detail=names), results]
         self.page_with_back("Catalogs", content, key="catalogs")
         self.on_cancel = self.show_menu
 
@@ -2451,7 +2445,7 @@ class App(ui_gtk.Window):
             label("Fetching the catalogs", "page-title"),
             label("Each subscription is fetched once. The big catalogs can take a minute.",
                   "muted"),
-            self.text_card("You can skip this and fetch them later from Catalogs."),
+            self.text_card("You can skip this and fetch them later from Catalogs > Subscriptions."),
             self.buttons(self.button("Skip for now", self.skip_catalog_fetch)),
         ]
         self.show(self.column(*content), title=APP_NAME, activity=True)
@@ -2460,7 +2454,8 @@ class App(ui_gtk.Window):
     def skip_catalog_fetch(self):
         self.catalog_generation += 1
         self.catalog_next = None
-        self.show_setup(note="Catalog fetch skipped. You can fetch them later from Catalogs.")
+        self.show_setup(note="Catalog fetch skipped. You can fetch them later from "
+                                 "Catalogs > Subscriptions.")
 
     def _refresh_worker(self, generation):
         try:
