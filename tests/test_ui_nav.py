@@ -426,9 +426,13 @@ class NavigationTest(unittest.TestCase):
         self.settle()
         self.assertEqual(self.focus(), "search")
         self.press("right")
-        self.assertEqual(self.focus(), "Search")
+        self.assertEqual(self.focus(), "filter")
+        self.press("right")
+        self.assertEqual(self.focus(), "sort")
+        self.press("right")
+        self.assertEqual(self.focus(), "sort")  # the end of the line
         self.press("down")
-        self.assertEqual(self.focus(), "sort")  # the second control of the next line, like Search
+        self.assertEqual(self.focus(), "Subscriptions")
         keys = self.walk("down")
         self.assertEqual(keys[-4:], ["Subscriptions", "Refresh catalogs",
                                      "catalog/8db9ba1a-99ec-4d07-9341-8f87e4ab07e7", "back"])
@@ -640,8 +644,80 @@ class NavigationTest(unittest.TestCase):
         self.app.show_catalogs()
         self.settle()
         self.press("right")
-        self.assertEqual(self.focus(), "Search")
+        self.assertEqual(self.focus(), "filter")
         self.assertFalse(self.app.keyboard.is_open())
+
+    def pause(self):
+        """Let the search's typing pause run out."""
+        deadline = time.monotonic() + 3 * app.SEARCH_PAUSE_MS / 1000
+        while time.monotonic() < deadline:
+            self.settle()
+            time.sleep(0.05)
+
+    def test_the_catalog_list_follows_the_search_as_it_is_typed(self):
+        self.cache_catalog(5)
+        self.app.show_catalogs()
+        self.settle()
+        entry = self.entry()
+        self.press("activate")
+        self.assertTrue(self.app.keyboard.is_open())
+        self.assertEqual(self.catalog_rows(), 5)
+        entry.set_text("Mod 003")
+        self.assertEqual(self.catalog_rows(), 5)  # it waits for a pause in the typing
+        self.pause()
+        self.assertEqual(self.catalog_rows(), 1)
+        self.assertTrue(self.app.keyboard.is_open())
+        self.assertIs(self.app.win.get_focus(), entry)
+        self.assertEqual(self.app.catalog_search, "Mod 003")
+        entry.set_text("")
+        self.settle()
+        self.assertEqual(self.catalog_rows(), 5)  # emptied: all of them at once, no wait
+        self.assertTrue(self.app.keyboard.is_open())
+
+    def test_the_clear_icon_brings_the_whole_list_back(self):
+        self.cache_catalog(5)
+        self.app.show_catalogs(search="Mod 003")
+        self.settle()
+        self.assertEqual(self.catalog_rows(), 1)
+        entry = self.entry()
+        entry.clear_button.clicked()
+        self.settle()
+        self.assertEqual(self.catalog_rows(), 5)
+        self.assertEqual(self.app.catalog_search, "")
+
+    def test_a_search_over_a_long_list_starts_at_its_first_rows(self):
+        self.cache_catalog(150)
+        self.app.show_catalogs()
+        self.settle()
+        entry = self.entry()
+        entry.set_text("Mod")
+        self.pause()
+        self.assertEqual(self.catalog_rows(), 60)
+        entry.set_text("")
+        self.settle()
+        self.assertEqual(self.catalog_rows(), 60)
+
+    def test_the_filter_icon_is_tinted_while_a_filter_is_on(self):
+        self.cache_catalog()
+        self.app.show_catalogs()
+        self.settle()
+        button = self.entry("filter")
+        self.assertFalse(button.get_style_context().has_class("on"))
+        self.app.catalog_category = "Textures"
+        self.app.show_catalogs()
+        self.settle()
+        self.assertTrue(self.entry("filter").get_style_context().has_class("on"))
+
+    def test_the_clear_icon_is_big_enough_to_tap(self):
+        self.cache_catalog()
+        self.app.show_catalogs(search="a")
+        self.settle()
+        button = self.entry().clear_button
+        self.assertGreaterEqual(min(button.get_allocated_width(), button.get_allocated_height()),
+                                self.app.px(70))
+        self.assertLess(abs(button.get_allocated_width() - button.get_allocated_height()),
+                        self.app.px(6))  # square
+        self.assertNotIn(button, self.app._controls(self.app.nav_root()))
 
     def test_the_clear_icon_shows_only_with_text_and_clears_it(self):
         self.cache_catalog()
@@ -652,14 +728,15 @@ class NavigationTest(unittest.TestCase):
         entry.set_text("abc")
         self.settle()
         self.assertTrue(entry.clear_visible)
-        area = entry.get_icon_area(Gtk.EntryIconPosition.SECONDARY)
-        self.assertTrue(area.width > 0 and area.height > 0)
-        entry.emit("icon-release", Gtk.EntryIconPosition.SECONDARY, None)
+        button = entry.clear_button
+        self.assertTrue(button.get_visible())
+        self.assertTrue(button.get_allocated_width() > 0)
+        button.clicked()
         self.settle()
         self.assertEqual(entry.get_text(), "")
         self.assertFalse(entry.clear_visible)
+        self.assertFalse(entry.clear_button.get_visible())
         self.assertFalse(self.app.keyboard.is_open())
-        self.assertIs(self.app.win.get_focus(), entry)
 
     def test_shift_caps_backspace_space_and_the_cursor_keys(self):
         self.cache_catalog()

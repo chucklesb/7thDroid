@@ -54,6 +54,7 @@ from gi.repository import Gdk, GdkPixbuf, GLib, GObject, Gtk, Pango  # noqa: E40
 
 import build_info  # noqa: E402
 import ui_gamepad  # noqa: E402
+import ui_icons  # noqa: E402
 import ui_keyboard  # noqa: E402
 import ui_scroll  # noqa: E402
 from manager import prefs  # noqa: E402
@@ -86,7 +87,7 @@ SIZES = {
     "section": 18, "pad": 20, "pad_s": 12, "radius": 20, "radius_s": 14, "touch": 58, "row": 62,
     "tab": 62, "tab_pad": 24, "tab_bar": 4, "focus": 3, "scroll": 8,
     "switch_w": 76, "switch_h": 42, "knob": 30, "knob_gap": 5, "chip_w": 230, "ring": 52,
-    "ring_line": 6, "check": 46, "glow": 14,
+    "ring_line": 6, "check": 46, "glow": 14, "clear": 28, "field": 82,
     "osk_font": 24, "osk_fn_font": 15, "osk_shift": 11, "osk_hint": 10, "osk_pad": 5,
     "osk_gap": 2, "osk_radius": 5,
 }
@@ -170,10 +171,14 @@ button.tab.active {{ background-color: alpha({primary}, 0.14); border-color: alp
 button.arrow {{ min-width: {touch}px; padding: 0; font-size: {font_l}px; color: {muted};
                 background-color: transparent; border-color: transparent; }}
 button.arrow:disabled {{ color: alpha({muted}, 0.35); }}
+button.icon-button {{ padding: 0; min-width: {field}px; min-height: {field}px; }}
+button.clear-button {{ padding: 0; min-width: {field}px; min-height: {field}px;
+                       background-color: transparent; border-color: transparent; }}
+button.icon-button.on {{ border-color: alpha({primary}, 0.7); background-color: alpha({primary}, 0.14); }}
 .summary {{ color: {muted}; font-size: {font_s}px; }}
 entry {{ background-image: none; background-color: {surface_variant}; color: {text}; border: 1px solid {line2};
-         border-radius: {radius_s}px; padding: {pad_s}px {pad}px; min-height: {touch}px; font-size: {font}px;
-         box-shadow: none; caret-color: {primary}; }}
+         border-radius: {radius_s}px; padding: {pad_s}px {field}px {pad_s}px {pad}px; min-height: {touch}px;
+         font-size: {font}px; box-shadow: none; caret-color: {primary}; }}
 entry:focus {{ border-color: {primary}; }}
 .osk {{ background-color: #24262D; padding: {osk_pad}px; }}
 button.osk-key {{ background-color: #0F141A; border: none; border-radius: {osk_radius}px;
@@ -619,7 +624,7 @@ class Window:
         many rows exist after each batch.
         """
         card = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "group")
-        state = {"built": 0, "idle": None, "adjustment": None, "then": None}
+        state = {"built": 0, "idle": None, "adjustment": None, "then": None, "handlers": []}
 
         def add(count):
             end = min(len(items), state["built"] + count)
@@ -660,10 +665,19 @@ class Window:
             scroller = card.get_ancestor(Gtk.ScrolledWindow)
             if scroller is None or state["adjustment"] is not None:
                 return
-            state["adjustment"] = scroller.get_vadjustment()
-            state["adjustment"].connect("value-changed", check)
-            state["adjustment"].connect("changed", check)
+            adjustment = state["adjustment"] = scroller.get_vadjustment()
+            state["handlers"] = [adjustment.connect("value-changed", check),
+                                 adjustment.connect("changed", check)]
             check()
+
+        def gone(_card):
+            # The page outlives a list that is replaced (a new search), and so does its adjustment.
+            if state["idle"] is not None:
+                GLib.source_remove(state["idle"])
+                state["idle"] = None
+            for handler in state["handlers"]:
+                state["adjustment"].disconnect(handler)
+            state["handlers"] = []
 
         def allocated(_card, _rectangle):
             then, state["then"] = state["then"], None
@@ -682,6 +696,7 @@ class Window:
 
         add(loaded)
         card.connect("map", mapped)
+        card.connect("destroy", gone)
         card.connect("size-allocate", allocated)
         card.load_more = load_more
         self.lazy_lists.append(card)
@@ -779,46 +794,48 @@ class Window:
 
     # ---- text entries and the on-screen keyboard ----------------------------------------------
 
-    CLEAR_ICON_SIZE = 18
+    # The ✕ in a text entry, centred in a square zone of the "field" size.
+    CLEAR_ICON_SIZE = SIZES["clear"]
+
+    def icon_pixbuf(self, kind, size, colour):
+        """The ui_icons shape KIND, SIZE px (before scaling) square, in the palette colour COLOUR."""
+        value = (DARK if self.dark else LIGHT)[colour].lstrip("#")
+        rgba = tuple(int(value[i:i + 2], 16) for i in (0, 2, 4)) + (255,)
+        size = self.px(size)
+        return GdkPixbuf.Pixbuf.new_from_bytes(
+            GLib.Bytes.new(ui_icons.render(kind, size, rgba)), GdkPixbuf.Colorspace.RGB, True, 8,
+            size, size, size * 4)
 
     def clear_icon(self):
-        """The ✕ for an entry: the theme's symbolic icon, else a drawn one."""
-        size = self.px(self.CLEAR_ICON_SIZE)
-        cached = getattr(self, "_clear_icon_cache", None)
-        if cached is not None and cached[0] == size:
-            return cached[1]
-        theme = Gtk.IconTheme.get_default()
-        if theme is not None and theme.has_icon("edit-clear-symbolic"):
-            value = ("name", "edit-clear-symbolic")
-        else:
-            value = ("pixbuf", self._x_pixbuf(size))
-        self._clear_icon_cache = (size, value)
-        return value
+        """The ✕ for an entry."""
+        return self.icon_pixbuf("clear", self.CLEAR_ICON_SIZE, "muted")
 
-    def _x_pixbuf(self, size):
-        """A small ✕ drawn into a pixbuf: DroidDeck's icon theme may have no clear icon."""
-        data = bytearray(size * size * 4)
-        colour = (0x9A, 0xA3, 0xAF, 0xFF)
-        margin = max(2, size // 5)
+    ICON_BUTTON_SIZE = 34
 
-        def put(x, y):
-            if 0 <= x < size and 0 <= y < size:
-                offset = (y * size + x) * 4
-                data[offset:offset + 4] = bytes(colour)
-
-        for step in range(size - 2 * margin):
-            x = margin + step
-            put(x, margin + step)
-            put(x + 1, margin + step)
-            put(x, margin + step + 1)
-            put(x, size - 1 - margin - step)
-            put(x + 1, size - 1 - margin - step)
-            put(x, size - 2 - margin - step)
-        return GdkPixbuf.Pixbuf.new_from_bytes(
-            GLib.Bytes.new(bytes(data)), GdkPixbuf.Colorspace.RGB, True, 8, size, size, size * 4)
+    def icon_button(self, kind, callback, key, active=False):
+        """A square button with the picture KIND (a ui_icons shape); ACTIVE tints it with the accent
+        colour, for a setting that is on. KEY names it for the page memory."""
+        widget = Gtk.Button()
+        widget.set_focus_on_click(False)
+        # As tall as an entry (the "field" size: its touch height plus its padding), so it is square
+        # beside one.
+        styled(widget, "icon-button")
+        if active:
+            styled(widget, "on")
+        widget.add(Gtk.Image.new_from_pixbuf(
+            self.icon_pixbuf(kind, self.ICON_BUTTON_SIZE, "primary" if active else "text")))
+        widget.nav_key = key
+        widget.connect("clicked", self._pressed)
+        widget.connect("clicked", lambda *_: callback())
+        return widget
 
     def text_entry(self, text="", placeholder=None, nav_key=None):
-        """A one-line text field with a ✕ that clears it and a tap that opens the keyboard."""
+        """A one-line text field with a ✕ that clears it and a tap that opens the keyboard.
+
+        Put entry.field on the page, not the entry: it holds the entry with the ✕ laid over its
+        right end. The ✕ is a button of its own, because GtkEntry's own icon is shrunk to a small
+        fixed size, with a tap area to match. It is not a stop for the controller, which has
+        Backspace on the on-screen keyboard."""
         entry = Gtk.Entry()
         entry.set_text(text)
         entry.set_activates_default(False)
@@ -827,41 +844,38 @@ class Window:
         if nav_key:
             entry.nav_key = nav_key
         entry.clear_visible = False
-        position = Gtk.EntryIconPosition.SECONDARY
+
+        clear_button = styled(Gtk.Button(), "clear-button")
+        clear_button.set_can_focus(False)
+        clear_button.set_focus_on_click(False)
+        picture = Gtk.Image.new_from_pixbuf(self.clear_icon())
+        picture.show()  # no_show_all below keeps show_all from reaching it
+        clear_button.add(picture)
+        clear_button.set_halign(Gtk.Align.END)
+        clear_button.set_valign(Gtk.Align.CENTER)
+        clear_button.set_no_show_all(True)  # shown only while there is text
+        field = Gtk.Overlay()
+        field.add(entry)
+        field.add_overlay(clear_button)
+        entry.field = field
+        entry.clear_button = clear_button
 
         def update_clear(*_):
-            visible = bool(entry.get_text())
-            entry.clear_visible = visible
-            if visible:
-                kind, value = self.clear_icon()
-                if kind == "name":
-                    entry.set_icon_from_icon_name(position, value)
-                else:
-                    entry.set_icon_from_pixbuf(position, value)
-                entry.set_icon_tooltip_text(position, "Clear")
-                entry.set_icon_activatable(position, True)
-            else:
-                entry.set_icon_from_icon_name(position, None)
-                entry.set_icon_from_pixbuf(position, None)
+            entry.clear_visible = bool(entry.get_text())
+            clear_button.set_visible(entry.clear_visible)
 
         def clear(*_):
             entry.set_text("")
             entry.set_position(-1)
-            return True
 
         def tapped(widget, event):
-            if event.button != 1:
-                return False
-            area = widget.get_icon_area(position)
-            if area.width and area.height and area.x <= event.x < area.x + area.width \
-                    and area.y <= event.y < area.y + area.height:
-                return False  # the ✕ clears; it must not open the keyboard
-            GLib.idle_add(self._open_entry_keyboard, widget)
+            if event.button == 1:
+                GLib.idle_add(self._open_entry_keyboard, widget)
             return False
 
         entry.connect("changed", update_clear)
-        entry.connect("icon-release", lambda _e, where, _ev: clear() if where == position else False)
         entry.connect("button-release-event", tapped)
+        clear_button.connect("clicked", clear)
         update_clear()
         return entry
 
@@ -1041,6 +1055,15 @@ class Window:
         if isinstance(widget, Gtk.Container):
             for child in widget.get_children():
                 self._motion_events(child)
+
+    def swap_contents(self, box, widgets):
+        """Replace what BOX holds with WIDGETS, on a page that stays where it is."""
+        for child in box.get_children():
+            child.destroy()
+        for widget in widgets:
+            box.pack_start(widget, False, False, 0)
+            widget.show_all()
+            self._motion_events(widget)
 
     def text_view(self, text):
         """A read-only, wrapped text view and its scroller; drags and the wheel scroll it."""
@@ -1987,7 +2010,7 @@ class Window:
         ok = self.button("OK", lambda: self.answer("ok", entry.get_text()), primary=True)
         cancel = self.button("Cancel", lambda: self.answer("cancel"))
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        page.pack_start(self.column(label(request.get("text", "")), entry), True, True, 0)
+        page.pack_start(self.column(label(request.get("text", "")), entry.field), True, True, 0)
         page.pack_start(self.column(self.buttons(ok, cancel), scroll=False), False, False, 0)
         self.on_cancel = lambda: self.answer("cancel")
         self.show(page, focus=entry)

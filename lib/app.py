@@ -40,6 +40,8 @@ APP_NAME = "7thDroid"
 NOT_SET_UP = "%s isn't set up yet." % APP_NAME
 # Catalog rows built at first and then added at a time as the list is read.
 CATALOG_BATCH = 60
+# How long typing in the catalog search rests before the list follows it.
+SEARCH_PAUSE_MS = 300
 
 
 # The general options kept in settings.xml: (name, title, detail)
@@ -1517,7 +1519,7 @@ class App(ui_gtk.Window):
         page.pack_start(self.column(label("New profile", "page-title"),
                                     label("Give the new profile a name. It starts with no mods; "
                                           "the mods stay installed in the library.", "muted"),
-                                    entry), True, True, 0)
+                                    entry.field), True, True, 0)
         page.pack_start(self.column(self.buttons(create, cancel), scroll=False), False, False, 0)
         self.show(page, title="New profile", focus=entry)
         self.on_cancel = self.show_profiles
@@ -1723,28 +1725,86 @@ class App(ui_gtk.Window):
                 self.auto_update_queue.extend(pending)
                 self.start_install(self.auto_update_queue.pop(0), automatic=True)
                 return
+        def fill_results(box):
+            """The part of the page that follows the search: the count, the filter summary and the
+            rows. It is swapped in place as the search changes, so the keyboard stays open."""
+            mods = catalog_store.filter_mods(
+                merged.mods, category=self.catalog_category, language=self.catalog_language,
+                installed=installed, install_filter=self.catalog_install_filter,
+                update_filter=self.catalog_update_filter)
+            mods = catalog_store.search(mods, self.catalog_search)
+            mods = catalog_store.sort_mods(mods, self.catalog_sort, self.catalog_sort_desc)
+            widgets = [self.section("Mods", detail="%d" % len(mods) if mods else None)]
+            if not subscriptions:
+                widgets.append(label("Subscribe to a catalog to browse and install mods.", "muted"))
+            elif not mods:
+                widgets.append(label("No matching mods in the catalogs.", "muted"))
+            else:
+                def mod_row(mod):
+                    record = installed.get(mod.id.strip().casefold())
+                    size = (ui_gtk.human_size(mod.latest.download_size)
+                            if mod.latest.download_size else "size unknown")
+                    details = "%s · %s · %s" % (
+                        mod.author or "unknown author", mod.category or "Unknown category", size)
+                    if record is not None:
+                        details += " · installed v%s" % record.version
+                        if record.version < mod.latest.version:
+                            details += " · update v%s" % mod.latest.version
+                    return self.row(mod.name or mod.id,
+                                    lambda m=mod: self.show_catalog_mod(m.id),
+                                    detail=details, key="catalog/%s" % mod.id)
+
+                widgets.append(self.lazy_group(mods, mod_row, self.catalog_limit, CATALOG_BATCH,
+                                               on_built=self.catalog_built))
+            self.swap_contents(box, widgets)
+
+        results = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=self.px(10))
+        timer = {"id": None}
+
+        def search_now(*_):
+            """Show the results for what the entry holds, unless they already are."""
+            if timer["id"] is not None:
+                GLib.source_remove(timer["id"])
+                timer["id"] = None
+            text = entry.get_text()
+            if text != self.catalog_search and entry.get_mapped():
+                self.catalog_search = text
+                self.catalog_limit = CATALOG_BATCH
+                fill_results(results)
+            return False
+
+        def fire():
+            timer["id"] = None  # this source ends with the call
+            search_now()
+            return False
+
+        def typed(*_):
+            # Typing waits for a pause; emptying the field shows everything again at once.
+            if timer["id"] is not None:
+                GLib.source_remove(timer["id"])
+                timer["id"] = None
+            if not entry.get_text():
+                search_now()
+            else:
+                timer["id"] = GLib.timeout_add(SEARCH_PAUSE_MS, fire)
+
         entry = self.text_entry(self.catalog_search, placeholder="Search mods", nav_key="search")
-        entry.connect("activate", lambda *_: self.show_catalogs(search=entry.get_text()))
-        search_button = self.button("Search", lambda: self.show_catalogs(search=entry.get_text()))
-        search_line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=self.px(12))
-        search_line.pack_start(entry, True, True, 0)
-        search_line.pack_start(search_button, False, False, 0)
-        filter_button = self.button("Filter", self.show_catalog_filters, key="filter")
-        sort_button = self.button("Sort: %s" % self.catalog_sort_label(), self.show_catalog_sort,
-                                  key="sort")
+        entry.connect("changed", typed)
+        entry.connect("activate", search_now)
+        entry.connect("destroy", lambda *_: timer["id"] is not None and GLib.source_remove(timer["id"]))
+        filtered = bool(self.catalog_filter_parts())
+        toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=self.px(12))
+        toolbar.pack_start(entry.field, True, True, 0)
+        toolbar.pack_start(self.icon_button("funnel", self.show_catalog_filters, "filter",
+                                            active=filtered), False, False, 0)
+        toolbar.pack_start(self.icon_button("sort-desc" if self.catalog_sort_desc else "sort-asc",
+                                            self.show_catalog_sort, "sort"), False, False, 0)
         names = ", ".join(subscription.name or subscription.url
                           for subscription in subscriptions) or "no subscriptions"
-        mods = catalog_store.filter_mods(
-            merged.mods, category=self.catalog_category, language=self.catalog_language,
-            installed=installed, install_filter=self.catalog_install_filter,
-            update_filter=self.catalog_update_filter)
-        mods = catalog_store.search(mods, self.catalog_search)
-        mods = catalog_store.sort_mods(mods, self.catalog_sort, self.catalog_sort_desc)
+        fill_results(results)
         # Search and narrow first, then where the mods come from, then the mods: a list that loads
         # as it is read has no bottom to keep the sources at.
-        content = [label("Catalogs", "page-title"),
-                   search_line,
-                   self.buttons(filter_button, sort_button)]
+        content = [label("Catalogs", "page-title"), toolbar]
         if note:
             content.append(self.text_card(note))
         content += [
@@ -1752,32 +1812,8 @@ class App(ui_gtk.Window):
             self.row("Subscriptions", self.show_subscriptions, detail=names),
             self.row("Refresh catalogs", self.refresh_catalogs,
                      detail="Fetch every subscribed catalog again", chevron=False),
-            self.section("Mods", detail="%d" % len(mods) if mods else None),
+            results,
         ]
-        summary = self.catalog_filter_summary()
-        if summary:
-            content.append(label(summary, "muted"))
-        if not subscriptions:
-            content.append(label("Subscribe to a catalog to browse and install mods.", "muted"))
-        elif not mods:
-            content.append(label("No matching mods in the catalogs.", "muted"))
-        else:
-            def mod_row(mod):
-                record = installed.get(mod.id.strip().casefold())
-                size = (ui_gtk.human_size(mod.latest.download_size)
-                        if mod.latest.download_size else "size unknown")
-                details = "%s · %s · %s" % (
-                    mod.author or "unknown author", mod.category or "Unknown category", size)
-                if record is not None:
-                    details += " · installed v%s" % record.version
-                    if record.version < mod.latest.version:
-                        details += " · update v%s" % mod.latest.version
-                return self.row(mod.name or mod.id,
-                                lambda m=mod: self.show_catalog_mod(m.id),
-                                detail=details, key="catalog/%s" % mod.id)
-
-            content.append(self.lazy_group(mods, mod_row, self.catalog_limit, CATALOG_BATCH,
-                                           on_built=self.catalog_built))
         self.page_with_back("Catalogs", content, key="catalogs")
         self.on_cancel = self.show_menu
 
@@ -1788,11 +1824,9 @@ class App(ui_gtk.Window):
     SORT_LABELS = {"name": "Name", "author": "Author", "release": "Release date",
                    "category": "Category", "size": "Size"}
 
-    def catalog_sort_label(self):
-        label = self.SORT_LABELS.get(self.catalog_sort, "Name")
-        return "%s %s" % (label, "↓" if self.catalog_sort_desc else "↑")
-
-    def catalog_filter_summary(self):
+    def catalog_filter_parts(self):
+        """What the filters narrow the list to, in words; empty when none is on. The funnel button
+        is tinted when there is any."""
         parts = []
         if self.catalog_category:
             parts.append("category %s" % self.catalog_category)
@@ -1805,9 +1839,7 @@ class App(ui_gtk.Window):
             parts.append("update available")
         elif self.catalog_update_filter == "none":
             parts.append("no update")
-        if self.catalog_search:
-            parts.append("search \"%s\"" % self.catalog_search)
-        return ("Filtered: " + " · ".join(parts)) if parts else ""
+        return parts
 
     def show_catalog_filters(self):
         store = self.catalog_cache()
@@ -2342,7 +2374,7 @@ class App(ui_gtk.Window):
             label("Add a subscription", "page-title"),
             label("The name is only for this list; the URL is the catalog's address, as "
                   "its authors publish it. A plain https link is accepted too.", "muted"),
-            label("Name"), name, label("Catalog URL"), url), True, True, 0)
+            label("Name"), name.field, label("Catalog URL"), url.field), True, True, 0)
         page.pack_start(self.column(self.buttons(create, cancel), scroll=False), False, False, 0)
         self.show(page, title="Add subscription", focus=name)
         self.on_cancel = self.show_subscriptions
