@@ -107,3 +107,36 @@ def log_excerpt(path, lines=LOG_EXCERPT_LINES, max_bytes=LOG_EXCERPT_BYTES):
         rows = rows[-lines:]
         truncated = True
     return "\n".join(rows), truncated
+
+
+def tabs_fit(widths, spacing, available):
+    """True when tab buttons WIDTHS wide, SPACING apart, fit in AVAILABLE pixels."""
+    if not widths:
+        return True
+    return sum(widths) + spacing * (len(widths) - 1) <= available
+
+
+def tab_label(name, badges):
+    """The text of a tab: its name, and its badge (a count or '!') after it when it has one."""
+    badge = (badges or {}).get(name)
+    return "%s %s" % (name, badge) if badge else name
+
+
+def pill_badge(names, index, badges):
+    """The badge shown on the collapsed tab pill: the text of the first badge on a tab other than
+    the current one, or '' (the current tab's own badge is already visible on the page)."""
+    for position, name in enumerate(names):
+        if position != index and (badges or {}).get(name):
+            return badges[name]
+    return ""
+
+
+def downloads_badge(counts):
+    """The Downloads tab's badge from the queue's counts: the number of downloads still to do, a '!'
+    when one failed, both ("2 !") when both, else ''."""
+    parts = []
+    if counts.get("active"):
+        parts.append(str(counts["active"]))
+    if counts.get("failed"):
+        parts.append("!")
+    return " ".join(parts)

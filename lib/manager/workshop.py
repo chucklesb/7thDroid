@@ -1491,6 +1491,81 @@ class Workshop:
                         description, _version_range(require), installed.version))
         return warnings
 
+    def launch_problem_entries(self):
+        """What is wrong with the active mods of the current profile, as dictionaries with `text` (a
+        plain sentence), `kind` ("missing", "inactive", "version" or "conflict"), `mod_id` and `name`
+        (the mod with the problem) and `other_id` and `needed` (the mod it needs or clashes with, and
+        what it calls it).
+
+        Requirements come from the mod's catalog entry and its mod.xml. "Ignore mod compatibility
+        restrictions" skips the version and conflict checks, as it does when enabling a mod.
+        """
+        if self.settings is None:
+            self.load()
+        profile = self.profile_file().profile
+        library = self.load_library()
+        bypass = "BypassCompatibility" in self.settings.options
+        problems = []
+
+        def add(kind, mod_id, other_id, text, name, needed):
+            problems.append({"kind": kind, "mod_id": mod_id, "other_id": other_id, "text": text,
+                             "name": name, "needed": needed})
+
+        for item in profile.active_items:
+            record = library.get(item.mod_id)
+            name = self._name_of(profile, item.mod_id)
+            seen = set()
+
+            def needs(required_id, description, require=None):
+                key = required_id.strip().casefold()
+                if not key or key in seen:
+                    return
+                seen.add(key)
+                found = library.get(required_id)
+                if found is None:
+                    add("missing", item.mod_id, required_id,
+                        "%s needs %s, which is not installed." % (name, description), name, description)
+                    return
+                if require is not None and not bypass and not _version_allowed(found.version, require):
+                    add("version", item.mod_id, required_id,
+                        "%s needs %s version %s; %s is installed." % (
+                            name, description, _version_range(require), found.version),
+                        name, description)
+                    return
+                active = profile.get(required_id)
+                if active is None or not active.active:
+                    add("inactive", item.mod_id, required_id,
+                        "%s needs %s, which is installed but not active in this profile." % (
+                            name, description), name, description)
+
+            if record is not None:
+                for requirement in record.mod.requirements:
+                    needs(requirement.mod_id, requirement.description or requirement.mod_id)
+            info = self.mod_info(item.mod_id)
+            for require in self._compat_entries(info, "Require"):
+                required_id = (require.get("ModID") or "").strip()
+                needs(required_id, (require.text or "").strip() or self._name_of(profile, required_id),
+                      require)
+            if bypass:
+                continue
+            for forbid in self._compat_entries(info, "Forbid"):
+                forbidden_id = (forbid.get("ModID") or "").strip()
+                other = profile.get(forbidden_id)
+                target = library.get(forbidden_id)
+                if (forbidden_id.casefold() == item.mod_id.casefold() or other is None
+                        or not other.active or target is None
+                        or not _version_allowed(target.version, forbid)):
+                    continue
+                other_name = self._name_of(profile, forbidden_id)
+                add("conflict", item.mod_id, forbidden_id,
+                    "%s conflicts with %s, which is also active." % (name, other_name),
+                    name, other_name)
+        return problems
+
+    def launch_problems(self):
+        """The sentences of launch_problem_entries."""
+        return _dedupe_messages([entry["text"] for entry in self.launch_problem_entries()])
+
     def set_update_type(self, ref, update_type):
         """Set an installed mod's update policy: Notify, Install or Ignore."""
         update_type = str(update_type or "").strip()

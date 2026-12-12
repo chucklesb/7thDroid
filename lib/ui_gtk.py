@@ -58,7 +58,8 @@ import ui_icons  # noqa: E402
 import ui_keyboard  # noqa: E402
 import ui_scroll  # noqa: E402
 from manager import prefs  # noqa: E402
-from ui_model import friendly_path, human_size, list_folder, log_excerpt  # noqa: E402
+from ui_model import (friendly_path, human_size, list_folder, log_excerpt, pill_badge, tab_label,  # noqa: E402
+                      tabs_fit)
 
 APP_NAME = "7thDroid"
 
@@ -85,7 +86,7 @@ LIGHT = {
 SIZES = {
     "font": 21, "font_s": 18, "font_l": 24, "font_xl": 30, "title": 38, "chip_font": 20,
     "section": 18, "pad": 20, "pad_s": 12, "radius": 20, "radius_s": 14, "touch": 58, "row": 62,
-    "tab": 62, "tab_pad": 24, "tab_bar": 4, "focus": 3, "scroll": 8,
+    "tab": 62, "tab_pad": 24, "tab_bar": 4, "tab_badge_pad": 8, "focus": 3, "scroll": 8,
     "switch_w": 76, "switch_h": 42, "knob": 30, "knob_gap": 5, "chip_w": 230, "ring": 52,
     "ring_line": 6, "check": 46, "glow": 14, "clear": 28, "field": 82,
     "osk_font": 24, "osk_fn_font": 15, "osk_shift": 11, "osk_hint": 10, "osk_pad": 5,
@@ -158,6 +159,8 @@ button.tab {{ border-radius: 999px; background-color: alpha({surface_variant}, 0
 button.tab.active {{ background-color: alpha({primary}, 0.14); border-color: alpha({primary}, 0.7); color: {text};
                      background-image: linear-gradient({primary}, {primary}); background-repeat: no-repeat;
                      background-position: 50% 100%; background-size: 36% {tab_bar}px; }}
+button.tab .tab-badge {{ background-color: {primary}; color: {on_primary}; border-radius: 999px;
+                         padding: 0 {tab_badge_pad}px; margin-left: {tab_badge_pad}px; font-size: {font_s}px; }}
 .scrim {{ background-color: rgba(0, 0, 0, 0.62); }}
 .popup {{ background-color: {surface}; border: 1px solid {line2}; border-radius: {radius}px; padding: {pad}px; }}
 .popup .group {{ background-color: {background}; }}
@@ -394,6 +397,12 @@ class Window:
         self.on_cancel = None
         self.cancelling = False  # a task is being stopped by the app
         self.tabs = []
+        self.badges_shown = {}
+        self.tab_buttons = []
+        self.tab_strip = None
+        self.title_holder = None
+        self.fit_queued = False
+        self.tab_pill = None
         self.tab_index = 0
         self.on_tab = None
         self.popup = None
@@ -438,12 +447,20 @@ class Window:
         self.tab_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
         self.tab_box.set_valign(Gtk.Align.CENTER)
         # Chips that don't fit a narrow window can be reached with a sideways drag or LB/RB.
-        tab_scroller = Gtk.ScrolledWindow()
+        tab_scroller = self.tab_scroller = Gtk.ScrolledWindow()
         tab_scroller.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.NEVER)
         tab_scroller.set_propagate_natural_height(True)
         tab_scroller.add(self.tab_box)
-        self.header.pack_start(self.title, False, False, 0)
+        # The title and the tab strip are hidden through their holders, never the widgets themselves: a
+        # hidden widget reports no width, and the tabs are measured on every layout. The pill sits in the
+        # header, not in the scroller, which would squeeze it.
+        self.title_holder = Gtk.Box()
+        self.title_holder.pack_start(self.title, False, False, 0)
+        self.header.pack_start(self.title_holder, False, False, 0)
         self.header.pack_start(tab_scroller, True, True, 0)
+        self.pill_slot = Gtk.Box()
+        self.pill_slot.set_valign(Gtk.Align.CENTER)
+        self.header.pack_start(self.pill_slot, False, False, 0)
         self.version = label(build_info.version_text(), "app-version", wrap=False)
         self.version.set_valign(Gtk.Align.CENTER)
         self.show_app_version = prefs.Prefs().get("show_app_version")
@@ -526,6 +543,21 @@ class Window:
         self.css.load_from_data(CSS.format(**values).encode("utf-8"))
         if self.progress_line is not None:
             self.progress_line.set_thickness(self.px(5))
+        self.schedule_fit()  # the new style is in force by then, so the tabs measure true
+
+    def schedule_fit(self):
+        """Fit the tabs once the layout in progress is done. Showing and hiding header widgets from
+        inside a window allocation leaves the page below unallocated, so it is never done there."""
+        if not self.fit_queued:
+            self.fit_queued = True
+            GLib.idle_add(self.refit_tabs)
+
+    def refit_tabs(self):
+        self.fit_queued = False
+        width = self.win.get_allocated_width()
+        if self.tabs and width >= 200:
+            self.fit_tabs(width, self.header.get_margin_start())
+        return False
 
     def on_size(self, _widget, allocation):
         width, height = allocation.width, allocation.height
@@ -536,7 +568,8 @@ class Window:
         changed = landscape != self.landscape
         self.landscape = landscape
         self.keyboard.resize(width, height)
-        self.relayout(width, changed)
+        self.relayout(width, changed, fit=False)
+        self.schedule_fit()
 
     def column_width(self, width=None):
         """How wide a page's column is in a window WIDTH wide."""
@@ -544,17 +577,17 @@ class Window:
         margin = self.px(32 if self.landscape else 18)
         return min(width - 2 * margin, self.px(1150))
 
-    def relayout(self, width=None, orientation_changed=True):
+    def relayout(self, width=None, orientation_changed=True, fit=True):
         width = width or self.win.get_allocated_width()
         margin = self.px(32 if self.landscape else 18)
         column = self.column_width(width)
-        # The tabs need the whole header in a narrow window, so the title makes way for them.
-        self.title.set_visible(not self.tabs or width >= self.px(820))
         # Side margins, not a width request: long wrapped text would otherwise widen the column.
         side = max(margin, (width - column) // 2)
         for widget in self.columns + [self.header]:
             widget.set_margin_start(side)
             widget.set_margin_end(side)
+        if fit:
+            self.fit_tabs(width, side)
         if orientation_changed:
             for box in self.button_boxes:
                 box.set_orientation(Gtk.Orientation.HORIZONTAL if self.landscape else Gtk.Orientation.VERTICAL)
@@ -563,6 +596,34 @@ class Window:
                 media = box.get_children()[0]
                 if hasattr(media, "refit"):
                     media.refit()
+
+    TAB_SPACING = 9
+    HEADER_SPACING = 18
+
+    def fit_tabs(self, width, side):
+        """Choose how the header shows the tabs: side by side when they fit, else one pill.
+
+        The title makes way first (a narrow window). A strip that still does not fit collapses to a
+        pill naming the current tab, and the title comes back since the pill is small."""
+        if not self.tabs:
+            self.title_holder.set_visible(True)
+            return
+        widths = [button.get_preferred_width()[1] for button in self.tab_buttons]
+        room = width - 2 * side
+        if self.version.get_visible():
+            room -= self.version.get_preferred_width()[1] + self.px(self.HEADER_SPACING)
+        title = self.title.get_preferred_width()[1] + self.px(self.HEADER_SPACING)
+        title_wanted = width >= self.px(820)
+        spacing = self.px(self.TAB_SPACING)
+        if tabs_fit(widths, spacing, room - (title if title_wanted else 0)):
+            collapsed, title_shown = False, title_wanted
+        elif title_wanted and tabs_fit(widths, spacing, room):
+            collapsed, title_shown = False, False
+        else:
+            collapsed, title_shown = True, True
+        self.title_holder.set_visible(title_shown)
+        self.tab_scroller.set_visible(not collapsed)
+        self.pill_slot.set_visible(collapsed)
 
     def column(self, *children, scroll=True, expand_last=False):
         """A page body, scrolling when tall. Rows next to each other are grouped into one card."""
@@ -1289,11 +1350,12 @@ class Window:
             popup["on_close"]()
 
     def show(self, page, tabs=None, tab_index=0, on_tab=None, title=None, focus=None,
-             activity=False, key=None):
+             activity=False, key=None, badges=None):
         """Replace the page; TABS are names in the header, ON_TAB(index) switches them.
 
         TITLE only names the window in the task switcher; the header keeps the app name.
         ACTIVITY shows the blue line under the tabs while a task or loading page is working.
+        BADGES maps a tab name to a small text drawn on it (see set_tabs).
         KEY names the page for the memory: coming back to it selects the same control at the same
         scroll position. FOCUS selects a control explicitly; otherwise a page seen for the first
         time starts on its first control, scrolled to the top.
@@ -1317,7 +1379,7 @@ class Window:
             self.page_scroller = None
         self.shown = {"page": page, "scroller": self.page_scroller}
         self.win.set_title("%s — %s" % (APP_NAME, title) if title and title != APP_NAME else APP_NAME)
-        self.set_tabs(tabs or [], tab_index, on_tab)
+        self.set_tabs(tabs or [], tab_index, on_tab, badges)
         self.set_activity(activity)
         self.relayout()
         self.page_key = key
@@ -1637,6 +1699,14 @@ class Window:
         lines = self.nav_lines(root)
         forward = direction in ("down", "right")
         focus = self.win.get_focus()
+        if self.tab_pill is not None and focus is self.tab_pill:
+            if direction == "down":  # back into the page
+                target = self._first(root)
+                if target is not None:
+                    self.nav_column = None
+                    self._select(target)
+                    self._reveal(target, *self._edges(target))
+            return
         where = None
         if focus is not None:
             where = next(((li, line.index(focus)) for li, line in enumerate(lines) if focus in line),
@@ -1658,6 +1728,10 @@ class Window:
         scroller = self._scroller_of(focus)
         j = li + (1 if forward else -1)
         if not 0 <= j < len(lines):
+            if j < 0 and self.popup is None and self.tab_pill is not None and self.pill_slot.get_visible():
+                self._reveal(focus, True, False)  # the top of the page shows as the selection leaves it
+                self._select(self.tab_pill)
+                return
             if forward and self._more_rows(root, lambda: self.nav(direction)):
                 return  # the list was cut short here: the move goes on once its rows are in
             # The end: content after the last control (or a page of text) still scrolls into view.
@@ -1728,18 +1802,76 @@ class Window:
         else:
             self.progress_line.stop()
 
-    def set_tabs(self, names, index, on_tab):
-        for child in self.tab_box.get_children():
+    def tab_content(self, text, badge, arrow=False):
+        """The inside of a tab or pill: TEXT, a badge chip when there is one, and a chevron for the pill."""
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        box.pack_start(label(text, wrap=False), False, False, 0)
+        if badge:
+            box.pack_start(label(badge, "tab-badge", wrap=False), False, False, 0)
+        if arrow:
+            chevron = label("▾", wrap=False)
+            chevron.set_margin_start(self.px(10))
+            box.pack_start(chevron, False, False, 0)
+        return box
+
+    def set_tabs(self, names, index, on_tab, badges=None):
+        """NAMES are the header tabs, INDEX the current one. BADGES maps a name to a small text (a count
+        or "!") drawn on it. When the strip does not fit the window it collapses to one pill that opens
+        the list."""
+        for child in self.tab_box.get_children() + self.pill_slot.get_children():
             child.destroy()
         self.tabs, self.tab_index, self.on_tab = list(names), index, on_tab
+        self.badges_shown = dict(badges or {})
+        self.tab_buttons = []
+        self.tab_pill = None
+        self.tab_strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
+        self.tab_box.pack_start(self.tab_strip, False, False, 0)
         for position, name in enumerate(self.tabs):
-            tab = styled(Gtk.Button(label=name), "tab")
+            tab = styled(Gtk.Button(), "tab")
+            tab.add(self.tab_content(name, self.badges_shown.get(name)))
             if position == index:
                 styled(tab, "active")
             tab.set_can_focus(False)
             tab.connect("clicked", lambda *_, p=position: self.switch_tab(p))
-            self.tab_box.pack_start(tab, False, False, 0)
+            self.tab_strip.pack_start(tab, False, False, 0)
+            self.tab_buttons.append(tab)
+        if self.tabs:
+            pill = styled(Gtk.Button(), "tab", "active")
+            pill.add(self.tab_content(self.tabs[index], pill_badge(self.tabs, index, self.badges_shown),
+                                      arrow=True))
+            pill.set_focus_on_click(False)  # the controller reaches it with Up from the page's top line
+            pill.nav_key = "tab-pill"
+            pill.connect("clicked", lambda *_: self.show_tab_list())
+            self.pill_slot.pack_start(pill, False, False, 0)
+            self.tab_pill = pill
         self.tab_box.show_all()
+        self.pill_slot.show_all()
+        width = self.win.get_allocated_width()
+        if self.scale and width >= 200:  # before the first size the next relayout decides
+            self.fit_tabs(width, self.header.get_margin_start())
+
+    def show_tab_list(self):
+        """The pill's list: every tab, a check on the current one."""
+        if not self.tabs or self.popup is not None:
+            return
+
+        def chosen(position):
+            self.close_popup()
+            self.switch_tab(position)
+
+        rows = []
+        for position, name in enumerate(self.tabs):
+            mark = label("✓", "chevron", wrap=False) if position == self.tab_index else None
+            rows.append(self.row(tab_label(name, self.badges_shown), lambda p=position: chosen(p),
+                                 chevron=False, suffix=mark, key="tab/" + name))
+        body = self.group(rows)
+        self.open_popup("Tabs", body, focus=rows[self.tab_index], origin=self.tab_pill)
+
+    def update_tab_badges(self, badges):
+        """Redraw the badges without touching the page."""
+        badges = dict(badges or {})
+        if badges != self.badges_shown and self.tabs:
+            self.set_tabs(self.tabs, self.tab_index, self.on_tab, badges)
 
     def switch_tab(self, position):
         if not self.tabs or self.on_tab is None or self.popup is not None:

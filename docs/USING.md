@@ -9,7 +9,7 @@
    Installing the game first shows 7thDroid's warning, then asks its questions one page at a time. A
    file browser opens in Android's Downloads folder when you need to point it at an installer or disc
    images. While it works, the **Log** tab shows the install log as it is written.
-4. When it's done, the app has four tabs: **Play**, **Manage**, **Settings** and **Logs**. Each task
+4. When it's done, the app has five tabs: **Play**, **Downloads**, **Manage**, **Settings** and **Logs**. Each task
    returns to the tabs when it finishes.
 
 7thDroid asks all its questions first; once it starts preparing the prefix, it runs without stopping
@@ -69,7 +69,10 @@ back up first, and its backups are kept.
 
 ## Moving around
 
-The header holds the four tabs. Touch works throughout: drag anywhere on a page to scroll it (a flick
+The header holds the tabs: Play, Downloads, Manage, Settings and Logs. When they do not fit the window
+(portrait, say) they collapse into one pill that names the current tab; tap it, or press up from the
+top of a page and then **A**, to open the list of tabs with a check on the current one. **LB/RB** switch
+tabs either way. Touch works throughout: drag anywhere on a page to scroll it (a flick
 keeps it coasting; touch it to stop) and tap a row to open it. With a controller, the D-pad or left
 stick moves between items, **A** selects, **B** cancels or goes back, **LB/RB** or **L2/R2** switch
 tabs, and the right stick scrolls. **B** on a tab asks
@@ -216,10 +219,44 @@ blue while a filter is on; the sort button opens **Sort**, which orders by name,
 category or size, ascending or descending, and its arrow shows the direction.
 A mod's page puts its preview (animated previews play) beside a summary, any requirement
 warnings and **Install**/**Update**; then come its description, release notes, details and links.
-**Install**/**Update** downloads from its HTTP or Google Drive link with a progress bar and a cancel
-button while the rest of the app stays usable; a cancelled download removes its partial file. The
-button is disabled once the download is being installed, because that step is short and not
-interruptible. Mega links are not supported yet.
+**Install**/**Update** adds the mod to the download queue and stays on the page, where the button
+becomes **Queued · View downloads** and then shows the progress. When the mod needs other mods that
+are in a catalog but not installed, **Install with required mods** queues those first and then the
+mod; a requirement that is in no catalog stays a warning. Downloads come from HTTP or Google Drive
+links; Mega links are not supported yet.
+
+### Downloads
+
+The **Downloads** tab lists the queue, one mod at a time in the order shown. Each item shows its
+version, what it is doing and, while it downloads, a progress bar.
+
+| State | Buttons |
+| --- | --- |
+| Queued | **Pause**, **Cancel**, **▲**/**▼** |
+| Downloading | **Pause**, **Cancel** |
+| Installing | none: the install step is short and cannot be interrupted |
+| Paused | **Resume**, **Cancel**, **▲**/**▼** |
+| Failed | **Retry**, **Clear** |
+| Cancelled | **Retry**, **Clear** |
+| Installed | none; **Clear finished** removes these and cancelled items |
+
+**Pause** keeps the partly downloaded file and **Resume** carries on from where it stopped; **Cancel**
+deletes the file; **Retry** after a failure resumes from the file, after a cancel it starts again.
+**▲**/**▼** only set which mod goes first; they never refuse a move because of requirements. The queue
+is saved, so it survives closing the app: a download that was running is paused when the app comes
+back, and queued items carry on. Quitting pauses the running download and continues it next time.
+
+Mods are checked for missing requirements when they are installed and when you press **Play with
+mods**, never when you reorder the queue. While mods are queued, downloading or installing, the
+catalogs cannot be refreshed and the installer, **Update FFNx**, **Restore a backup** and
+**Uninstall** wait; paused, failed and finished items do not hold anything up. Importing a mod waits
+only while a mod is being installed.
+
+Mods that are still downloading do not stop you from playing. **Play with mods** asks first when
+downloads are queued or running (**Play anyway**, **Pause downloads and play** or **Cancel**) and also
+lists active mods whose required mods are missing, inactive, outside the allowed versions or in
+conflict; none of this blocks the game. While a mod is being installed, **Play with mods** asks you to
+try again in a moment. **Play without mods** never asks.
 
 Installed mods land in the library as `<ModID>_<Name>_<Version>.iro` or a folder and get a profile
 entry. Local `.iro`, `.zip`, `.7z` and folder mods can be installed too. Updates use a catalog `.irop`

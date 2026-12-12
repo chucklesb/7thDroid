@@ -26,6 +26,32 @@ from ui_gamepad import (ABS_HAT0X, ABS_HAT0Y, ABS_RY, ABS_RZ, ABS_X, ABS_Y, ABS_
                         BTN_TL2, BTN_TR, BTN_TR2, BTN_WEST, EV_ABS, EV_KEY, Mapper)
 
 
+class TabStripTest(unittest.TestCase):
+    def test_fit(self):
+        self.assertTrue(ui_model.tabs_fit([], 9, 0))
+        self.assertTrue(ui_model.tabs_fit([100, 100], 10, 210))
+        self.assertFalse(ui_model.tabs_fit([100, 100], 10, 209))
+
+    def test_label_with_a_badge(self):
+        self.assertEqual(ui_model.tab_label("Downloads", {"Downloads": "2"}), "Downloads 2")
+        self.assertEqual(ui_model.tab_label("Play", {"Downloads": "2"}), "Play")
+        self.assertEqual(ui_model.tab_label("Play", None), "Play")
+
+    def test_pill_badge_is_for_the_other_tabs(self):
+        names = ["Play", "Downloads", "Manage"]
+        badges = {"Downloads": "!"}
+        self.assertEqual(ui_model.pill_badge(names, 0, badges), "!")
+        self.assertEqual(ui_model.pill_badge(names, 1, badges), "")
+        self.assertEqual(ui_model.pill_badge(names, 0, {}), "")
+
+
+    def test_downloads_badge(self):
+        self.assertEqual(ui_model.downloads_badge({}), "")
+        self.assertEqual(ui_model.downloads_badge({"active": 2, "failed": 0}), "2")
+        self.assertEqual(ui_model.downloads_badge({"active": 0, "failed": 1}), "!")
+        self.assertEqual(ui_model.downloads_badge({"active": 3, "failed": 1}), "3 !")
+
+
 class ModelTest(unittest.TestCase):
     def test_friendly_paths(self):
         self.assertEqual(ui_model.friendly_path("/root/Storage/Download/ff7/setup.exe"), "Downloads/ff7/setup.exe")

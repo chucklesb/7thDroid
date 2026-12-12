@@ -37,7 +37,7 @@ if GTK:
     import app  # noqa: E402
     import ui_gtk  # noqa: E402
     import ui_keyboard  # noqa: E402
-    from manager import prefs, workshop  # noqa: E402
+    from manager import dlqueue, prefs, workshop  # noqa: E402
     from manager import catalog_store, paths  # noqa: E402
     from test_manager import CATALOG, SETTINGS, write_test_mod  # noqa: E402
 
@@ -102,6 +102,10 @@ class NavigationTest(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         prefs.Prefs().set("setup_later", True)  # straight to the menu
+        # A queued download must not reach the network: the runner never starts in these tests.
+        kick = mock.patch.object(dlqueue.Runner, "kick")
+        kick.start()
+        self.addCleanup(kick.stop)
         self.compatdata = build_prefix(self.dir)
         ui_gtk.Window.TRANSITION_MS = 0
         self.app = FixtureApp({"installed": True, "compatdata": self.compatdata,
@@ -218,9 +222,13 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(self.app.page_key, "menu/Play")
         self.assertEqual(self.focus(), "Play with mods")
         self.press("next_tab")
+        self.assertEqual(self.app.page_key, "menu/Downloads")
+        self.assertEqual(self.focus(), "Browse catalogs")
+        self.press("next_tab")
         self.assertEqual(self.app.page_key, "menu/Manage")
         self.assertEqual(self.focus(), "Update or repair")
         self.press("next_tab")
+        self.assertEqual(self.app.page_key, "menu/Settings")
         self.assertEqual(self.focus(), "AutoActiveNewMods")
         self.assertEqual(self.scroll(), 0)
 
@@ -761,6 +769,307 @@ class NavigationTest(unittest.TestCase):
         self.press(("hold", "lb", True), ("hold", "rb", True))
         self.assertEqual(entry.get_text(), "! B")
         self.press("cancel")
+
+    # ---- downloads ----------------------------------------------------------------------------
+
+    def queue(self):
+        return self.app.queue()
+
+    def add_download(self, mod_id, state="queued"):
+        item, _added = self.queue().add(mod_id, mod_id.upper(), "2.0", "full", "%s.iro" % mod_id)
+        if state == "downloading":
+            self.queue().claim_next()
+        elif state == "installing":
+            self.queue().claim_next()
+            self.queue().begin_install(item.id)
+        elif state == "paused":
+            self.queue().pause(item.id)
+        elif state == "failed":
+            self.queue().fail(item.id, "no network")
+        elif state == "cancelled":
+            self.queue().cancel(item.id)
+        return item
+
+    def reset_queue(self):
+        """A new, empty queue (the saved file goes too)."""
+        folder = self.queue().folder
+        self.app.dlq = None
+        if os.path.exists(os.path.join(folder, "temp", "queue.json")):
+            os.remove(os.path.join(folder, "temp", "queue.json"))
+
+    def control_keys(self):
+        return [ui_gtk.nav_key(w) for w in self.app._controls(self.app.nav_root())]
+
+    def texts(self):
+        found = []
+
+        def walk(widget):
+            if isinstance(widget, Gtk.Label):
+                found.append(widget.get_text())
+            if isinstance(widget, Gtk.Container):
+                for child in widget.get_children():
+                    walk(child)
+
+        walk(self.app.nav_root())
+        return found
+
+    def test_the_downloads_tab_sits_between_play_and_manage(self):
+        self.assertEqual(self.app.tab_names(), ["Play", "Downloads", "Manage", "Settings", "Logs"])
+
+    def test_the_downloads_tab_is_empty_at_first(self):
+        self.tab("Downloads")
+        self.assertEqual(self.app.page_key, "menu/Downloads")
+        self.assertIn("No downloads", self.texts())
+        self.assertEqual(self.control_keys(), ["Browse catalogs"])
+
+    def test_each_state_has_its_buttons(self):
+        expected = {
+            "queued": ["pause", "cancel"],
+            "downloading": ["pause", "cancel"],
+            "paused": ["resume", "cancel"],
+            "failed": ["retry", "clear"],
+            "cancelled": ["retry", "clear"],
+            "done": [],
+        }
+        for state, buttons in expected.items():
+            with self.subTest(state=state):
+                self.reset_queue()
+                item = self.add_download("a", "queued" if state == "done" else state)
+                if state == "done":
+                    self.queue().claim_next()
+                    self.queue().finish(item.id)
+                self.tab("Downloads")
+                keys = [key for key in self.control_keys() if key.startswith("download/%s/" % item.id)]
+                self.assertEqual(keys, ["download/%s/%s" % (item.id, name) for name in buttons])
+
+    def test_an_installing_download_cannot_be_stopped(self):
+        item = self.add_download("a", "installing")
+        self.tab("Downloads")
+        self.assertEqual([k for k in self.control_keys() if k.startswith("download/")], [])
+        self.assertTrue(self.queue().installing())
+        self.assertFalse(self.queue().pause(item.id))
+
+    def test_a_running_download_updates_its_bar_without_rebuilding_the_page(self):
+        item = self.add_download("a", "downloading")
+        self.queue().progress(item.id, 512, 2048)
+        self.tab("Downloads")
+        page = self.app.shown["page"]
+        self.queue().progress(item.id, 1024, 2048)
+        self.app.queue_progress(item.id)
+        self.settle()
+        self.assertIs(self.app.shown["page"], page)
+        self.assertEqual(self.app.dl_widgets[item.id]["bar"].get_fraction(), 0.5)
+
+    def test_pause_then_resume_from_the_controller_keeps_the_selection_on_the_row(self):
+        item = self.add_download("a")
+        self.tab("Downloads")
+        self.go_to("download/%s/pause" % item.id)
+        self.press("activate")
+        self.assertEqual(self.queue().get(item.id).state, "paused")
+        self.assertEqual(self.focus(), "download/%s/resume" % item.id)
+        self.press("activate")
+        self.assertEqual(self.queue().get(item.id).state, "queued")
+        self.assertEqual(self.focus(), "download/%s/pause" % item.id)
+
+    def test_arrows_reorder_downloads_and_the_selection_follows_the_row(self):
+        first, second, third = (self.add_download(name) for name in ("a", "b", "c"))
+        self.tab("Downloads")
+        self.go_to("download/%s/down" % first.id)
+        self.press("activate")
+        self.assertEqual([i.mod_id for i in self.queue().items()], ["b", "a", "c"])
+        self.assertEqual(self.focus(), "download/%s/down" % first.id)
+        self.press("activate")  # to the bottom: the selection moves to its other arrow
+        self.assertEqual([i.mod_id for i in self.queue().items()], ["b", "c", "a"])
+        self.assertEqual(self.focus(), "download/%s/up" % first.id)
+
+    def test_clear_finished_and_clear_one(self):
+        done = self.add_download("a", "cancelled")
+        failed = self.add_download("b", "failed")
+        self.tab("Downloads")
+        self.go_to("download/clear")
+        self.press("activate")
+        self.assertEqual([i.id for i in self.queue().items()], [failed.id])
+        self.press("up", "right")
+        self.assertEqual(self.focus(), "download/%s/clear" % failed.id)
+        self.press("activate")
+        self.assertEqual(self.queue().items(), [])
+        self.assertNotIn(done.id, [i.id for i in self.queue().items()])
+
+    def test_the_downloads_tab_badge_counts_active_downloads(self):
+        self.assertEqual(self.app.tab_badges(), {})
+        self.add_download("a")
+        self.add_download("b", "failed")
+        self.settle()
+        self.assertEqual(self.app.tab_badges(), {"Downloads": "1 !"})
+        labels = [w.get_text() for w in self.app.tab_buttons[1].get_child().get_children()]
+        self.assertEqual(labels, ["Downloads", "1 !"])
+
+    def example_mod(self):
+        return "8db9ba1a-99ec-4d07-9341-8f87e4ab07e7"
+
+    def test_installing_from_the_catalog_queues_the_mod_and_the_page_shows_it(self):
+        self.cache_catalog()
+        self.app.show_catalog_mod(self.example_mod())
+        self.settle()
+        self.press("activate")  # the main action: Install
+        item = self.queue().for_mod(self.example_mod())
+        self.assertEqual(item.state, "queued")
+        self.assertEqual(self.app.page_key, "catalog-mod/%s" % self.example_mod())
+        self.assertEqual(self.app.catalog_button[1].get_label(), "Queued · View downloads")
+        self.press("activate")
+        self.assertEqual(self.app.page_key, "menu/Downloads")
+
+    def test_install_with_required_mods_queues_the_requirement_first(self):
+        self.cache_catalog(count=2)
+        path = os.path.join(paths.cache_dir(), "catalogs", "a.xml")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text.replace("bdd7d71d-8ffd-4aa5-93c1-bf5ae182ad66", self.mod_id(2)))
+        self.app.catalog_cache_store = None
+        self.app.catalog_cache().load()
+        self.app.show_catalog_mod(self.example_mod())
+        self.settle()
+        self.assertIn("install-with-requirements", self.control_keys())
+        self.go_to("install-with-requirements")
+        self.press("activate")
+        self.assertEqual([i.mod_id for i in self.queue().items()], [self.mod_id(2), self.example_mod()])
+        self.assertNotIn("install-with-requirements", self.control_keys())  # all queued now
+
+    def test_the_gates_refuse_while_downloads_are_active_and_allow_paused_ones(self):
+        item = self.add_download("a")
+        self.assertTrue(self.app.queue_busy())
+        self.assertIn("Mods are being downloaded", " ".join(self.texts()))
+        self.app.start_task(["--update-ffnx"])
+        self.assertIsNone(self.app.task)
+        self.app.refresh_catalogs()
+        self.assertFalse(self.app.catalog_refreshing)
+        self.queue().pause(item.id)
+        self.assertFalse(self.app.queue_busy())
+
+    def test_play_is_not_gated_by_the_queue_in_start_task(self):
+        self.add_download("a")
+        with mock.patch.object(app.subprocess, "Popen", side_effect=OSError("no bash")) as popen:
+            self.app.start_task(["--play"])
+        popen.assert_called_once()
+
+    def test_play_without_downloads_or_problems_starts_at_once(self):
+        with mock.patch.object(self.app, "start_play") as start:
+            self.app.play()
+        start.assert_called_once_with(False)
+
+    def test_play_asks_while_downloads_are_still_to_come(self):
+        item = self.add_download("a", "downloading")
+        with mock.patch.object(self.app, "start_play") as start:
+            self.app.play()
+            self.settle()
+            start.assert_not_called()
+            self.assertEqual(self.control_keys(), ["Play anyway", "Pause downloads and play", "Cancel"])
+            self.press("right", "activate")  # Pause downloads and play
+        start.assert_called_once_with(False)
+        self.assertEqual(self.queue().requested(item.id), "pause")
+
+    def test_play_anyway_and_cancel_on_the_confirm_page(self):
+        self.add_download("a")
+        with mock.patch.object(self.app, "start_play") as start:
+            self.app.play()
+            self.settle()
+            self.press("cancel")
+            start.assert_not_called()
+            self.assertEqual(self.app.page_key, "menu/Play")
+            self.app.play()
+            self.settle()
+            self.press("activate")
+        start.assert_called_once_with(False)
+
+    def test_play_is_blocked_while_a_mod_is_installing(self):
+        self.add_download("a", "installing")
+        with mock.patch.object(self.app, "start_play") as start:
+            self.app.play()
+            self.settle()
+        start.assert_not_called()
+        self.assertIn("Try again in a moment.", self.texts())
+
+    def test_play_without_mods_is_never_gated(self):
+        self.add_download("a", "installing")
+        with mock.patch.object(self.app, "start_play") as start:
+            self.app.play(vanilla=True)
+        start.assert_called_once_with(True)
+
+    def test_play_lists_the_problems_of_active_mods(self):
+        problem = {"kind": "missing", "mod_id": "m01", "other_id": "x", "name": "Mod 01",
+                   "needed": "Mod X", "text": "Mod 01 needs Mod X, which is not installed."}
+        with mock.patch.object(workshop.Workshop, "launch_problem_entries", return_value=[problem]), \
+                mock.patch.object(self.app, "start_play") as start:
+            self.app.play()
+            self.settle()
+            start.assert_not_called()
+            self.assertIn("Mod 01 needs Mod X, which is not installed.", self.texts())
+            self.assertEqual(self.control_keys(), ["Play anyway", "Cancel"])  # no downloads: no pause
+            self.queue().add("x", "Mod X", "1", "full", "x.iro")
+            self.app.play()
+            self.settle()
+            self.assertIn("Mod 01 needs Mod X, which is queued for download.", self.texts())
+
+    # ---- the tab strip ------------------------------------------------------------------------
+
+    def test_the_tabs_collapse_to_a_pill_only_when_they_do_not_fit(self):
+        window = self.app
+        window.fit_tabs(window.win.get_allocated_width() * 4, 20)
+        self.assertTrue(window.tab_scroller.get_visible())
+        self.assertFalse(window.pill_slot.get_visible())
+        window.fit_tabs(300, 20)
+        self.assertFalse(window.tab_scroller.get_visible())
+        self.assertTrue(window.pill_slot.get_visible())
+        self.assertTrue(window.title_holder.get_visible())
+
+    def collapse(self):
+        """Make the tab strip too wide for any window, so every layout shows the pill."""
+        patcher = mock.patch.object(ui_gtk.Window, "TAB_SPACING", 600)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.app.relayout()
+        self.settle()
+        self.assertTrue(self.app.pill_slot.get_visible())
+
+    def test_the_pill_names_the_current_tab_and_lists_them_all(self):
+        self.collapse()
+        self.press("next_tab")  # Downloads
+        names = [w.get_text() for w in self.app.tab_pill.get_child().get_children()]
+        self.assertEqual(names, ["Downloads", "▾"])
+        self.app.tab_pill.clicked()
+        self.settle()
+        self.assertIsNotNone(self.app.popup)
+        self.assertEqual(self.control_keys(), ["tab/%s" % n for n in self.app.tab_names()])
+        self.assertEqual(self.focus(), "tab/Downloads")
+        self.assertIn("✓", self.texts())
+        self.press("down", "activate")  # Manage
+        self.assertIsNone(self.app.popup)
+        self.assertEqual(self.app.page_key, "menu/Manage")
+
+    def test_up_from_the_top_of_a_page_reaches_the_pill_and_down_leaves_it(self):
+        self.collapse()
+        self.assertEqual(self.focus(), "Play with mods")
+        self.press("up")
+        self.assertIs(self.app.win.get_focus(), self.app.tab_pill)
+        self.press("activate")
+        self.assertIsNotNone(self.app.popup)
+        self.press("cancel")
+        self.assertIsNone(self.app.popup)
+        self.assertIs(self.app.win.get_focus(), self.app.tab_pill)
+        self.press("down")
+        self.assertEqual(self.focus(), "Play with mods")
+
+    def test_side_by_side_tabs_are_not_a_pill_for_up(self):
+        self.app.fit_tabs(self.app.win.get_allocated_width() * 4, 20)
+        self.press("up")
+        self.assertEqual(self.focus(), "Play with mods")
+
+    def test_the_pill_shows_a_badge_when_another_tab_has_one(self):
+        self.add_download("a")
+        self.collapse()
+        texts = [w.get_text() for w in self.app.tab_pill.get_child().get_children()]
+        self.assertEqual(texts, ["Play", "1", "▾"])
 
 
 # A 1x1 GIF.

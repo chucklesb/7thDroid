@@ -29,7 +29,7 @@ from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 import ui_gtk  # noqa: E402
 import ui_model  # noqa: E402
-from manager import (catalog, catalog_store, controls, download, install, paths, prefs,
+from manager import (catalog, catalog_store, controls, dlqueue, install, paths, prefs,
                      workshop)  # noqa: E402
 from manager.model import OptionValue  # noqa: E402
 from ui_gtk import label, styled  # noqa: E402
@@ -43,6 +43,11 @@ CATALOG_BATCH = 60
 # How long typing in the catalog search rests before the list follows it.
 SEARCH_PAUSE_MS = 300
 
+
+# Tasks that change the library, the game install or FFNx: they wait while mods are downloading.
+# `--play` is not one of them (the Play page asks instead); backups, logs and the Steam shortcut
+# touch neither the library nor the catalogs.
+QUEUE_GATED_TASKS = ("--install", "--install-ffnx", "--update-ffnx", "--restore", "--uninstall")
 
 # The general options kept in settings.xml: (name, title, detail)
 GENERAL_OPTIONS = (
@@ -117,11 +122,13 @@ class App(ui_gtk.Window):
         self.catalog_fetching = 0
         self.catalog_generation = 0
         self.catalog_next = None
-        self.auto_update_queue = []
-        self.auto_update_failed = set()
         self.control_edit = None
-        self.download = None
-        self.download_widgets = None
+        self.dlq = None  # the download queue and its runner, made when the library is known
+        self.dlq_runner = None
+        self.dlq_compat = None
+        self.dlq_refresh = False  # a page refresh is waiting for the GTK thread
+        self.dl_widgets = {}  # item id -> the widgets of its row on the Downloads tab
+        self.catalog_button = None  # (mod id, button) of the catalog page on screen
         self.fifo_dir = tempfile.mkdtemp(prefix="7thdroid-app-")
         request = os.path.join(self.fifo_dir, "req")
         reply = os.path.join(self.fifo_dir, "resp")
@@ -168,9 +175,11 @@ class App(ui_gtk.Window):
     def start_task(self, args, on_success=None, on_failure=None):
         if self.task is not None:
             return
-        if self.download is not None or self.catalog_refreshing:
-            self.show_message("Busy", "Wait for the download or catalog refresh to finish first.",
+        if self.catalog_refreshing:
+            self.show_message("Busy", "Wait for the catalog refresh to finish first.",
                               save_logs=False)
+            return
+        if args and args[0] in QUEUE_GATED_TASKS and self.queue_busy():
             return
         self.drain_replies()
         env = dict(os.environ)
@@ -347,6 +356,8 @@ class App(ui_gtk.Window):
         self.show_menu(self.menu_tab)
 
     def quit(self):
+        if self.dlq_runner is not None:
+            self.dlq_runner.stop_for_quit(4)  # a download pauses and carries on next time
         self.win.destroy()
         shutil.rmtree(self.fifo_dir, ignore_errors=True)
         Gtk.main_quit()
@@ -355,9 +366,12 @@ class App(ui_gtk.Window):
         leave = self.button("Exit 7thDroid", self.quit, primary=True)
         stay = self.button("Stay", lambda: self.show_menu(self.menu_tab or 0))
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        page.pack_start(self.column(label("Exit 7thDroid?", "page-title"),
-                                    label("Saves and mods are kept; only the window closes.", "muted")),
-                        True, True, 0)
+        lines = [label("Exit 7thDroid?", "page-title"),
+                 label("Saves and mods are kept; only the window closes.", "muted")]
+        queue = self.queue()
+        if queue is not None and queue.active():
+            lines.append(label("Downloads in progress pause and continue next time.", "muted"))
+        page.pack_start(self.column(*lines), True, True, 0)
         page.pack_start(self.column(self.buttons(leave, stay), scroll=False), False, False, 0)
         self.show(page, title=APP_NAME, focus=stay)
         self.on_cancel = lambda: self.show_menu(self.menu_tab or 0)
@@ -584,10 +598,11 @@ class App(ui_gtk.Window):
 
     def tab_names(self):
         if self.status.get("installed"):
-            return ["Play", "Manage", "Settings", "Logs"]
+            return ["Play", "Downloads", "Manage", "Settings", "Logs"]
         return ["Install", "Logs"]
 
-    def show_menu(self, index=None):
+    def show_menu(self, index=None, focus_key=None):
+        """The tab INDEX of the menu. FOCUS_KEY selects a control by its key (after an action)."""
         if not self.status.get("installed"):
             self.show_setup()
             return
@@ -605,7 +620,8 @@ class App(ui_gtk.Window):
 
         content = getattr(self, "tab_" + name.lower())(keep)
         self.show(self.column(*content), tabs=names, tab_index=index, on_tab=self.show_menu,
-                  title=APP_NAME, key="menu/" + name)
+                  title=APP_NAME, key="menu/" + name, badges=self.tab_badges(),
+                  focus=self.find_control(content, focus_key))
         self.on_cancel = self.confirm_quit
 
     def menu_row(self, keep, text, callback, detail=None):
@@ -1024,7 +1040,8 @@ class App(ui_gtk.Window):
 
     def auto_import(self):
         """Add mods found in the library folder, when that option is on. Returns what happened."""
-        if not self.status.get("installed") or self.download is not None:
+        queue = self.queue()
+        if not self.status.get("installed") or (queue is not None and queue.installing()):
             return None
         try:
             shop = self.shop()
@@ -1630,8 +1647,9 @@ class App(ui_gtk.Window):
         self.on_cancel = self.show_installed
 
     def import_mod(self, path):
-        if self.download is not None or self.catalog_refreshing:
-            self.show_message("Busy", "Wait for the current download or catalog refresh to finish.",
+        queue = self.queue()
+        if self.catalog_refreshing or (queue is not None and queue.installing()):
+            self.show_message("Busy", "Wait for the current install or catalog refresh to finish.",
                               save_logs=False)
             return
         name = os.path.basename(path.rstrip("/\\")) or path
@@ -1716,15 +1734,9 @@ class App(ui_gtk.Window):
             return
         installed = {record.mod_id.strip().casefold(): record
                      for record in library.items}
-        if self.download is None and not self.catalog_refreshing:
-            pending = [mod.id for mod in catalog_store.auto_update_candidates(merged.mods, installed)
-                       if mod.id.casefold() not in {entry.casefold()
-                                                    for entry in self.auto_update_queue}
-                       and mod.id.casefold() not in self.auto_update_failed]
-            if pending:
-                self.auto_update_queue.extend(pending)
-                self.start_install(self.auto_update_queue.pop(0), automatic=True)
-                return
+        if not self.catalog_refreshing:
+            self.queue_auto_updates(catalog_store.auto_update_candidates(merged.mods, installed),
+                                    installed)
         def fill_results(box):
             """The part of the page that follows the search: the count, the filter summary and the
             rows. It is swapped in place as the search changes, so the keyboard stays open."""
@@ -1978,7 +1990,11 @@ class App(ui_gtk.Window):
             self.show_catalogs()
             return
         installed = self._installed_record(mod.id)
+        queue = self.queue()
+        queued = queue.for_mod(mod.id) if queue is not None else None
+        waiting = self._waiting(mod.id)
         missing = self._missing_requirements(mod)
+        self.catalog_button = None
         # Beside the preview (or under it): what the mod is, what it needs, and what to do.
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=self.px(10))
         summary = " · ".join([mod.author or "unknown author", mod.category or "Unknown category",
@@ -1986,13 +2002,27 @@ class App(ui_gtk.Window):
         side.pack_start(label(summary, "summary"), False, False, 0)
         if missing:
             side.pack_start(self.text_card("\n".join(
-                "This mod needs %s, which is not installed." % entry for entry in missing)),
-                False, False, 0)
+                ("This mod needs %s, which is queued for download." if is_queued
+                 else "This mod needs %s, which is not installed.") % description
+                for description, _mod_id, is_queued in missing)), False, False, 0)
+        if queued is not None and queued.state == dlqueue.FAILED:
+            side.pack_start(self.text_card("The last download failed: %s" % (
+                queued.error or "unknown error")), False, False, 0)
         newer = installed is None or installed.version < mod.latest.version
-        if newer:
+        if newer and waiting:
+            button = self.button(self.queued_button_text(queued), self.go_to_downloads,
+                                 primary=True, key="install")
+            self.catalog_button = (mod.id, button)
+            side.pack_start(button, False, False, 0)
+        elif newer:
             side.pack_start(self.button(
                 "Update to v%s" % mod.latest.version if installed else "Install",
                 lambda: self.start_install(mod.id), primary=True, key="install"), False, False, 0)
+            if [needed for needed in self.required_mods(mod) if not self._waiting(needed.id)]:
+                side.pack_start(self.button(
+                    "Install with required mods",
+                    lambda: self.start_install(mod.id, with_requirements=True),
+                    key="install-with-requirements"), False, False, 0)
         if installed is not None:
             if not newer:
                 side.pack_start(label("Installed v%s; there is no newer version in the catalog."
@@ -2042,6 +2072,8 @@ class App(ui_gtk.Window):
         return True
 
     def _missing_requirements(self, mod):
+        """(description, mod id, queued) for each requirement that is not installed; QUEUED is true
+        when its download is waiting, running or paused."""
         try:
             library = self.shop().load_library()
         except (KeyError, workshop.WorkshopError):
@@ -2049,8 +2081,15 @@ class App(ui_gtk.Window):
         missing = []
         for requirement in mod.requirements:
             if library is None or library.get(requirement.mod_id) is None:
-                missing.append(requirement.description or requirement.mod_id)
+                missing.append((requirement.description or requirement.mod_id, requirement.mod_id,
+                                self._waiting(requirement.mod_id)))
         return missing
+
+    def _waiting(self, mod_id):
+        """True when MOD_ID is in the download queue and still to come (queued, running or paused)."""
+        queue = self.queue()
+        item = queue.for_mod(mod_id) if queue is not None else None
+        return item is not None and item.state in dlqueue.ACTIVE + (dlqueue.PAUSED,)
 
     def _load_preview(self, url, preview):
         def worker():
@@ -2063,207 +2102,324 @@ class App(ui_gtk.Window):
 
     # ---- downloads --------------------------------------------------------------------------
 
-    def start_install(self, mod_id, automatic=False):
+    def queue(self):
+        """The download queue of this install's mod library, or None before there is one."""
+        if not self.status.get("installed") or not self.status.get("compatdata"):
+            return None
+        if self.dlq is not None and self.dlq_compat == self.status["compatdata"]:
+            return self.dlq
+        try:
+            folder = self.shop().library_folder()
+        except (KeyError, workshop.WorkshopError):
+            return None
+        if not folder:
+            return None
+        if self.dlq_runner is not None:
+            self.dlq_runner.stop_for_quit(2)  # the old library's download stops first
+        self.dlq = dlqueue.Queue(folder, on_change=lambda: GLib.idle_add(self.queue_changed),
+                                 on_progress=lambda item_id: GLib.idle_add(self.queue_progress, item_id))
+        self.dlq_compat = self.status["compatdata"]
+        self.dlq_runner = dlqueue.Runner(self.dlq, self._catalog_mod,
+                                         lambda: workshop.Workshop(self.status["compatdata"]).load())
+        if self.dlq.load_note:
+            self.startup_note = "\n".join(filter(None, (self.startup_note, self.dlq.load_note)))
+        if self.dlq.counts()["queued"]:
+            self.dlq_runner.kick()
+        return self.dlq
+
+    def _catalog_mod(self, mod_id):
+        """The catalog's mod, read on the download thread (the cache is already loaded)."""
+        return self.catalog_cache().mod(mod_id)
+
+    def queue_busy_message(self):
+        return ("Mods are being downloaded. Pause or cancel them on the Downloads tab, or wait for "
+                "them to finish, then try again.")
+
+    def queue_busy(self):
+        """Tell the user why a task must wait, and return True, when the queue has work to do."""
+        queue = self.queue()
+        if queue is None or not queue.active():
+            return False
+        self.show_message("Downloads in progress", self.queue_busy_message(), save_logs=False)
+        return True
+
+    def tab_badges(self):
+        queue = self.queue()
+        badge = ui_model.downloads_badge(queue.counts()) if queue is not None else ""
+        return {"Downloads": badge} if badge else {}
+
+    def queue_changed(self):
+        """A download changed state (on the GTK thread): refresh what shows it."""
+        if self.dlq_refresh:
+            return False
+        self.dlq_refresh = True
+        GLib.idle_add(self._queue_refresh)
+        return False
+
+    def _queue_refresh(self):
+        self.dlq_refresh = False
+        if not self.status.get("installed"):
+            return False
+        self.update_tab_badges(self.tab_badges())
+        if self.popup is not None or self.keyboard.is_open() or self.task is not None:
+            return False
+        if self.page_key == "menu/Downloads":
+            self.show_menu(self.menu_tab)
+        elif self.page_key and self.page_key.startswith("catalog-mod/"):
+            self.show_catalog_mod(self.page_key.split("/", 1)[1])
+        return False
+
+    def queue_progress(self, item_id):
+        """Move a running download's bar and its catalog button without rebuilding the page."""
+        queue = self.queue()
+        item = queue.get(item_id) if queue is not None else None
+        if item is None:
+            return False
+        widgets = self.dl_widgets.get(item_id)
+        if widgets is not None and widgets["bar"].get_mapped():
+            self.fill_progress(widgets["bar"], item)
+            widgets["detail"].set_text(self.download_detail(item))
+        if self.catalog_button is not None and self.catalog_button[0].casefold() == item.mod_id.casefold():
+            self.catalog_button[1].set_label(self.queued_button_text(item))
+        return False
+
+    @staticmethod
+    def fill_progress(bar, item):
+        bar.set_fraction(min(max(item.done / item.total, 0.0), 1.0) if item.total else 0.0)
+        if item.total:
+            bar.set_text("%s / %s" % (ui_gtk.human_size(item.done), ui_gtk.human_size(item.total)))
+        else:
+            bar.set_text(ui_gtk.human_size(item.done) if item.done else "")
+
+    def queue_mod(self, mod, installed=None):
+        """Put MOD's install or update in the queue. Returns (item, added); raises QueueError."""
+        queue = self.queue()
+        if queue is None:
+            raise dlqueue.QueueError("No mod library folder is set.")
+        kind, filename = dlqueue.describe(mod, installed)
+        item, added = queue.add(mod.id, mod.name or mod.id, mod.latest.version, kind, filename)
+        if added:
+            self.dlq_runner.kick()
+        return item, added
+
+    def queue_auto_updates(self, candidates, installed):
+        """Queue the updates of mods set to install updates, unless the last try failed or was
+        cancelled (clearing it from the Downloads tab asks again)."""
+        queue = self.queue()
+        if queue is None:
+            return
+        for mod in candidates:
+            last = queue.for_mod(mod.id)
+            if last is not None and last.state in (dlqueue.FAILED, dlqueue.CANCELLED):
+                continue
+            if not catalog.download_links(mod.latest.links):
+                continue
+            try:
+                self.queue_mod(mod, installed.get(mod.id.strip().casefold()))
+            except dlqueue.QueueError:
+                return
+
+    def start_install(self, mod_id, with_requirements=False):
+        """Queue a catalog mod (and, when asked, the catalog mods it needs first)."""
         if self.catalog_refreshing:
             self.show_message("Catalogs are refreshing",
                               "Wait for the catalog refresh to finish first.", save_logs=False)
             return
-        if self.download is not None:
-            self.show_message("A download is running",
-                              "Wait for the current download to finish or cancel it first.",
-                              save_logs=False)
-            return
-        store = self.catalog_cache()
-        mod = store.mod(mod_id)
+        mod = self.catalog_cache().mod(mod_id)
         if mod is None:
             self.show_catalogs()
             return
-        installed = self._installed_record(mod.id)
-        patch = None
-        if (installed is not None and installed.version < mod.latest.version
-                and (installed.location or "").lower().endswith(".iro")):
-            patch = install.find_update_patch(mod, installed.version)
-        if patch is not None:
-            links = catalog.download_links([patch.link])
-            expected = patch.download_size
-            phase = "Downloading patch"
-        else:
-            links = catalog.download_links(mod.latest.links)
-            expected = mod.latest.download_size
-            phase = "Downloading"
-        if not links:
-            self.show_message("No download link",
-                              "%s has no HTTP or Google Drive download link in the catalog."
-                              % (mod.name or mod.id))
-            return
-        state = {"mod": mod, "cancel": threading.Event(), "done": 0,
-                 "total": expected or 0, "phase": phase, "patch": patch,
-                 "expected": expected or 0, "auto": automatic}
-        self.download = state
-        self.show_download_page()
-        threading.Thread(target=self._download_worker, args=(mod, links, state),
-                         daemon=True).start()
-
-    def _download_worker(self, mod, links, state):
+        chain = self.required_mods(mod) if with_requirements else []
+        for entry in chain + [mod]:
+            if not catalog.download_links(entry.latest.links):
+                self.show_message("No download link",
+                                  "%s has no HTTP or Google Drive download link in the catalog."
+                                  % (entry.name or entry.id))
+                return
         try:
-            shop = workshop.Workshop(self.status["compatdata"]).load()
-            folder = shop.library_folder()
-            if not folder:
-                raise download.DownloadError("No mod library folder is set.")
-            filename = install.downloaded_name(mod, mod.latest.version)
-            if state.get("patch") is not None:
-                filename = os.path.splitext(filename)[0] + ".irop"
-            last = [0.0]
-
-            def report(done, total):
-                state["done"] = done
-                if total:
-                    state["total"] = total
-                now = time.monotonic()
-                if now - last[0] >= 0.1:
-                    last[0] = now
-                    GLib.idle_add(self._refresh_download_page)
-
-            path = download.download_to_temp(
-                folder, filename, links, expected_size=state.get("expected") or 0,
-                progress=report, cancel=state["cancel"].is_set)
-            if state["cancel"].is_set():
-                raise download.Cancelled("The download was cancelled.")
-            state["phase"] = "Installing"
-            GLib.idle_add(self._refresh_download_page)
-            if state.get("patch") is not None:
-                try:
-                    result = install.Installer(shop).apply_patch_update(mod, path)
-                    result.warnings.append("Updated with a patch.")
-                except Exception as patch_error:
-                    state["phase"] = "Downloading the full update"
-                    state["total"] = mod.latest.download_size or 0
-                    state["done"] = 0
-                    GLib.idle_add(self._refresh_download_page)
-                    full = install.downloaded_name(mod, mod.latest.version)
-                    full_links = catalog.download_links(mod.latest.links)
-                    if not full_links:
-                        raise download.DownloadError(
-                            "The patch failed (%s) and the catalog has no full download."
-                            % patch_error)
-                    full_path = download.download_to_temp(
-                        folder, full, full_links, expected_size=mod.latest.download_size,
-                        progress=report, cancel=state["cancel"].is_set)
-                    if state["cancel"].is_set():
-                        raise download.Cancelled("The download was cancelled.")
-                    state["phase"] = "Installing"
-                    GLib.idle_add(self._refresh_download_page)
-                    result = install.Installer(shop).install_download(mod, full_path)
-                    result.warnings.append(
-                        "The patch could not be applied, so the full version was installed.")
-                finally:
-                    try:
-                        os.unlink(path)
-                    except OSError:
-                        pass
-            else:
-                result = install.Installer(shop).install_download(mod, path)
-        except download.Cancelled:
-            GLib.idle_add(self._download_finished, None, None, True)
-        except Exception as e:
-            GLib.idle_add(self._download_finished, None, str(e))
-        else:
-            GLib.idle_add(self._download_finished, result, None)
-
-    def show_download_page(self):
-        state = self.download
-        if state is None:
-            self.show_catalogs()
+            for entry in chain + [mod]:
+                self.queue_mod(entry, self._installed_record(entry.id))
+        except dlqueue.QueueError as e:
+            self.show_message("Could not queue the download", str(e))
             return
-        mod = state["mod"]
-        bar = Gtk.ProgressBar()
-        bar.set_show_text(True)
-        status = label("Starting…", "muted")
-        cancel = self.button("Cancel download", self.cancel_download)
-        self.download_widgets = {"bar": bar, "status": status, "cancel": cancel}
-        content = [label(mod.name or mod.id, "page-title"),
-                   label("Version %s" % mod.latest.version, "muted"),
-                   bar, status, cancel]
-        self.page_with_back("Downloading", content, back_text="← Back to catalogs",
-                            back=self.show_catalogs)
-        self.on_cancel = self.show_catalogs
-        self._refresh_download_page()
+        self.show_catalog_mod(mod.id)
 
-    def _refresh_download_page(self):
-        state = self.download
-        widgets = self.download_widgets
-        if state is None or widgets is None:
-            return False
-        done, total = state["done"], state["total"]
-        fraction = (done / total) if total else 0.0
-        widgets["bar"].set_fraction(min(max(fraction, 0.0), 1.0))
-        if total:
-            widgets["bar"].set_text("%s / %s" % (ui_gtk.human_size(done),
-                                                 ui_gtk.human_size(total)))
+    def required_mods(self, mod):
+        """The catalog mods MOD needs that are not installed, those they need first, without
+        repeats. A requirement that is not in any catalog is left out."""
+        found, seen = [], {mod.id.casefold()}
+
+        def visit(wanted):
+            for requirement in wanted.requirements:
+                key = requirement.mod_id.casefold()
+                if not key or key in seen:
+                    continue
+                seen.add(key)
+                if self._installed_record(requirement.mod_id) is not None:
+                    continue
+                needed = self.catalog_cache().mod(requirement.mod_id)
+                if needed is None:
+                    continue
+                visit(needed)
+                found.append(needed)
+
+        visit(mod)
+        return found
+
+    def go_to_downloads(self):
+        names = self.tab_names()
+        self.show_menu(names.index("Downloads") if "Downloads" in names else None)
+
+    STATE_TEXT = {dlqueue.QUEUED: "Queued", dlqueue.DOWNLOADING: "Downloading",
+                  dlqueue.INSTALLING: "Installing", dlqueue.PAUSED: "Paused",
+                  dlqueue.FAILED: "Failed", dlqueue.CANCELLED: "Cancelled", dlqueue.DONE: "Installed"}
+
+    def download_detail(self, item):
+        """The line under an item's name: version and what it is doing."""
+        request = self.queue().requested(item.id) if self.queue() is not None else None
+        if item.state == dlqueue.DOWNLOADING and request:
+            state = "Pausing…" if request == "pause" else "Cancelling…"
+        elif item.state == dlqueue.DOWNLOADING and item.kind == "patch":
+            state = "Downloading patch"
         else:
-            widgets["bar"].set_text(ui_gtk.human_size(done))
-        widgets["status"].set_text(state["phase"])
-        widgets["cancel"].set_sensitive(not state["cancel"].is_set()
-                                        and state["phase"].startswith("Download"))
-        return False
+            state = self.STATE_TEXT[item.state]
+        parts = ["v%s" % item.version, state]
+        if item.state == dlqueue.FAILED and item.error:
+            parts.append(item.error)
+        return " · ".join(parts)
 
-    def cancel_download(self):
-        state = self.download
-        if state is None:
+    def queued_button_text(self, item):
+        """The catalog page's button for a mod that is in the queue."""
+        if item.state == dlqueue.DOWNLOADING and item.total:
+            state = "Downloading %d%%" % min(100, int(100 * item.done / item.total))
+        else:
+            state = self.STATE_TEXT[item.state]
+        return "%s · View downloads" % state
+
+    def tab_downloads(self, keep):
+        content = self.downloads_section(keep)
+        content.append(self.menu_row(keep, "Browse catalogs", self.show_catalogs, self.catalog_detail()))
+        return content
+
+    def downloads_section(self, keep=None):
+        """The queue's rows and its footer, for the Downloads tab (or a screen that embeds them)."""
+        queue = self.queue()
+        self.dl_widgets = {}
+        if queue is None:
+            return [label("Downloads need a mod library folder, which is set up with the game "
+                          "install.", "muted")]
+        items = queue.items()
+        if not items:
+            return [label("No downloads", "page-title"),
+                    label("Mods you install from the catalogs wait here, and carry on after the "
+                          "app is closed.", "muted")]
+        movable = [item.id for item in items if item.state in dlqueue.MOVABLE]
+        content = [self.download_row(queue, item, movable) for item in items]
+        if any(item.state in dlqueue.FINISHED for item in items):
+            content.append(self.buttons(self.button("Clear finished", self.clear_finished,
+                                                    key="download/clear")))
+        return content
+
+    def download_row(self, queue, item, movable):
+        card = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=self.px(10)), "card")
+        detail = label(self.download_detail(item), "row-detail")
+        texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        texts.pack_start(label(item.name, "row-title"), False, False, 0)
+        texts.pack_start(detail, False, False, 0)
+        if item.note and item.state == dlqueue.DONE:
+            texts.pack_start(label(item.note, "row-detail"), False, False, 0)
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=self.px(8))
+        head.pack_start(texts, True, True, 0)
+        if item.state in dlqueue.MOVABLE:
+            position = movable.index(item.id)
+            up = self.button("▲", lambda i=item: self.move_download(i.id, -1), key="download/%s/up" % item.id)
+            down = self.button("▼", lambda i=item: self.move_download(i.id, 1),
+                               key="download/%s/down" % item.id)
+            up.set_sensitive(position > 0)
+            down.set_sensitive(position < len(movable) - 1)
+            up.set_tooltip_text("Download earlier")
+            down.set_tooltip_text("Download later")
+            for arrow in (up, down):
+                styled(arrow, "arrow")
+                arrow.set_valign(Gtk.Align.CENTER)
+                head.pack_start(arrow, False, False, 0)
+        card.pack_start(head, False, False, 0)
+        if item.state in (dlqueue.DOWNLOADING, dlqueue.INSTALLING, dlqueue.PAUSED):
+            bar = Gtk.ProgressBar()
+            bar.set_show_text(True)
+            self.fill_progress(bar, item)
+            if item.state == dlqueue.INSTALLING:
+                bar.set_fraction(1.0)
+                bar.set_text("")
+            card.pack_start(bar, False, False, 0)
+            self.dl_widgets[item.id] = {"bar": bar, "detail": detail}
+        card.pack_start(self.buttons(*self.download_buttons(queue, item)), False, False, 0)
+        card.grouped = False
+        return card
+
+    def download_buttons(self, queue, item):
+        def act(name, callback, focus=None):
+            return self.button(name, lambda: callback(item.id), key="download/%s/%s" % (item.id, name.lower()))
+
+        pending = queue.requested(item.id) is not None
+        if item.state in (dlqueue.QUEUED, dlqueue.DOWNLOADING):
+            pause, cancel = act("Pause", self.pause_download), act("Cancel", self.cancel_download)
+            pause.set_sensitive(not pending)
+            cancel.set_sensitive(queue.requested(item.id) != "cancel")
+            return [pause, cancel]
+        if item.state == dlqueue.PAUSED:
+            return [act("Resume", self.resume_download), act("Cancel", self.cancel_download)]
+        if item.state in (dlqueue.FAILED, dlqueue.CANCELLED):
+            return [act("Retry", self.retry_download), act("Clear", self.clear_download)]
+        if item.state == dlqueue.INSTALLING:
+            cancel = act("Cancel", self.cancel_download)
+            cancel.set_sensitive(False)
+            return [cancel]
+        return []
+
+    def downloads_changed(self, focus_key=None):
+        """Show the Downloads tab again after the user's action, selecting FOCUS_KEY."""
+        if self.page_key == "menu/Downloads":
+            self.show_menu(self.menu_tab, focus_key=focus_key)
+
+    def pause_download(self, item_id):
+        self.queue().pause(item_id)
+        self.downloads_changed("download/%s/resume" % item_id)
+
+    def resume_download(self, item_id):
+        if self.queue().resume(item_id):
+            self.dlq_runner.kick()
+        self.downloads_changed("download/%s/pause" % item_id)
+
+    def cancel_download(self, item_id):
+        self.queue().cancel(item_id)
+        self.downloads_changed()
+
+    def retry_download(self, item_id):
+        if self.queue().retry(item_id):
+            self.dlq_runner.kick()
+        self.downloads_changed("download/%s/pause" % item_id)
+
+    def clear_download(self, item_id):
+        self.queue().remove(item_id)
+        self.downloads_changed()
+
+    def clear_finished(self):
+        self.queue().clear_finished()
+        self.downloads_changed()
+
+    def move_download(self, item_id, direction):
+        """▲ or ▼ on the Downloads tab: the selection stays on the moved item's arrow, or on its
+        other arrow once it reaches the top or the bottom of the movable items."""
+        queue = self.queue()
+        if queue.move(item_id, direction) is None:
             return
-        state["cancel"].set()
-        state["phase"] = "Cancelling…"
-        if self.download_widgets is not None:
-            self.download_widgets["status"].set_text(state["phase"])
-            self.download_widgets["cancel"].set_sensitive(False)
-
-    def _download_finished(self, result, error, cancelled=False):
-        state = self.download
-        self.download = None
-        self.download_widgets = None
-        if state is None:
-            return False
-        if state.get("auto") and self.auto_update_queue and error is None and not cancelled:
-            next_id = self.auto_update_queue.pop(0)
-            self.start_install(next_id, automatic=True)
-            return False
-        if error or cancelled:
-            self.auto_update_queue = []
-        self.auto_update_failed = set()
-        mod = state["mod"]
-        name = mod.name or mod.id
-        if cancelled:
-            done = self.button("Back to catalogs", self.show_catalogs, primary=True)
-            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            page.pack_start(self.column(label("Download cancelled", "page-title"),
-                                        self.text_card("Nothing was added to the library.")),
-                            True, True, 0)
-            page.pack_start(self.column(self.buttons(done), scroll=False), False, False, 0)
-            self.show(page, title="Download", focus=done)
-            self.on_cancel = self.show_catalogs
-            return False
-        content = [label(name, "page-title")]
-        if error:
-            self.error_page("%s was not installed" % name,
-                            "%s\n\nThe library and profile are unchanged." % error,
-                            back=self.show_catalogs, back_text="← Back to catalogs")
-            return False
-        else:
-            lines = ["Installed v%s." % result.version]
-            if result.updated:
-                lines.append("The previous version was replaced.")
-            if result.pending_delete:
-                lines.append("Still in use, so these files will be deleted later: %s."
-                             % ", ".join(result.pending_delete))
-            content.append(self.text_card("\n".join(lines)))
-            if result.warnings:
-                content.append(self.text_card("\n".join(result.warnings)))
-            content.append(self.buttons(
-                self.button("Installed mods", self.show_installed, primary=True),
-                self.button("Back to catalogs", self.show_catalogs)))
-        self.show(self.column(*content), title="Download")
-        self.on_cancel = self.show_catalogs
-        return False
+        movable = [item.id for item in queue.items() if item.state in dlqueue.MOVABLE]
+        position = movable.index(item_id)
+        side = "up" if direction < 0 else "down"
+        if (direction < 0 and position == 0) or (direction > 0 and position == len(movable) - 1):
+            side = "down" if direction < 0 else "up"
+        self.downloads_changed("download/%s/%s" % (item_id, side))
 
     # ---- subscriptions ----------------------------------------------------------------------
 
@@ -2400,10 +2556,12 @@ class App(ui_gtk.Window):
                 self.show_setup(note="A catalog fetch is already running. You can skip it and "
                                      "try again when it finishes.")
             return
-        if self.download is not None:
-            self.show_message("A download is running",
-                              "Wait for the current download to finish or cancel it first.",
-                              save_logs=False)
+        queue = self.queue()
+        if queue is not None and queue.active():
+            if setup:
+                self.show_setup(note=self.queue_busy_message())
+            else:
+                self.queue_busy()
             return
         self.refresh()
         if not self.status.get("installed"):
@@ -2500,8 +2658,63 @@ class App(ui_gtk.Window):
         """Start FF7. Its window covers the app; the menu returns when the game exits."""
         if self.task is not None:
             return
+        queue = self.queue()
+        if not vanilla and queue is not None:
+            if queue.installing():
+                self.show_message("A mod is being installed", "Try again in a moment.",
+                                  save_logs=False)
+                return
+            downloads = queue.counts()["active"]
+            problems = self.launch_problem_lines(queue)
+            if downloads or problems:
+                self.show_play_check(downloads, problems)
+                return
+        self.start_play(vanilla)
+
+    def start_play(self, vanilla=False):
         self.startup_note = None
         self.start_task(["--play"] + (["--vanilla"] if vanilla else []), on_success=self.after_play)
+
+    def launch_problem_lines(self, queue):
+        """What is wrong with the active mods, one sentence each. A requirement whose download is
+        queued or running reads as such."""
+        try:
+            entries = self.shop().launch_problem_entries()
+        except (KeyError, workshop.WorkshopError):
+            return []
+        lines = []
+        for entry in entries:
+            item = queue.for_mod(entry["other_id"])
+            if entry["kind"] == "missing" and item is not None and item.state in dlqueue.ACTIVE:
+                lines.append("%s needs %s, which is queued for download." % (entry["name"], entry["needed"]))
+            else:
+                lines.append(entry["text"])
+        return list(dict.fromkeys(lines))
+
+    def show_play_check(self, downloads, problems):
+        """Ask before playing while downloads are still to come or active mods have problems."""
+        back = lambda: self.show_menu(self.menu_tab or 0)  # noqa: E731
+        content = [label("Play with mods?", "page-title")]
+        if downloads:
+            content.append(self.text_card(
+                "%d download%s still in progress. Mods that finish after the game starts are not "
+                "in this session." % (downloads, " is" if downloads == 1 else "s are")))
+        if problems:
+            content += [self.section("Mod problems"),
+                        self.group([self.info_row(line) for line in problems])]
+        go = self.button("Play anyway", lambda: self.start_play(False), primary=True)
+        pause = None
+        if downloads:
+            def pause_and_play():
+                self.queue().pause_all()
+                self.start_play(False)
+            pause = self.button("Pause downloads and play", pause_and_play)
+        cancel = self.button("Cancel", back)
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.pack_start(self.column(*content), True, True, 0)
+        page.pack_start(self.column(self.buttons(go, pause, cancel), scroll=False), False, False, 0)
+        self.show(page, title="Play", focus=go)
+        self.on_cancel = back
 
     def after_play(self):
         self.refresh()

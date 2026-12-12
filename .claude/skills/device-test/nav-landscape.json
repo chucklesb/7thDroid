@@ -2,6 +2,14 @@
 [
 "rb",
 {
+"page": "menu/Downloads",
+"focus": "Browse catalogs",
+"scroll": "=0"
+}
+],
+[
+"rb",
+{
 "page": "menu/Manage",
 "index": 0,
 "scroll": "=0"
@@ -79,7 +87,7 @@
 {
 "popup": false,
 "focus": "renderer_backend",
-"scroll": "@14"
+"scroll": "@15"
 }
 ],
 [
@@ -96,7 +104,7 @@
 {
 "page": "menu/Settings",
 "focus": "renderer_backend",
-"scroll": "@14"
+"scroll": "@15"
 }
 ],
 [
@@ -105,7 +113,7 @@
 [
 "down",
 {
-"scroll": "@22"
+"scroll": "@23"
 }
 ],
 [
@@ -118,20 +126,26 @@
 "up",
 {
 "focus": "ffnx_debug_logging",
-"scroll": "@25"
+"scroll": "@26"
 }
 ],
 [
 "down",
 {
 "focus": "ffnx_debug_logging",
-"scroll": "@25"
+"scroll": "@26"
 }
 ],
 [
 "lb",
 {
 "page": "menu/Manage"
+}
+],
+[
+"lb",
+{
+"page": "menu/Downloads"
 }
 ],
 [

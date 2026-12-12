@@ -16,7 +16,7 @@ LIB = os.path.join(REPO, "lib")
 sys.path.insert(0, LIB)
 
 from manager import catalog, iro, library, package, paths, workshop  # noqa: E402
-from manager.model import (InstalledItem, InstalledVersion, Profile, ProfileItem, ProfileSetting,
+from manager.model import (InstalledItem, InstalledVersion, Profile, ProfileItem, ProfileSetting, Requirement,
                            number)  # noqa: E402
 
 SETTINGS = """<?xml version="1.0" encoding="utf-8"?>
@@ -1186,6 +1186,78 @@ class DependencyParityTest(unittest.TestCase):
         warnings = self.shop().set_mod_active("missing", True)
         self.assertIn("Needs Another mod, which is not installed.", warnings)
         self.assertIn("missing", self.active())
+
+    # ---- the launch check -------------------------------------------------------------------
+
+
+    def activate(self, *mod_ids):
+        """Switch mods on in the profile directly, without the checks set_mod_active makes."""
+        shop = self.shop()
+        profile_file = shop.profile_file()
+        for mod_id in mod_ids:
+            if profile_file.has(mod_id):
+                profile_file.set_active(mod_id, True)
+            else:
+                name = shop.load_library().get(mod_id).mod.name
+                profile_file.add(ProfileItem(mod_id=mod_id, name=name, active=True))
+        profile_file.save()
+
+    def test_nothing_wrong_when_requirements_are_active(self):
+        self.activate("base", "needs")
+        self.assertEqual(self.shop().launch_problems(), [])
+
+    def test_a_requirement_that_is_not_installed(self):
+        self.activate("missing")
+        self.assertEqual(self.shop().launch_problems(),
+                         ["Missing Need needs Another mod, which is not installed."])
+        entry = self.shop().launch_problem_entries()[0]
+        self.assertEqual((entry["kind"], entry["mod_id"], entry["other_id"]),
+                         ("missing", "missing", "not-installed"))
+
+    def test_a_requirement_installed_but_not_active(self):
+        self.activate("needs")
+        self.assertEqual(self.shop().launch_problems(),
+                         ["Needs needs Base, which is installed but not active in this profile."])
+
+    def test_a_version_out_of_range(self):
+        self.activate("needs-v2", "base")
+        self.assertEqual(self.shop().launch_problems(),
+                         ["Needs V2 needs Base version 2.0; 1.0 is installed."])
+
+    def test_an_active_mod_forbidden_by_another(self):
+        self.activate("base", "conflict")
+        problems = self.shop().launch_problem_entries()
+        self.assertEqual([(p["kind"], p["mod_id"], p["other_id"]) for p in problems],
+                         [("conflict", "conflict", "base")])
+        self.assertIn("conflicts with", problems[0]["text"])
+
+    def test_a_forbidden_mod_that_is_not_active_is_fine(self):
+        self.activate("conflict")
+        self.assertEqual(self.shop().launch_problems(), [])
+
+    def test_inactive_mods_are_ignored(self):
+        self.activate("base")
+        self.assertEqual(self.shop().launch_problems(), [])  # needs, missing and conflict are off
+
+    def test_catalog_requirements_count_too(self):
+        record = self.shop().load_library().get("base")
+        record.mod.requirements = [Requirement(mod_id="elsewhere", description="Elsewhere")]
+        self.library.put(record)
+        self.library.save()
+        self.activate("base")
+        self.assertEqual(self.shop().launch_problems(),
+                         ["Base needs Elsewhere, which is not installed."])
+
+    def test_ignoring_compatibility_skips_versions_and_conflicts_only(self):
+        settings = os.path.join(self.workshop_dir, "settings.xml")
+        with open(settings, encoding="utf-8") as f:
+            text = f.read()
+        with open(settings, "w", encoding="utf-8") as f:
+            f.write(text.replace("<GeneralOptions>AutoSortMods</GeneralOptions>",
+                                 "<GeneralOptions>BypassCompatibility</GeneralOptions>"))
+        self.activate("base", "conflict", "needs-v2", "missing")
+        self.assertEqual(self.shop().launch_problems(),
+                         ["Missing Need needs Another mod, which is not installed."])
 
 
 if __name__ == "__main__":
