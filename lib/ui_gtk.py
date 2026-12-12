@@ -384,6 +384,7 @@ class Window:
         self.columns = []
         self.button_boxes = []
         self.media_boxes = []
+        self.lazy_lists = []
         self.page_scroller = None
         self.on_cancel = None
         self.cancelling = False  # a task is being stopped by the app
@@ -608,6 +609,88 @@ class Window:
                 card.pack_start(styled(Gtk.Box(), "divider"), False, False, 0)
             card.pack_start(row, False, False, 0)
         return card
+
+    def lazy_group(self, items, build, loaded, batch, on_built=None):
+        """A group of rows for ITEMS, built as the page is read instead of all at once.
+
+        BUILD(item) makes a row; the first LOADED are made now, then BATCH more whenever the page
+        scrolls within a few screens of the end of what is built (ui_scroll.wants_more), so a long
+        list shows no seam and a row already on screen is never rebuilt. ON_BUILT(count) hears how
+        many rows exist after each batch.
+        """
+        card = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "group")
+        state = {"built": 0, "idle": None, "adjustment": None, "then": None}
+
+        def add(count):
+            end = min(len(items), state["built"] + count)
+            fresh = []
+            while state["built"] < end:
+                if state["built"]:
+                    divider = styled(Gtk.Box(), "divider")
+                    card.pack_start(divider, False, False, 0)
+                    fresh.append(divider)
+                row = build(items[state["built"]])
+                card.pack_start(row, False, False, 0)
+                fresh.append(row)
+                state["built"] += 1
+            if on_built is not None:
+                on_built(state["built"])
+            return fresh
+
+        def wanted():
+            adjustment = state["adjustment"]
+            return adjustment is not None and card.get_mapped() and ui_scroll.wants_more(
+                adjustment.get_value(), adjustment.get_page_size(), adjustment.get_upper(),
+                len(items) - state["built"])
+
+        def fill():
+            state["idle"] = None
+            if wanted():
+                for widget in add(batch):
+                    widget.show_all()
+                    self._motion_events(widget)
+            return False
+
+        def check(*_):
+            # Not inside the signal: adding rows changes the very adjustment that sent it.
+            if state["idle"] is None and wanted():
+                state["idle"] = GLib.idle_add(fill)
+
+        def mapped(_card):
+            scroller = card.get_ancestor(Gtk.ScrolledWindow)
+            if scroller is None or state["adjustment"] is not None:
+                return
+            state["adjustment"] = scroller.get_vadjustment()
+            state["adjustment"].connect("value-changed", check)
+            state["adjustment"].connect("changed", check)
+            check()
+
+        def allocated(_card, _rectangle):
+            then, state["then"] = state["then"], None
+            if then is not None:
+                GLib.idle_add(lambda: (then(), False)[1])
+
+        def load_more(then):
+            """Build a batch now and call THEN once it has its place; False when all are built."""
+            if state["built"] >= len(items):
+                return False
+            state["then"] = then
+            for widget in add(batch):
+                widget.show_all()
+                self._motion_events(widget)
+            return True
+
+        add(loaded)
+        card.connect("map", mapped)
+        card.connect("size-allocate", allocated)
+        card.load_more = load_more
+        self.lazy_lists.append(card)
+        return card
+
+    def _more_rows(self, root, then):
+        """Build the next rows of a lazy list on ROOT, if it has any left, and call THEN when they
+        are laid out. False when there are none."""
+        return any(card.is_ancestor(root) and card.load_more(then) for card in self.lazy_lists)
 
     def gap(self):
         """Empty space that sets what follows apart from the group above, without a heading."""
@@ -1206,6 +1289,7 @@ class Window:
         self.columns = [w for w in self.columns if w is page or w.is_ancestor(page)]
         self.button_boxes = [w for w in self.button_boxes if w is page or w.is_ancestor(page)]
         self.media_boxes = [w for w in self.media_boxes if w is page or w.is_ancestor(page)]
+        self.lazy_lists = [w for w in self.lazy_lists if w.is_ancestor(page)]
         if self.page_scroller is not None and not (self.page_scroller is page or self.page_scroller.is_ancestor(page)):
             self.page_scroller = None
         self.shown = {"page": page, "scroller": self.page_scroller}
@@ -1551,6 +1635,8 @@ class Window:
         scroller = self._scroller_of(focus)
         j = li + (1 if forward else -1)
         if not 0 <= j < len(lines):
+            if forward and self._more_rows(root, lambda: self.nav(direction)):
+                return  # the list was cut short here: the move goes on once its rows are in
             # The end: content after the last control (or a page of text) still scrolls into view.
             area = scroller or self.shown["scroller"]
             if area is not None and (scroller is not None or not self._visible_lines(lines, area)):

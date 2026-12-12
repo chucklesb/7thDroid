@@ -1,4 +1,4 @@
-"""The fling arithmetic in lib/ui_scroll.py (no GTK needed)."""
+"""The fling and lazy-list arithmetic in lib/ui_scroll.py (no GTK needed)."""
 
 import math
 import os
@@ -92,6 +92,33 @@ class FlingTest(unittest.TestCase):
         self.assertTrue(fling.done)
         self.assertEqual(fling.step(0.1), 0.0)
         self.assertTrue(math.isfinite(fling.speed))
+
+
+class WantsMoreTest(unittest.TestCase):
+    def test_wants_rows_when_the_end_is_near(self):
+        # 600 px page, content 5000 px: the visible bottom at 3400 is 1600 px from the end.
+        self.assertTrue(ui_scroll.wants_more(2800, 600, 5000, 40))
+
+    def test_waits_while_the_end_is_far(self):
+        self.assertFalse(ui_scroll.wants_more(0, 600, 5000, 40))
+
+    def test_threshold_is_ahead_pages_from_the_end(self):
+        # The visible bottom is exactly three pages from the end: far enough, no rows yet.
+        self.assertFalse(ui_scroll.wants_more(1400, 600, 3800, 40))
+        self.assertTrue(ui_scroll.wants_more(1401, 600, 3800, 40))
+
+    def test_nothing_left_wants_nothing(self):
+        self.assertFalse(ui_scroll.wants_more(4400, 600, 5000, 0))
+
+    def test_content_shorter_than_the_page_wants_rows(self):
+        self.assertTrue(ui_scroll.wants_more(0, 600, 400, 40))
+
+    def test_unallocated_page_waits(self):
+        self.assertFalse(ui_scroll.wants_more(0, 0, 0, 40))
+
+    def test_ahead_can_be_set(self):
+        self.assertFalse(ui_scroll.wants_more(0, 600, 1500, 40, ahead=1.0))
+        self.assertTrue(ui_scroll.wants_more(0, 600, 1500, 40, ahead=2.0))
 
 
 if __name__ == "__main__":

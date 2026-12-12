@@ -205,9 +205,11 @@ and delete a profile. Play loads the current one. The current profile can't be d
 
 ### Catalogs
 
-**Catalogs** starts with the search field, then **Filter** and **Sort** and the list of mods; the
-**Sources** section after the list holds **Subscriptions**, which adds and removes catalogs, and
-**Refresh catalogs**. A refresh fetches each catalog once and keeps the last good copy when one fails.
+**Catalogs** starts with the search field, then **Filter** and **Sort**, the **Sources** section and
+the list of mods. **Sources** holds **Subscriptions**, which adds and removes catalogs, and
+**Refresh catalogs**; a refresh fetches each catalog once and keeps the last good copy when one fails.
+The list shows the first sixty mods and adds more as you scroll toward its end, so a long catalog needs
+no button.
 Search matches names, authors, tags, categories and languages. **Filter** narrows by category, game
 language, installed state or update available; **Sort** orders by name, author, release date, category
 or size. A mod's page puts its preview (animated previews play) beside a summary, any requirement

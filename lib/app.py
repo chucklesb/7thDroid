@@ -38,6 +38,8 @@ import migrate  # noqa: E402
 
 APP_NAME = "7thDroid"
 NOT_SET_UP = "%s isn't set up yet." % APP_NAME
+# Catalog rows built at first and then added at a time as the list is read.
+CATALOG_BATCH = 60
 
 
 # The general options kept in settings.xml: (name, title, detail)
@@ -102,7 +104,7 @@ class App(ui_gtk.Window):
         self.catalog_cache_store = None
         self.catalog_loading = False
         self.catalog_search = ""
-        self.catalog_limit = 60
+        self.catalog_limit = CATALOG_BATCH
         self.catalog_category = ""
         self.catalog_language = ""
         self.catalog_install_filter = "all"
@@ -1687,7 +1689,7 @@ class App(ui_gtk.Window):
             return
         if search is not None:
             self.catalog_search = search
-            self.catalog_limit = 60
+            self.catalog_limit = CATALOG_BATCH
             self.forget("catalogs")
         store = self.catalog_cache()
         if self.catalog_loading:
@@ -1738,13 +1740,20 @@ class App(ui_gtk.Window):
             update_filter=self.catalog_update_filter)
         mods = catalog_store.search(mods, self.catalog_search)
         mods = catalog_store.sort_mods(mods, self.catalog_sort, self.catalog_sort_desc)
-        shown = mods[:self.catalog_limit]
-        # Search and narrow first, then the mods; where they come from is managed below them.
+        # Search and narrow first, then where the mods come from, then the mods: a list that loads
+        # as it is read has no bottom to keep the sources at.
         content = [label("Catalogs", "page-title"),
                    search_line,
                    self.buttons(filter_button, sort_button)]
         if note:
             content.append(self.text_card(note))
+        content += [
+            self.section("Sources"),
+            self.row("Subscriptions", self.show_subscriptions, detail=names),
+            self.row("Refresh catalogs", self.refresh_catalogs,
+                     detail="Fetch every subscribed catalog again", chevron=False),
+            self.section("Mods", detail="%d" % len(mods) if mods else None),
+        ]
         summary = self.catalog_filter_summary()
         if summary:
             content.append(label(summary, "muted"))
@@ -1753,10 +1762,7 @@ class App(ui_gtk.Window):
         elif not mods:
             content.append(label("No matching mods in the catalogs.", "muted"))
         else:
-            content.append(label("%d mod%s%s" % (
-                len(mods), "" if len(mods) == 1 else "s",
-                (" · showing %d" % len(shown)) if len(shown) < len(mods) else ""), "muted"))
-            for mod in shown:
+            def mod_row(mod):
                 record = installed.get(mod.id.strip().casefold())
                 size = (ui_gtk.human_size(mod.latest.download_size)
                         if mod.latest.download_size else "size unknown")
@@ -1766,29 +1772,18 @@ class App(ui_gtk.Window):
                     details += " · installed v%s" % record.version
                     if record.version < mod.latest.version:
                         details += " · update v%s" % mod.latest.version
-                content.append(self.row(mod.name or mod.id,
-                                        lambda m=mod: self.show_catalog_mod(m.id),
-                                        detail=details, key="catalog/%s" % mod.id))
-            if len(shown) < len(mods):
-                content.append(self.button("Show more mods", self.show_more_catalogs, key="more"))
-        content += [
-            self.section("Sources"),
-            self.row("Subscriptions", self.show_subscriptions, detail=names),
-            self.row("Refresh catalogs", self.refresh_catalogs,
-                     detail="Fetch every subscribed catalog again", chevron=False),
-        ]
+                return self.row(mod.name or mod.id,
+                                lambda m=mod: self.show_catalog_mod(m.id),
+                                detail=details, key="catalog/%s" % mod.id)
+
+            content.append(self.lazy_group(mods, mod_row, self.catalog_limit, CATALOG_BATCH,
+                                           on_built=self.catalog_built))
         self.page_with_back("Catalogs", content, key="catalogs")
         self.on_cancel = self.show_menu
 
-    def show_more_catalogs(self):
-        """Sixty more rows; the selection goes to the first new one, where the button was."""
-        self.catalog_limit += 60
-        self._remember()
-        memory = self.memory.get("catalogs")
-        if memory is not None:
-            memory["focus"] = None  # the same place, which is now the first new mod
-            self.page_key = None  # already noted: show() must not note it again
-        self.show_catalogs()
+    def catalog_built(self, count):
+        """COUNT catalog rows exist now; coming back to the page builds as many."""
+        self.catalog_limit = max(self.catalog_limit, count)
 
     SORT_LABELS = {"name": "Name", "author": "Author", "release": "Release date",
                    "category": "Category", "size": "Size"}
@@ -1867,7 +1862,7 @@ class App(ui_gtk.Window):
             "update_filter": "catalog_update_filter",
         }[name]
         setattr(self, attribute, value)
-        self.catalog_limit = 60
+        self.catalog_limit = CATALOG_BATCH
         self.forget("catalogs")
         self.show_catalogs()
 
@@ -1876,7 +1871,7 @@ class App(ui_gtk.Window):
         self.catalog_language = ""
         self.catalog_install_filter = "all"
         self.catalog_update_filter = "all"
-        self.catalog_limit = 60
+        self.catalog_limit = CATALOG_BATCH
         self.forget("catalogs")
         self.show_catalogs()
 
@@ -1897,13 +1892,13 @@ class App(ui_gtk.Window):
 
     def set_catalog_sort(self, key):
         self.catalog_sort = key
-        self.catalog_limit = 60
+        self.catalog_limit = CATALOG_BATCH
         self.forget("catalogs")
         self.show_catalogs()
 
     def set_catalog_sort_direction(self, descending):
         self.catalog_sort_desc = descending
-        self.catalog_limit = 60
+        self.catalog_limit = CATALOG_BATCH
         self.forget("catalogs")
         self.show_catalogs()
 

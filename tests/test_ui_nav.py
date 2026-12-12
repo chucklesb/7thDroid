@@ -178,16 +178,35 @@ class NavigationTest(unittest.TestCase):
         self.app.show_menu(names.index(name))
         self.settle()
 
-    def cache_catalog(self):
-        """The example catalog in the catalog cache (its preview left out: no network)."""
+    def cache_catalog(self, count=1):
+        """The example catalog in the catalog cache (its preview left out: no network), with COUNT
+        mods: the example mod and copies named "Example Mod 002" and so on, which sort after it."""
         cache = os.path.join(paths.cache_dir(), "catalogs")
         os.makedirs(cache)
+        text = CATALOG.replace("<PreviewImage>https://example.com/preview.png</PreviewImage>", "")
+        if count > 1:
+            first = text.index("    <Mod>")
+            last = text.index("  </Mods>")
+            mod = text[first:last]
+            copies = [mod.replace("8db9ba1a-99ec-4d07-9341-8f87e4ab07e7", self.mod_id(number))
+                         .replace("<Name>Example Mod</Name>", "<Name>Example Mod %03d</Name>" % number)
+                      for number in range(2, count + 1)]
+            text = text[:last] + "".join(copies) + text[last:]
         with open(os.path.join(cache, "a.xml"), "w", encoding="utf-8") as f:
-            f.write(CATALOG.replace("<PreviewImage>https://example.com/preview.png</PreviewImage>", ""))
+            f.write(text)
         with open(os.path.join(cache, "index.json"), "w", encoding="utf-8") as f:
             json.dump({"version": catalog_store.INDEX_VERSION,
                        "sources": [{"file": "a.xml", "name": "Example"}]}, f)
         self.app.catalog_cache().load()
+
+    @staticmethod
+    def mod_id(number):
+        return "8db9ba1a-99ec-4d07-9341-%012d" % number
+
+    def catalog_rows(self):
+        """How many mod rows the Catalogs page has built."""
+        return len([widget for widget in self.app._controls(self.app.nav_root())
+                    if ui_gtk.nav_key(widget).startswith("catalog/")])
 
     def active_order(self):
         profile = workshop.Workshop(self.compatdata).load().load_profile()
@@ -401,7 +420,7 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(self.focus(), "install")
         self.assertEqual(self.scroll(), 0)
 
-    def test_catalogs_search_first_and_sources_after_the_list(self):
+    def test_catalogs_search_first_then_sources_then_the_list(self):
         self.cache_catalog()
         self.app.show_catalogs()
         self.settle()
@@ -411,12 +430,65 @@ class NavigationTest(unittest.TestCase):
         self.press("down")
         self.assertEqual(self.focus(), "sort")  # the second control of the next line, like Search
         keys = self.walk("down")
-        self.assertEqual(keys[-4:], ["catalog/8db9ba1a-99ec-4d07-9341-8f87e4ab07e7", "Subscriptions",
-                                     "Refresh catalogs", "back"])
+        self.assertEqual(keys[-4:], ["Subscriptions", "Refresh catalogs",
+                                     "catalog/8db9ba1a-99ec-4d07-9341-8f87e4ab07e7", "back"])
         # A new search starts the page afresh.
         self.app.show_catalogs(search="example")
         self.settle()
         self.assertEqual(self.focus(), "search")
+
+    def test_catalogs_load_more_rows_as_the_list_is_read(self):
+        self.cache_catalog(150)
+        self.app.show_catalogs()
+        self.settle()
+        self.assertEqual(self.catalog_rows(), 60)
+        adjustment = self.app.shown["scroller"].get_vadjustment()
+        place = self.bottom()  # the end of what is built: the next rows arrive without moving the page
+        adjustment.set_value(place)
+        self.settle()
+        self.assertEqual(self.catalog_rows(), 120)
+        self.assertEqual(self.scroll(), place)
+        adjustment.set_value(self.bottom())
+        self.settle()
+        self.assertEqual(self.catalog_rows(), 150)
+        self.assertEqual(self.app.catalog_limit, 150)
+
+    def test_down_reaches_every_catalog_row_and_then_back(self):
+        self.cache_catalog(150)
+        self.app.show_catalogs()
+        self.settle()
+        keys = [key for key in self.walk("down", limit=400) if key.startswith("catalog/")]
+        self.assertEqual(keys, ["catalog/" + self.mod_id(number) if number > 1
+                                else "catalog/8db9ba1a-99ec-4d07-9341-8f87e4ab07e7"
+                                for number in range(1, 151)])
+        self.assertEqual(self.focus(), "back")
+
+    def test_a_new_search_starts_the_catalog_at_its_first_rows(self):
+        self.cache_catalog(150)
+        self.app.show_catalogs()
+        self.settle()
+        self.app.shown["scroller"].get_vadjustment().set_value(self.bottom())
+        self.settle()
+        self.assertGreater(self.catalog_rows(), 60)
+        self.app.show_catalogs(search="example")
+        self.settle()
+        self.assertEqual(self.catalog_rows(), 60)
+
+    def test_coming_back_to_the_catalog_keeps_the_row_and_the_scroll(self):
+        self.cache_catalog(150)
+        self.app.show_catalogs()
+        self.settle()
+        key = "catalog/" + self.mod_id(100)
+        self.go_to(key)
+        self.settle()
+        place = self.scroll()
+        self.assertGreater(self.catalog_rows(), 100)
+        self.press("activate")
+        self.assertEqual(self.app.page_key, "catalog-mod/" + self.mod_id(100))
+        self.press("cancel")
+        self.assertEqual(self.app.page_key, "catalogs")
+        self.assertEqual(self.focus(), key)
+        self.assertEqual(self.scroll(), place)
 
     def entry(self, key="search"):
         return next(widget for widget in self.app._controls(self.app.nav_root())

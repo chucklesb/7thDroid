@@ -1,8 +1,9 @@
-"""The arithmetic of a touch fling, kept apart from GTK so it can be tested without a display.
+"""The arithmetic of scrolling a page, kept apart from GTK so it can be tested without a display.
 
 A drag that ends while the finger is still moving hands its release speed to a Fling, which then
 says how far the page travels in each frame until it has slowed to a stop (lib/ui_gtk.py).
 Distances are in pixels at 720p; the caller passes a scale for other window sizes.
+wants_more() says when a list that loads as it is read should add its next rows.
 """
 
 import math
@@ -19,6 +20,18 @@ STOP_SPEED = 25.0
 MAX_SPEED = 6000.0
 # Seconds for the speed to fall to 1/e of itself: a flick travels about DECAY times its release speed.
 DECAY = 0.35
+# A list that loads as it is read keeps this many page heights of rows below the visible part: a fast
+# flick covers a page in about a tenth of a second, so the rows have to be there before it arrives.
+LAZY_AHEAD = 3.0
+
+
+def wants_more(value, page, upper, remaining, ahead=LAZY_AHEAD):
+    """Whether a lazy list should add rows now.
+
+    VALUE, PAGE and UPPER are the scroll adjustment's value, page size and upper bound; REMAINING is
+    how many rows are not built yet. An unallocated page (PAGE of 0) waits for its layout.
+    """
+    return remaining > 0 and page > 0 and upper - (value + page) < ahead * page
 
 
 def release_velocity(samples, released):
