@@ -862,7 +862,11 @@ check "the entry shows 7thDroid's icon" test "$(shortcut_icons)" = "$T/.local/sh
 check "the icon file is the bundled one" cmp -s "$T/.local/share/7thdroid/7thdroid.png" "$REPO/assets/7thdroid.png"
 GAME="$CD/pfx/drive_c/FINAL FANTASY VII"
 touch "$GAME/AF3DN.P" "$GAME/FFNx_steam_api.dll"
-printf 'renderer_backend = 0\nenable_steam_achievements = false\nshow_fps = false\n' > "$GAME/FFNx.toml"
+# FFNx.toml is written from FFNx's own default file at each launch, never from the file already there:
+# a value a mod or an interrupted launch left behind, and a leftover backup, must be gone afterwards.
+printf 'renderer_backend = 0\nenable_steam_achievements = false\nshow_fps = false\nff7_fps_limiter = 1\n' > "$GAME/FFNx.toml.7thdroid-default"
+printf 'renderer_backend = 0\nenable_steam_achievements = false\nshow_fps = false\nff7_fps_limiter = 3\n' > "$GAME/FFNx.toml"
+printf 'ff7_fps_limiter = 1\n' > "$GAME/FFNx.toml.7thdroid-backup"
 printf '{"show_fps": true, "renderer_backend": 3}' > "$T/.local/share/7thdroid/prefs.json"
 : > "$STUB_LOG"
 check "play under Steam" bash -c "SteamGameId=1 bash '$REPO/7thdroid.sh' --play --yes >'$T/play.log' 2>&1"
@@ -871,6 +875,7 @@ check "7th Heaven is not started" bash -c "! grep -q '7th Heaven.exe' '$STUB_LOG
 check "Steam Compatibility on under Steam" grep -qx 'enable_steam_achievements = true' "$GAME/FFNx.toml"
 check "the app's settings are in FFNx.toml after the game" grep -qx 'show_fps = true' "$GAME/FFNx.toml"
 check "the chosen Graphics API too" grep -qx 'renderer_backend = 3' "$GAME/FFNx.toml"
+check "a stale value from the old file is gone" grep -qx 'ff7_fps_limiter = 1' "$GAME/FFNx.toml"
 check "no FFNx.toml backup left" test ! -e "$GAME/FFNx.toml.7thdroid-backup"
 # Under Steam, Play tags the game's window with the 7thDroid entry's id so it is shown (lib/steam_focus.py).
 mkdir -p "$T/xshim"
@@ -1037,9 +1042,10 @@ check "no download progress bar in the log" bash -c "! grep -qE '#=#|###' '$T/.l
 check "FFNx_steam_api.dll installed" test -f "$GAME/FFNx_steam_api.dll"
 check "the driver replaced" grep -qx 'FFNx 1.25.2' "$GAME/AF3DN.P"
 check "subfolders unpacked" test -f "$GAME/shaders/a.bin"
-check "the FFNx settings kept" grep -q '^renderer_backend = 5' "$GAME/FFNx.toml"
-check "new FFNx options added" grep -q '^new_key = true' "$GAME/FFNx.toml"
-check "the old FFNx.toml kept beside it" test -f "$GAME/FFNx.toml.7thdroid-bak"
+check "FFNx's own FFNx.toml installed" grep -q '^new_key = true' "$GAME/FFNx.toml"
+check "nothing of the old FFNx.toml carried over" bash -c "! grep -q '^renderer_backend = 5' '$GAME/FFNx.toml'"
+check "its copy kept as the template" cmp -s "$GAME/FFNx.toml" "$GAME/FFNx.toml.7thdroid-default"
+check "no copy of the old FFNx.toml" test ! -e "$GAME/FFNx.toml.7thdroid-bak"
 check "a current FFNx is left alone" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable > '$T/out.log' 2>&1 && ! grep -q 'Updating FFNx' '$T/out.log'"
 old_ffnx "$GAME"
 : > "$STUB_LOG"
@@ -1093,7 +1099,7 @@ ffnx_bundle_fixture FFNx-Steam
 export FFNX_API=file://$T/nowhere
 check "play with an old FFNx uses the bundle" play
 check "the bundled driver replaced the old one" grep -qx 'bundled steam driver' "$GAME/AF3DN.P"
-check "the FFNx settings were kept" grep -q '^renderer_backend = 5' "$GAME/FFNx.toml"
+check "the bundle's FFNx.toml is what play generated from" grep -q '^bundle_key = true' "$GAME/FFNx.toml"
 cleanup
 
 echo "Cancel during install-ffnx removes its temporary files"
@@ -1156,8 +1162,9 @@ check "--backup with mods" bash -c "bash '$REPO/7thdroid.sh' --backup --yes --mo
 B=$(backups | tail -n1)
 check "one backup in the backup folder" test "$(backups | wc -l)" -eq 1
 NAMES=$(tar_names "$B")
-check "the backup has saves, settings, profiles, FFNx.toml and mods" has_entries manifest.env workshop/settings.xml workshop/library.xml \
-  workshop/profiles/Favourite.xml saves/save00.ff7 game/FFNx.toml "mods/Mod A/mod.xml"
+check "the backup has saves, settings, profiles and mods" has_entries manifest.env workshop/settings.xml workshop/library.xml \
+  workshop/profiles/Favourite.xml saves/save00.ff7 "mods/Mod A/mod.xml"
+check "FFNx.toml is not in it: it is written again at each launch" lacks_prefix "game/FFNx.toml" "$NAMES"
 check "and 7thDroid's settings and controls presets" has_entries prefs.json controls/Custom.cfg
 check "7th Heaven's temp folder left out" lacks_prefix "mods/temp" "$NAMES"
 check "the manifest names the release" bash -c "python3 '$REPO/lib/backup.py' manifest '$B' | grep -qx 'FF7_VERSION=SteamReRelease'"
@@ -1189,18 +1196,17 @@ check "mods restored" grep -qx mod "$MODS/Mod A/mod.xml"
 check "7thDroid's settings restored" grep -qF '"show_fps": true' "$T/.local/share/7thdroid/prefs.json"
 check "controls presets restored" grep -qx bindings "$CD/pfx/drive_c/7thDroid/Resources/Controls/Custom.cfg"
 check "the mod list restored" grep -qF '<Library>A</Library>' "$WS/library.xml"
-check "FFNx settings wait for FFNx" test -f "$WD/FFNx.toml.7thdroid-restore" -a ! -e "$WD/FFNx.toml"
-printf 'renderer_backend = 0\nnew_key = 1\n' > "$WD/FFNx.toml"
+check "FFNx.toml does not come back with a restore" test ! -e "$WD/FFNx.toml" -a ! -e "$WD/FFNx.toml.7thdroid-restore"
+printf 'renderer_backend = 0\nshow_fps = false\nnew_key = 1\n' > "$WD/FFNx.toml.7thdroid-default"
 touch "$WD/AF3DN.P" "$WD/FFNx_steam_api.dll"
 printf 'stub' > "$WD/ff7_en.exe"
 printf 'stub' > "$WD/ff7_ja.exe"
 mkdir -p "$WD/data/field"
 touch "$WD/data/field/flevel.lgp"
-check "a dry run leaves the restored settings pending" bash -c "bash '$REPO/7thdroid.sh' --play --dry-run --yes >/dev/null 2>&1 && test -f '$WD/FFNx.toml.7thdroid-restore' && grep -qx 'renderer_backend = 0' '$WD/FFNx.toml'"
 check "play" play
-check "the FFNx settings merged in once FFNx exists" grep -qx 'renderer_backend = 5' "$WD/FFNx.toml"
-check "FFNx's new options kept" grep -qx 'new_key = 1' "$WD/FFNx.toml"
-check "nothing left pending" test ! -e "$WD/FFNx.toml.7thdroid-restore"
+check "FFNx.toml written from the default and the restored settings" grep -qx 'renderer_backend = 5' "$WD/FFNx.toml"
+check "the restored 7thDroid settings in it" grep -qx 'show_fps = true' "$WD/FFNx.toml"
+check "FFNx's own options kept" grep -qx 'new_key = 1' "$WD/FFNx.toml"
 : > "$STUB_LOG"
 ARGS=(--install)
 # warning: Continue; the Steam copy; back up first: yes; include the mods: no

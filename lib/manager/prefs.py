@@ -2,7 +2,7 @@
 
 They live in `prefs.json` in 7thDroid's data folder. 7th Heaven's general options stay in its
 settings.xml, which only accepts the names it knows. Everything here that is an FFNx setting is
-written into FFNx.toml just before each launch, so these values win over what the file held.
+written into a fresh FFNx.toml just before each launch (lib/ffnx.py generate).
 """
 
 import json

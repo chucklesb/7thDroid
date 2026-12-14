@@ -116,6 +116,106 @@ class PrefsTest(unittest.TestCase):
         self.assertNotIn("window_size_x", out)
 
 
+class GenerateTest(unittest.TestCase):
+    """FFNx.toml is written from the template each time and never read back."""
+
+    TEMPLATE = ('# driver\r\nrenderer_backend = 0 # api\r\nshow_fps = false\r\n'
+                'enable_steam_achievements = false\r\nff7_fps_limiter = 1\r\n'
+                'external_music_path = ""\r\nuse_external_music = false\r\n')
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.folder = os.path.join(self.dir.name, "game")
+        os.makedirs(self.folder)
+        self.toml = os.path.join(self.folder, "FFNx.toml")
+        self.default = os.path.join(self.folder, ffnx.DEFAULT_TOML)
+        self.flags = os.path.join(self.dir.name, "flags.json")
+        env = mock.patch.dict(os.environ, {"XDG_DATA_HOME": os.path.join(self.dir.name, "data"),
+                                           "SEVENTHDROID_FFNX_DIR": os.path.join(self.dir.name, "none")})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def put(self, path, text):
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+
+    def text(self):
+        with open(self.toml, encoding="utf-8", newline="") as f:
+            return f.read()
+
+    def test_a_stale_value_is_replaced_by_the_template_value(self):
+        self.put(self.default, self.TEMPLATE)
+        self.put(self.toml, self.TEMPLATE.replace("ff7_fps_limiter = 1", "ff7_fps_limiter = 3"))
+        for name in ffnx.LEFTOVERS:
+            self.put(os.path.join(self.folder, name), "ff7_fps_limiter = 3\n")
+        self.assertEqual(ffnx.generate(self.folder, False, "SteamReRelease"), 0)
+        self.assertIn("ff7_fps_limiter = 1\r\n", self.text())
+        for name in ffnx.LEFTOVERS:
+            self.assertFalse(os.path.exists(os.path.join(self.folder, name)), name)
+
+    def test_the_old_file_is_never_read(self):
+        self.put(self.default, self.TEMPLATE)
+        self.put(self.toml, "ff7_fps_limiter = 3\nunknown_key = 7\n")
+        ffnx.generate(self.folder, True, "SteamReRelease")
+        self.assertNotIn("unknown_key", self.text())
+        self.assertIn("enable_steam_achievements = true\r\n", self.text())
+
+    def test_the_toml_is_written_even_when_there_is_none_yet(self):
+        self.put(self.default, self.TEMPLATE)
+        self.assertEqual(ffnx.generate(self.folder, False, "SteamReRelease"), 0)
+        # Auto renderer is Vulkan; the template's comments and line endings stay.
+        self.assertIn("renderer_backend = 5 # api\r\n", self.text())
+        self.assertTrue(self.text().startswith("# driver\r\n"))
+
+    def test_mod_flags_apply_on_top_and_last_for_this_file_only(self):
+        self.put(self.default, self.TEMPLATE)
+        self.put(self.flags, '{"ff7_fps_limiter": 3}')
+        ffnx.generate(self.folder, False, "SteamReRelease", self.flags)
+        self.assertIn("ff7_fps_limiter = 3\r\n", self.text())
+        ffnx.generate(self.folder, False, "SteamReRelease")
+        self.assertIn("ff7_fps_limiter = 1\r\n", self.text())
+
+    def test_the_bundled_file_is_the_template_when_install_saved_none(self):
+        bundled = os.path.join(self.dir.name, "none", "FFNx-Steam")
+        os.makedirs(bundled)
+        self.put(os.path.join(bundled, "FFNx.toml"), self.TEMPLATE)
+        self.assertEqual(ffnx.generate(self.folder, False, "SteamReRelease"), 0)
+        self.assertIn("ff7_fps_limiter = 1\r\n", self.text())
+
+    def test_without_any_template_nothing_is_written(self):
+        self.put(self.toml, "ff7_fps_limiter = 3\n")
+        self.assertEqual(ffnx.generate(self.folder, False, "SteamReRelease"), 3)
+        self.assertEqual(self.text(), "ff7_fps_limiter = 3\n")
+
+    def test_a_1998_install_gets_its_music_folder(self):
+        self.put(self.default, self.TEMPLATE)
+        ffnx.generate(self.folder, False, "Original98")
+        self.assertIn('external_music_path = "music/vgmstream"', self.text())
+        self.assertIn("use_external_music = false", self.text())
+        pack = os.path.join(self.folder, "music", "vgmstream")
+        os.makedirs(pack)
+        self.put(os.path.join(pack, "01.ogg"), "x")
+        ffnx.generate(self.folder, False, "Original98")
+        self.assertIn("use_external_music = true", self.text())
+        ffnx.generate(self.folder, False, "SteamReRelease")
+        self.assertIn('external_music_path = ""', self.text())
+
+    def test_install_keeps_the_release_file_as_the_template(self):
+        source = os.path.join(self.dir.name, "release")
+        os.makedirs(source)
+        for name, text in (("AF3DN.P", "d"), ("FFNx_steam_api.dll", "a"), ("FFNx.toml", self.TEMPLATE)):
+            self.put(os.path.join(source, name), text)
+        self.put(self.toml, "ff7_fps_limiter = 3\n")
+        self.assertEqual(ffnx.install(source, self.folder), 0)
+        self.assertEqual(self.text(), self.TEMPLATE)
+        with open(self.default, encoding="utf-8", newline="") as f:
+            self.assertEqual(f.read(), self.TEMPLATE)
+        self.assertFalse(os.path.exists(self.toml + ".7thdroid-bak"))
+
+
 class ShopFixture(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()

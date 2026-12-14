@@ -158,9 +158,15 @@ class FfnxTest(unittest.TestCase):
         self.toml = os.path.join(self.game, "FFNx.toml")
         with open(self.toml, "w", newline="") as f:
             f.write(FFNX_TOML)
+        self.write_default(FFNX_TOML)
 
     def tearDown(self):
         self.dir.cleanup()
+
+    def write_default(self, text):
+        """FFNx's shipped file as install keeps it: the template generate starts from."""
+        with open(os.path.join(self.game, "FFNx.toml.7thdroid-default"), "w", newline="") as f:
+            f.write(text)
 
     def set_exe(self, exe, version="SteamReRelease"):
         with open(self.settings, "w", encoding="utf-8-sig") as f:
@@ -169,11 +175,20 @@ class FfnxTest(unittest.TestCase):
                     '</Settings>\n' % (exe, version))
 
     def tool(self, *args):
+        env = dict(os.environ, XDG_DATA_HOME=os.path.join(self.dir.name, "data"),
+                   SEVENTHDROID_FFNX_DIR=os.path.join(self.dir.name, "no-bundle"))
         return subprocess.run([sys.executable, "-I", os.path.join(LIB, "ffnx.py")] + list(args),
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, env=env)
 
-    def run_tool(self, steam):
-        return self.tool("settings", self.settings, self.drive_c, steam).returncode
+    def run_tool(self, steam, flags=None):
+        extra = []
+        if flags is not None:
+            import json
+            path = os.path.join(self.dir.name, "flags.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(flags, f)
+            extra = [path]
+        return self.tool("generate", self.game, steam, "SteamReRelease", *extra).returncode
 
     def driver(self):
         result = self.tool("driver", self.settings, self.drive_c)
@@ -203,16 +218,21 @@ class FfnxTest(unittest.TestCase):
         self.assertEqual(self.run_tool("0"), 0)
         self.assertIn("enable_steam_achievements = false # Steam Compatibility\n", self.read())
 
-    def test_keeps_a_chosen_backend(self):
+    def test_a_stale_toml_is_not_read(self):
         with open(self.toml, "w") as f:
-            f.write("renderer_backend = 5\n")
+            f.write("renderer_backend = 3\nmod_flag = 1\n")
+        self.assertEqual(self.run_tool("0"), 0)
+        self.assertNotIn("mod_flag", self.read())
+        self.assertIn("renderer_backend = 5\r\n", self.read())
+
+    def test_only_the_templates_keys_are_written(self):
+        self.write_default("renderer_backend = 5\n")
         self.assertEqual(self.run_tool("0"), 0)
         self.assertEqual(self.read(), "renderer_backend = 5\n")
 
     def test_z_drive(self):
         self.set_exe("Z:" + self.game.replace("/", "\\") + "\\ff7_en.exe")
-        self.assertEqual(self.run_tool("1"), 0)
-        self.assertIn("enable_steam_achievements = true", self.read())
+        self.assertEqual(self.driver()[0], self.game)
 
     def test_a_drive_of_the_prefix(self):
         dosdevices = os.path.join(self.dir.name, "dosdevices")
@@ -222,11 +242,11 @@ class FfnxTest(unittest.TestCase):
         except OSError:
             self.skipTest("no symlinks here")
         self.set_exe(r"S:\ff7\workingdir\ff7_en.exe")
-        self.assertEqual(self.run_tool("1"), 0)
-        self.assertIn("enable_steam_achievements = true", self.read())
+        self.assertEqual(self.driver()[0], self.game)
 
-    def test_no_ffnx_yet(self):
+    def test_no_template_no_toml(self):
         os.remove(self.toml)
+        os.remove(os.path.join(self.game, "FFNx.toml.7thdroid-default"))
         self.assertEqual(self.run_tool("0"), 3)
         self.assertFalse(os.path.exists(self.toml))
 
@@ -238,7 +258,7 @@ class FfnxTest(unittest.TestCase):
 
     def test_other_drive(self):
         self.set_exe(r"D:\ff7.exe")
-        self.assertEqual(self.run_tool("0"), 1)
+        self.assertEqual(self.tool("exists", self.settings, self.drive_c).returncode, 1)
 
     def test_driver_states(self):
         self.assertEqual(self.driver(), [self.game, "none", "FFNx-Steam"])
@@ -262,7 +282,7 @@ class FfnxTest(unittest.TestCase):
             f.write("renderer_backend = 0\nnew_key = true\n")
         return source
 
-    def test_install_from_a_folder_skips_debug_symbols_and_keeps_settings(self):
+    def test_install_from_a_folder_skips_debug_symbols_and_writes_the_release_toml(self):
         with open(self.toml, "w", newline="") as f:
             f.write("renderer_backend = 5\n")
         source = self.release_folder()
@@ -271,9 +291,8 @@ class FfnxTest(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(self.game, "shaders", "a.bin")))
         self.assertTrue(os.path.isfile(os.path.join(self.game, "FFNx_steam_api.dll")))
         self.assertFalse(os.path.exists(os.path.join(self.game, "FFNx.pdb")))
-        self.assertIn("renderer_backend = 5", self.read())
-        self.assertIn("new_key = true", self.read())
-        self.assertTrue(os.path.isfile(self.toml + ".7thdroid-bak"))
+        self.assertEqual(self.read(), "renderer_backend = 0\nnew_key = true\n")
+        self.assertFalse(os.path.exists(self.toml + ".7thdroid-bak"))
 
     def test_install_from_a_zip_skips_debug_symbols(self):
         import zipfile
@@ -308,14 +327,9 @@ class FfnxTest(unittest.TestCase):
         self.assertLess(ordered.index("FFNx.toml"), ordered.index("AF3DN.P"))
         self.assertEqual(ordered[-2:], ["AF3DN.P", "FFNx_steam_api.dll"])
 
-    def test_set_applies_only_existing_keys(self):
-        import json
-        updates = os.path.join(self.dir.name, "flags.json")
-        with open(updates, "w", encoding="utf-8") as f:
-            json.dump({"renderer_backend": "3", "enable_steam_achievements": "true",
-                       "fullscreen": "true", "missing": "x"}, f)
-        result = self.tool("set", self.toml, updates)
-        self.assertEqual(result.returncode, 0, result.stderr)
+    def test_flags_apply_only_to_existing_keys(self):
+        self.assertEqual(self.run_tool("0", {"renderer_backend": "3", "enable_steam_achievements": "true",
+                                              "fullscreen": "true", "missing": "x"}), 0)
         text = self.read()
         self.assertIn("renderer_backend = 3\r\n", text)
         self.assertIn("fullscreen = true\n", text)
@@ -323,14 +337,9 @@ class FfnxTest(unittest.TestCase):
         self.assertIn("# - 0: Auto\n", text)
         self.assertNotIn("missing", text)
 
-    def test_set_writes_lists_and_keeps_quotes(self):
-        import json
-        with open(self.toml, "w") as f:
-            f.write('modes = ["x"]\ntitle = "old"\ncount = 1\n')
-        updates = os.path.join(self.dir.name, "flags.json")
-        with open(updates, "w", encoding="utf-8") as f:
-            json.dump({"modes": ["one", "two"], "title": "new", "count": "2"}, f)
-        self.assertEqual(self.tool("set", self.toml, updates).returncode, 0)
+    def test_flags_write_lists_and_keep_quotes(self):
+        self.write_default('modes = ["x"]\ntitle = "old"\ncount = 1\n')
+        self.assertEqual(self.run_tool("0", {"modes": ["one", "two"], "title": "new", "count": "2"}), 0)
         self.assertEqual(self.read(), 'modes = ["one", "two"]\ntitle = "new"\ncount = 2\n')
 
     def test_launcher_ff7exe_means_its_workingdir(self):
@@ -340,8 +349,6 @@ class FfnxTest(unittest.TestCase):
         self.touch("AF3DN.P", "steam_api.dll")
         self.assertEqual(self.driver()[:2], [self.game, "old"])
         self.assertEqual(self.tool("exists", self.settings, self.drive_c).returncode, 0)
-        self.assertEqual(self.run_tool("1"), 0)
-        self.assertIn("enable_steam_achievements = true", self.read())
 
     def test_driver_for_1998(self):
         self.set_exe(r"C:\FINAL FANTASY VII\ff7\workingdir\ff7.exe", "Original98")
@@ -358,7 +365,7 @@ class FfnxTest(unittest.TestCase):
                 z.writestr(name, data)
         return path
 
-    def test_install_keeps_settings(self):
+    def test_install_writes_the_releases_toml_and_keeps_it_as_the_template(self):
         with open(self.toml, "w", newline="") as f:
             f.write('renderer_backend = 5\nmod_path = "mods/#Textures" # where\ngone_key = 1\n')
         self.touch("AF3DN.P", "steam_api.dll")
@@ -376,10 +383,12 @@ class FfnxTest(unittest.TestCase):
             self.assertEqual(f.read(), "new driver")
         self.assertTrue(os.path.isfile(os.path.join(self.game, "shaders", "a.bin")))
         self.assertEqual(self.driver()[1], "current")
-        self.assertEqual(self.read(), '# FFNx config file\r\n# renderer_backend = 9\r\nrenderer_backend = 5 # backend\r\n'
-                                      'mod_path = "mods/#Textures"\r\nnew_key = true\r\n')
-        with open(self.toml + ".7thdroid-bak") as f:
-            self.assertIn("gone_key = 1", f.read())
+        released = ('# FFNx config file\r\n# renderer_backend = 9\r\nrenderer_backend = 0 # backend\r\n'
+                    'mod_path = "mods/Textures"\r\nnew_key = true\r\n')
+        self.assertEqual(self.read(), released)
+        with open(os.path.join(self.game, "FFNx.toml.7thdroid-default"), newline="") as f:
+            self.assertEqual(f.read(), released)
+        self.assertFalse(os.path.exists(self.toml + ".7thdroid-bak"))
 
     def test_install_refuses_paths_outside_the_folder(self):
         archive = self.make_zip({"AF3DN.P": "x", "../escaped.txt": "x"})
@@ -533,18 +542,13 @@ class BackupTest(unittest.TestCase):
         self.assertEqual(self.tool("settings", self.tar, current).returncode, 0)
         self.assertIn("<LibraryLocation>C:\\7thDroid\\mods</LibraryLocation>", self.read(current))
 
-    def test_ffnx_path_and_merge(self):
+    def test_ffnx_path(self):
         drive_c = os.path.join(self.root, "drive_c")
         settings = os.path.join(self.root, "s.xml")
         self.write(settings, "<Settings><LibraryLocation>C:\\7thDroid\\mods</LibraryLocation></Settings>")
         ffnx = [sys.executable, "-I", os.path.join(LIB, "ffnx.py")]
         result = subprocess.run(ffnx + ["path", settings, drive_c, "LibraryLocation"], capture_output=True, text=True)
         self.assertEqual(result.stdout.strip(), os.path.join(drive_c, "7thDroid", "mods"))
-        new, old = os.path.join(self.root, "new.toml"), os.path.join(self.root, "old.toml")
-        self.write(new, "renderer_backend = 0\nnew_key = 1\n")
-        self.write(old, "renderer_backend = 5\n")
-        self.assertEqual(subprocess.run(ffnx + ["merge", new, old]).returncode, 0)
-        self.assertEqual(self.read(new), "renderer_backend = 5\nnew_key = 1\n")
 
 
 def load_lib(name):

@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Backups: FF7's saves, the settings, profiles and controls presets, FFNx's settings and, if
+# Backups: FF7's saves, the settings, profiles and controls presets and, if
 # wanted, the mods. Each is one .tar in Android's Documents folder, so it outlives 7th Heaven's prefix,
 # 7thDroid's own data and DroidDeck itself. Restoring keeps this install's game and library paths.
 
@@ -119,7 +119,7 @@ make_backup() {
   dir=$(backup_dir)
   workshop=$(seventh_workshop) save=$(ff7_save_dir) game=$(ff7_game_dir)
   specs=("workshop/settings.xml=$workshop/settings.xml" "workshop/library.xml=$workshop/library.xml"
-         "workshop/profiles=$workshop/profiles" "saves=$save" "game/FFNx.toml=$game/FFNx.toml")
+         "workshop/profiles=$workshop/profiles" "saves=$save")
   [ ! -f "$DATA_DIR/prefs.json" ] || specs+=("prefs.json=$DATA_DIR/prefs.json")
   [ ! -d "$(seventh_controls)" ] || specs+=("controls=$(seventh_controls)")
   [ "$FF7_VERSION" = Steam ] || specs+=("game/ff7input.cfg=$game/ff7input.cfg")
@@ -135,7 +135,7 @@ make_backup() {
     return 0
   fi
   mkdir -p "$dir" 2>/dev/null && [ -w "$dir" ] || { warn "Can't write backups to $dir."; return 1; }
-  need=$(du -sck "$workshop/settings.xml" "$workshop/library.xml" "$workshop/profiles" "$save" "$game/FFNx.toml" 2>/dev/null | tail -n1 | cut -f1)
+  need=$(du -sck "$workshop/settings.xml" "$workshop/library.xml" "$workshop/profiles" "$save" 2>/dev/null | tail -n1 | cut -f1)
   need=$(( ${need:-0} + ${mods_kb:-0} ))
   free=$(df -Pk "$dir" 2>/dev/null | awk 'NR == 2 { print $4 }')
   if [ -n "$free" ] && [ "$free" -lt $((need + 10240)) ]; then
@@ -247,25 +247,5 @@ restore_backup() {
 
   mkdir -p "$game"
   python "$LIB_DIR/backup.py" extract "$file" game/ff7input.cfg "$game/ff7input.cfg" >/dev/null 2>&1 || true
-  if [ -f "$game/FFNx.toml" ]; then
-    if python "$LIB_DIR/backup.py" extract "$file" game/FFNx.toml "$game/FFNx.toml.7thdroid-restore" 2>/dev/null; then
-      python "$LIB_DIR/ffnx.py" merge "$game/FFNx.toml" "$game/FFNx.toml.7thdroid-restore" && rm -f -- "$game/FFNx.toml.7thdroid-restore"
-      info "FFNx settings restored."
-    fi
-  elif python "$LIB_DIR/backup.py" extract "$file" game/FFNx.toml "$game/FFNx.toml.7thdroid-restore" 2>/dev/null; then
-    info "FFNx is installed the first time you play; its restored settings apply from the launch after that."
-  fi
   ok "Backup restored."
-}
-
-# FFNx settings restored before FFNx was installed: merged in once 7th Heaven has installed it.
-finish_ffnx_restore() {
-  local dir
-  [ "$DRY_RUN" = 1 ] && return 0
-  for dir in "$(ff7_game_dir)" "$GAME_DIR"; do
-    [ -f "$dir/FFNx.toml.7thdroid-restore" ] && [ -f "$dir/FFNx.toml" ] || continue
-    python "$LIB_DIR/ffnx.py" merge "$dir/FFNx.toml" "$dir/FFNx.toml.7thdroid-restore" \
-      && rm -f -- "$dir/FFNx.toml.7thdroid-restore"
-  done
-  return 0
 }

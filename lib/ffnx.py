@@ -1,33 +1,30 @@
 #!/usr/bin/env python3
-"""FFNx, the game driver 7th Heaven installs into the FF7 folder it uses.
+"""FFNx, the game driver in the FF7 folder.
 
-    ffnx.py settings SETTINGS_XML DRIVE_C STEAM
+    ffnx.py generate FOLDER STEAM VERSION [FLAGS_JSON]
     ffnx.py exists SETTINGS_XML DRIVE_C
     ffnx.py driver SETTINGS_XML DRIVE_C
     ffnx.py install SOURCE FOLDER
-    ffnx.py merge NEW OLD
-    ffnx.py set TOML JSON
     ffnx.py path SETTINGS_XML DRIVE_C TAG
 
-SETTINGS_XML is 7th Heaven's settings.xml; its FF7Exe names the game folder, which holds FFNx and
+SETTINGS_XML is 7thDroid's settings.xml; its FF7Exe names the game folder, which holds FFNx and
 FFNx.toml. DRIVE_C is the prefix's drive_c; other drive letters go through the prefix's dosdevices.
 
-settings - 7thDroid's settings, just before a launch (STEAM is 1 when 7thDroid runs under Steam):
-  every FFNx setting 7thDroid shows is written with its value (lib/manager/prefs.py), the Auto
-  renderer becomes Vulkan, and enable_steam_achievements (7th Heaven's Steam Compatibility) is on
-  only for a Steam launch. Like 7th Heaven, only lines already in the file are changed. Exits 3
-  when there is no FFNx.toml yet.
+generate - writes FOLDER's FFNx.toml from scratch, just before a launch. The old file is never read:
+  a value left in it (by a mod's flags, an interrupted launch, a hand edit) cannot carry over. It is
+  built from FFNx's shipped FFNx.toml (FFNx.toml.7thdroid-default, saved by install, or the bundled
+  copy), then every FFNx setting 7thDroid shows (lib/manager/prefs.py), the Auto renderer as Vulkan,
+  enable_steam_achievements (on only when STEAM is 1, that is, 7thDroid runs under Steam), the music
+  folder of a 1998 install (VERSION Original98), and last the JSON object of the active mods' FFNx
+  keys. Only keys the template has are changed. Exits 3 when no template is available.
 exists - only checks for that FFNx.toml (exit 0, or 3).
 driver - prints FOLDER, STATE and ASSET_PREFIX, tab-separated. STATE is none (no FFNx yet),
-  old (no FFNx_steam_api.dll: FFNx 1.24 or older, which 7th Heaven 4.6 refuses to launch) or current.
+  old (no FFNx_steam_api.dll: FFNx 1.24 or older, which the mod loader cannot work with) or current.
   ASSET_PREFIX names the FFNx release zip that fits.
 install - unpacks an FFNx release zip, or copies an extracted release folder, into FOLDER. FFNx.pdb
-  (debug symbols) is left out. The new FFNx.toml keeps the values the old one had, for every key
-  both have, and the old file is kept beside it. The driver and FFNx_steam_api.dll are copied last,
-  so an interrupted install never looks current.
-merge - gives NEW (an FFNx.toml) the values of OLD in the same way.
-set - applies the JSON object of key -> value/list to an existing FFNx.toml. Only keys already
-  in the file are changed, like 7th Heaven's FFNxConfigManager.HasKey check.
+  (debug symbols) is left out. FFNx.toml is the release's own, and a copy of it is kept as the
+  template for generate. The driver and FFNx_steam_api.dll are copied last, so an interrupted install
+  never looks current.
 path - prints the Linux path of a path setting in settings.xml, such as LibraryLocation.
 """
 import json
@@ -40,6 +37,9 @@ import xml.etree.ElementTree as ET
 LINE = re.compile(r"^(\s*)([A-Za-z0-9_]+)(\s*=\s*)([^#\r\n]*?)(\s*(?:#[^\r\n]*)?)(\r?\n?)$")
 KEY = re.compile(r"^(\s*)([A-Za-z0-9_]+)(\s*=\s*)(.*?)(\r?\n?)$", re.S)
 STEAM_API = "FFNx_steam_api.dll"
+DEFAULT_TOML = "FFNx.toml.7thdroid-default"
+# Files earlier versions left beside FFNx.toml.
+LEFTOVERS = ("FFNx.toml.7thdroid-backup", "FFNx.toml.7thdroid-bak", "FFNx.toml.7thdroid-restore")
 
 
 def read_settings(settings, tags=("FF7Exe", "FF7InstalledVersion")):
@@ -110,28 +110,6 @@ def split_value(rest):
     return value, rest[len(value):]
 
 
-def values(text):
-    found = {}
-    for line in text.splitlines():
-        match = KEY.match(line)
-        if match and not line.lstrip().startswith("#"):
-            found.setdefault(match.group(2), split_value(match.group(4))[0])
-    return found
-
-
-def merge(new_text, old_text):
-    old = values(old_text)
-    out = []
-    for line in new_text.splitlines(keepends=True):
-        match = KEY.match(line)
-        if match and not line.lstrip().startswith("#") and match.group(2) in old:
-            indent, key, eq, rest, end = match.groups()
-            _, comment = split_value(rest)
-            line = indent + key + eq + old[key] + comment + end
-        out.append(line)
-    return "".join(out)
-
-
 def _toml_value(current, value):
     """Render VALUE the way the existing setting is written (quoted, bool, number or raw)."""
     if isinstance(value, list):
@@ -179,6 +157,56 @@ def write(path, text):
     with open(path + ".7thdroid", "w", encoding="utf-8", newline="") as f:
         f.write(text)
     os.replace(path + ".7thdroid", path)
+
+
+def _read(path):
+    with open(path, encoding="utf-8", errors="replace", newline="") as f:
+        return f.read()
+
+
+def template(folder, original98):
+    """FFNx's shipped FFNx.toml: the copy install saved, else the one bundled with 7thDroid."""
+    bundled = os.environ.get("SEVENTHDROID_FFNX_DIR") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), os.pardir, "assets", "ffnx")
+    name = "FFNx-FF7_1998" if original98 else "FFNx-Steam"
+    for path in (os.path.join(folder, DEFAULT_TOML), os.path.join(bundled, name, "FFNx.toml")):
+        if os.path.isfile(path):
+            return _read(path)
+    return None
+
+
+def music_values(folder):
+    """A 1998 install's music is the vgmstream pack, used when it holds .ogg files; the Steam releases
+    are found by FFNx itself."""
+    values = {"external_music_path": "music/vgmstream"}
+    pack = os.path.join(folder, "music", "vgmstream")
+    if os.path.isdir(pack) and any(n.lower().endswith(".ogg") for n in os.listdir(pack)):
+        values["use_external_music"] = "true"
+    return values
+
+
+def generate(folder, steam, version, flags_file=None):
+    """Write FOLDER's FFNx.toml from the template, 7thDroid's settings and the mods' flags."""
+    original98 = version == "Original98"
+    text = template(folder, original98)
+    if text is None:
+        print("%s: no FFNx.toml to start from" % folder, file=sys.stderr)
+        return 3
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from manager import prefs
+    wanted = music_values(folder) if original98 else {}
+    wanted.update(prefs.Prefs().ffnx_values())
+    text = update(text, steam, wanted)
+    if flags_file:
+        with open(flags_file, encoding="utf-8") as f:
+            text, _applied = set_values(text, json.load(f))
+    write(os.path.join(folder, "FFNx.toml"), text)
+    for name in LEFTOVERS:
+        try:
+            os.remove(os.path.join(folder, name))
+        except FileNotFoundError:
+            pass
+    return 0
 
 
 def _skip(relative):
@@ -262,11 +290,6 @@ def _install_folder(source, top):
 
 
 def install(source, folder):
-    toml = os.path.join(folder, "FFNx.toml")
-    old = None
-    if os.path.isfile(toml):
-        with open(toml, encoding="utf-8", errors="replace", newline="") as f:
-            old = f.read()
     top = os.path.realpath(folder)
     os.makedirs(top, exist_ok=True)
     if os.path.isdir(source):
@@ -278,11 +301,9 @@ def install(source, folder):
         return 1
     if status != 0:
         return status
-    if old is not None and os.path.isfile(toml):
-        write(toml + ".7thdroid-bak", old)
-        with open(toml, encoding="utf-8", errors="replace", newline="") as f:
-            new = f.read()
-        write(toml, merge(new, old))
+    toml = os.path.join(top, "FFNx.toml")
+    if os.path.isfile(toml):
+        write(os.path.join(top, DEFAULT_TOML), _read(toml))
     return 0
 
 
@@ -290,26 +311,9 @@ def main(argv):
     command, args = (argv[1:2] or [""])[0], argv[2:]
     if command == "install":
         return install(*args[:2])
-    if command == "merge":
-        new, old = args[:2]
-        with open(new, encoding="utf-8", errors="replace", newline="") as f:
-            new_text = f.read()
-        with open(old, encoding="utf-8", errors="replace", newline="") as f:
-            old_text = f.read()
-        write(new, merge(new_text, old_text))
-        return 0
-    if command == "set":
-        toml, updates_file = args[:2]
-        with open(updates_file, encoding="utf-8") as f:
-            updates = json.load(f)
-        with open(toml, encoding="utf-8", errors="replace", newline="") as f:
-            text = f.read()
-        new_text, applied = set_values(text, updates)
-        if new_text != text:
-            write(toml, new_text)
-        for key in applied:
-            print(key)
-        return 0
+    if command == "generate":
+        folder, steam, version = args[:3]
+        return generate(folder, steam == "1", version, args[3] if len(args) > 3 else None)
     if command == "path":
         settings, drive_c, tag = args[:3]
         path = windows_to_linux(read_settings(settings, (tag,))[tag], drive_c)
@@ -317,7 +321,7 @@ def main(argv):
             return 1
         print(path)
         return 0
-    if command not in ("settings", "exists", "driver"):
+    if command not in ("exists", "driver"):
         print(__doc__, file=sys.stderr)
         return 2
     settings, drive_c = args[:2]
@@ -337,19 +341,7 @@ def main(argv):
             state = "current"
         print("\t".join((folder, state, "FFNx-FF7_1998" if original98 else "FFNx-Steam")))
         return 0
-    path = os.path.join(folder, "FFNx.toml")
-    if not os.path.isfile(path):
-        return 3
-    if command == "exists":
-        return 0
-    with open(path, encoding="utf-8", newline="") as f:
-        text = f.read()
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from manager import prefs
-    new = update(text, args[2] == "1", prefs.Prefs().ffnx_values())
-    if new != text:
-        write(path, new)
-    return 0
+    return 0 if os.path.isfile(os.path.join(folder, "FFNx.toml")) else 3
 
 
 if __name__ == "__main__":

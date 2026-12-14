@@ -130,7 +130,7 @@ cancelled like any other install.
 
 **Play with mods** starts FINAL FANTASY VII with the current profile through 7thDroid's own mod loader,
 a single `dinput.dll` (see [LOADER.md](LOADER.md)): 7thDroid writes the profile, copies the DLL beside
-FF7, applies the active mods' FFNx settings, starts the game, and removes all of that again when the
+FF7, writes `FFNx.toml` for this launch (including the active mods' FFNx settings), starts the game, and removes all of that again when the
 game exits. A mod that needs .NET code can't run on it, and Play says so. **Play without mods** starts
 FF7 without a loader or any mod, and leaves the profile as it is. The game covers the app with its own
 window, and the app comes back when the game exits.
@@ -280,15 +280,15 @@ the next install starts from a clean state.
 - **Update FFNx** downloads the newest stable FFNx driver and installs it. The copy bundled in the
   AppImage (the newest stable release when the AppImage was built) is used for setup and repairs, so
   they work offline; this is the explicit update path. An FFNx older than 1.25 is also updated during
-  **Update or repair** or before a launch. Your FFNx settings are kept, and the old `FFNx.toml` is saved
-  beside the new one as `FFNx.toml.7thdroid-bak`.
+  **Update or repair** or before a launch. Installing FFNx leaves its own default `FFNx.toml`; 7thDroid's settings are
+  written into it at the next launch.
 - **Add to Steam** adds 7thDroid to Steam's library (Steam copies of FF7).
 - **Back up**, **Restore a backup** and **Uninstall** (see [Backups](#backups) and
   [Updating and uninstalling](#updating-and-uninstalling)).
 
 ### Backups
 
-**Back up** saves your FF7 saves, settings, profiles, controls presets and FFNx settings, and, if you
+**Back up** saves your FF7 saves, settings, profiles, controls presets, and, if you
 want, your mods, as one `.tar` file in Android's Documents folder (`Documents/7thDroid Backups`). That
 folder outlives uninstalling 7thDroid and reinstalling DroidDeck, and you can copy it to a PC.
 
@@ -297,7 +297,6 @@ folder outlives uninstalling 7thDroid and reinstalling DroidDeck, and you can co
 - **Restore a backup** puts everything back into the current install, keeping its game and mod-library
   locations. Saves from a different FF7 release are left out unless you ask for them, since they don't
   always carry over.
-- FFNx settings restored before FFNx is installed apply from the launch after it is installed.
 - Each backup is read back right after it is saved, and again before a restore changes anything, so a
   damaged or incomplete one (from a full card, say) is caught instead of half-restored.
 - Backups from before the workshop folder was renamed to `C:\7thDroid` still restore.
@@ -316,10 +315,12 @@ folder outlives uninstalling 7thDroid and reinstalling DroidDeck, and you can co
 Turning auto-activation off, or leaving the code warning on, means a mod copied into the library is
 listed but not enabled.
 
-The graphics, controls, speed hack and debug choices are written to `FFNx.toml` just before each launch,
-so they replace what the file had for those keys; everything else in it is kept. Graphics API **Auto**
-means Vulkan, 7thDroid's chosen default, instead of letting FFNx's own Auto choose. FFNx's Steam
-Compatibility is on when the game is started under Steam and off otherwise.
+`FFNx.toml` is written from scratch just before each launch: FFNx's own default file, then the graphics,
+controls, speed hack and debug choices above, then the active mods' FFNx settings. Nothing is read back
+from the previous file, so edits to it don't last, and a mod's setting never outlives the mod. Graphics API
+**Auto** means Vulkan, 7thDroid's chosen default, instead of letting FFNx's own Auto choose. FFNx's Steam
+Compatibility is on when the game is started under Steam and off otherwise. A 1998 install also gets its
+music folder (`music/vgmstream`, used when it holds `.ogg` files).
 
 **Key bindings** picks one of the controls presets and shows each action's keyboard key and controller
 button. Tap an action, then press the new key or button, or pick one from a list. An input that another

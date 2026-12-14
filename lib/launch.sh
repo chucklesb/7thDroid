@@ -34,20 +34,24 @@ stop_focus_watcher() {
   FOCUS_WATCHER_PID=
 }
 
-# apply_ffnx_settings STEAM - 7thDroid's settings into FFNx.toml (lib/ffnx.py settings).
-apply_ffnx_settings() {
-  local status=0
+# write_ffnx_toml STEAM GAME_FOLDER MODS - FFNx.toml for this launch (lib/ffnx.py generate): FFNx's
+# default file plus 7thDroid's settings plus the active mods' FFNx keys, written from scratch each time.
+# Nothing is saved or restored around the game, so nothing a launch changes outlives it.
+write_ffnx_toml() {
+  local steam=$1 folder=$2 mods=$3 flags=$STATE_DIR/ffnx-flags.json status=0 args=()
   if [ "$DRY_RUN" = 1 ]; then
-    info "Would apply $APP_NAME's settings to FFNx.toml (Steam Compatibility $([ "$1" = 1 ] && echo on || echo off))."
+    info "Would write FFNx.toml (Steam Compatibility $([ "$steam" = 1 ] && echo on || echo off))."
     return 0
   fi
-  python "$LIB_DIR/ffnx.py" settings "$(ffnx_settings_xml "$COMPATDATA")" "$COMPATDATA/pfx/drive_c" "$1" \
-    || status=$?
-  case $status in
-    0) ;;
-    3) info "There is no FFNx.toml yet, so FFNx keeps its own settings this time." ;;
-    *) warn "Could not update FFNx.toml; the game starts with its current FFNx settings." ;;
-  esac
+  if [ "$mods" != 0 ]; then
+    if python "$LIB_DIR/launch.py" flags "$COMPATDATA" > "$flags" 2>/dev/null; then
+      args=("$flags")
+    else
+      warn "Could not read the mods' FFNx settings."
+    fi
+  fi
+  python "$LIB_DIR/ffnx.py" generate "$folder" "$steam" "${FF7_VERSION:-}" "${args[@]}" || status=$?
+  [ "$status" = 0 ] || warn "Could not write FFNx.toml; the game starts with the FFNx settings it has."
   return 0
 }
 
@@ -68,7 +72,6 @@ play_game() {
 
   step "Preparing the game files"
   ensure_ffnx "$COMPATDATA" || die "FFNx could not be installed or updated, so FINAL FANTASY VII cannot start. See the log."
-  finish_ffnx_restore
   result=$(python "$LIB_DIR/launch.py" game-prepare "$COMPATDATA" "${mode_args[@]}") \
     || die "Could not prepare FINAL FANTASY VII's game folder. See the log."
   while IFS= read -r line; do
@@ -93,8 +96,6 @@ play_game() {
     || die "Could not find FINAL FANTASY VII's executable."
   game_folder=$(python "$LIB_DIR/launch.py" folder "$COMPATDATA") \
     || die "Could not find FINAL FANTASY VII's game folder."
-  toml=$game_folder/FFNx.toml
-  backup=$toml.7thdroid-backup
 
   prepare_args=("${mode_args[@]}")
   if [ "${SEVENTHDROID_RUNTIME_DEBUG:-0}" = 1 ]; then
@@ -121,19 +122,7 @@ play_game() {
       die "Unexpected launch preparation result: $result" ;;
   esac
 
-  # 7thDroid's settings stay in FFNx.toml. A mod's own FFNx settings last for this launch only: the
-  # file is saved first and put back when the game exits.
-  apply_ffnx_settings "$steam"
-  [ -f "$toml" ] && run cp -f -- "$toml" "$backup"
-  if [ "$DRY_RUN" != 1 ] && [ "$mods" != 0 ] && [ -f "$toml" ]; then
-    flags=$STATE_DIR/ffnx-flags.json
-    if python "$LIB_DIR/launch.py" flags "$COMPATDATA" > "$flags" 2>/dev/null; then
-      python "$LIB_DIR/ffnx.py" set "$toml" "$flags" >/dev/null \
-        || warn "Could not apply the mods' FFNx settings to FFNx.toml."
-    else
-      warn "Could not read the mods' FFNx settings."
-    fi
-  fi
+  write_ffnx_toml "$steam" "$game_folder" "$mods"
 
   # The Steam API app id is what tells FFNx it is running FF7.
   if [ -n "$appid" ]; then
@@ -162,7 +151,6 @@ play_game() {
   stop_focus_watcher
   step "The game has exited (status $status). Cleaning up…"
 
-  [ -f "$backup" ] && run mv -f -- "$backup" "$toml"
   # The loader writes startup complete to AppLoader.log once its hooks are in. Without the line
   # the game ran, but the mods may not have been loaded; the log says why.
   if [ "$mods" != 0 ] \
