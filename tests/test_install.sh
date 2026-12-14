@@ -878,11 +878,13 @@ for tool in xwininfo xprop; do
   chmod +x "$T/xshim/$tool"
 done
 : > "$T/x.log"
-check "play under Steam runs the focus watcher on the game display" bash -c "PATH='$T/xshim':\$PATH SteamGameId=1 SteamAppId=2816626776 STEAM_GAME_DISPLAY_0=:9 STUB_GAME_SECONDS=2 bash '$REPO/7thdroid.sh' --play --yes >'$T/play.log' 2>&1 && grep -q 'xwininfo -display :9 -root' '$T/x.log'"
+check "play under Steam runs the focus watcher on the game display" bash -c "PATH='$T/xshim':\$PATH SteamGameId=1 SteamAppId=2816626776 STEAM_GAME_DISPLAY_0=:9 STUB_GAME_SECONDS=2 bash '$REPO/7thdroid.sh' --play --yes >'$T/play.log' 2>&1 && grep -q 'xwininfo -display :9 -root -children' '$T/x.log'"
 check "the watcher is gone once the game ends" bash -c "! pgrep -f '[s]team_focus.py watch --display :9' >/dev/null"
 check "the launch log says it stopped" grep -q 'Steam focus: stopped' "$T/.local/state/7thdroid/launch.log"
 : > "$T/x.log"
-check "no watcher without a Steam app id" bash -c "PATH='$T/xshim':\$PATH SteamGameId=1 STEAM_GAME_DISPLAY_0=:9 STUB_GAME_SECONDS=1 bash '$REPO/7thdroid.sh' --play --yes >'$T/play.log' 2>&1 && ! test -s '$T/x.log'"
+check "no watcher without a Steam app id" bash -c "PATH='$T/xshim':\$PATH SteamGameId=1 STEAM_GAME_DISPLAY_0=:9 STUB_GAME_SECONDS=1 bash '$REPO/7thdroid.sh' --play --yes >'$T/play.log' 2>&1 && ! grep -q -- '-children' '$T/x.log'"
+check "the launch log names the window" grep -q 'Window: 1280x720' "$T/.local/state/7thdroid/launch.log"
+check "the launch log reads the screen from the game display" grep -q 'Screen: not detected (X display :9 did not answer)' "$T/.local/state/7thdroid/launch.log"
 check "play without Steam" play
 check "Steam Compatibility off without Steam" grep -qx 'enable_steam_achievements = false' "$GAME/FFNx.toml"
 check "the copied launcher runs tasks too (dry run)" bash -c "bash '$APP' --play --dry-run --yes > '$T/play.log' 2>&1 && grep -q 'FINAL FANTASY VII was not started' '$T/play.log'"

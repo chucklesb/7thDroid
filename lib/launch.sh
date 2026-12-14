@@ -34,6 +34,19 @@ stop_focus_watcher() {
   FOCUS_WATCHER_PID=
 }
 
+# log_screen - writes the window size and the size of the screen the game gets to the launch log, so a
+# report shows what the game was given. lib/ffnx.py generate sizes the window from the same size.
+log_screen() {
+  local line
+  if [ "$DRY_RUN" = 1 ]; then
+    info "Would read the screen size and size the window."
+    return 0
+  fi
+  while IFS= read -r line; do
+    info "$line"
+  done < <(python "$LIB_DIR/screen.py" describe 2>/dev/null || echo 'Screen: not detected')
+}
+
 # write_ffnx_toml STEAM GAME_FOLDER MODS - FFNx.toml for this launch (lib/ffnx.py generate): FFNx's
 # default file plus 7thDroid's settings plus the active mods' FFNx keys, written from scratch each time.
 # Nothing is saved or restored around the game, so nothing a launch changes outlives it.
@@ -122,6 +135,7 @@ play_game() {
       die "Unexpected launch preparation result: $result" ;;
   esac
 
+  log_screen
   write_ffnx_toml "$steam" "$game_folder" "$mods"
 
   # The Steam API app id is what tells FFNx it is running FF7.

@@ -13,7 +13,8 @@ FFNx.toml. DRIVE_C is the prefix's drive_c; other drive letters go through the p
 generate - writes FOLDER's FFNx.toml from scratch, just before a launch. The old file is never read:
   a value left in it (by a mod's flags, an interrupted launch, a hand edit) cannot carry over. It is
   built from FFNx's shipped FFNx.toml (FFNx.toml.7thdroid-default, saved by install, or the bundled
-  copy), then every FFNx setting 7thDroid shows (lib/manager/prefs.py), the Auto renderer as Vulkan,
+  copy), then every FFNx setting 7thDroid shows (lib/manager/prefs.py) and the window size for the
+  game's screen (lib/screen.py), the Auto renderer as Vulkan,
   enable_steam_achievements (on only when STEAM is 1, that is, 7thDroid runs under Steam), the music
   folder of a 1998 install (VERSION Original98), and last the JSON object of the active mods' FFNx
   keys. Only keys the template has are changed. Exits 3 when no template is available.
@@ -207,8 +208,10 @@ def music_values(folder):
     return values
 
 
-def generate(folder, steam, version, flags_file=None):
-    """Write FOLDER's FFNx.toml from the template, 7thDroid's settings and the mods' flags."""
+def generate(folder, steam, version, flags_file=None, screen=None):
+    """Write FOLDER's FFNx.toml from the template, 7thDroid's settings and the mods' flags.
+
+    SCREEN is the game's (width, height) when known; it sizes the window (prefs.window_size)."""
     original98 = version == "Original98"
     text = template(folder, original98)
     if text is None:
@@ -217,7 +220,7 @@ def generate(folder, steam, version, flags_file=None):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from manager import prefs
     wanted = music_values(folder) if original98 else {}
-    wanted.update(prefs.Prefs().ffnx_values())
+    wanted.update(prefs.Prefs().ffnx_values(screen))
     text = update(text, steam, wanted)
     if flags_file:
         with open(flags_file, encoding="utf-8") as f:
@@ -335,7 +338,10 @@ def main(argv):
         return install(*args[:2])
     if command == "generate":
         folder, steam, version = args[:3]
-        return generate(folder, steam == "1", version, args[3] if len(args) > 3 else None)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import screen
+        return generate(folder, steam == "1", version, args[3] if len(args) > 3 else None,
+                        screen.game_screen())
     if command == "path":
         settings, drive_c, tag = args[:3]
         path = windows_to_linux(read_settings(settings, (tag,))[tag], drive_c)

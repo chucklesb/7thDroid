@@ -19,15 +19,8 @@ CHOICES = {
     "renderer_backend": (0, ((0, "Auto"), (1, "OpenGL"), (3, "DirectX 11"), (4, "DirectX 12"),
                              (5, "Vulkan"))),
     "display_index": (-1, ((-1, "Primary display"),)),
-    "resolution": ("1280x720", tuple((value, label) for value, label in (
-        ("auto", "Auto"), ("640x480", "640 × 480"), ("960x720", "960 × 720"),
-        ("1280x720", "1280 × 720"), ("1280x960", "1280 × 960"), ("1600x900", "1600 × 900"),
-        ("1920x1080", "1920 × 1080"), ("1920x1440", "1920 × 1440"),
-        ("2560x1440", "2560 × 1440")))),
     "internal_resolution_scale": (0, ((0, "Auto"), (1, "1×"), (2, "2×"), (4, "4×"), (6, "6×"),
                                       (8, "8×"))),
-    "window_mode": ("windowed", (("windowed", "Windowed"), ("fullscreen", "Fullscreen"),
-                                 ("borderless", "Borderless"))),
     "aspect_ratio": (0, ((0, "Native (4:3)"), (1, "Stretch to fill"), (2, "Widescreen (16:9)"),
                          (3, "Widescreen (16:10)"))),
     "enable_antialiasing": (0, ((0, "Off"), (2, "2× MSAA"), (4, "4× MSAA"))),
@@ -71,6 +64,34 @@ FFNX_CHOICES = ("renderer_backend", "display_index", "internal_resolution_scale"
 
 # The step and limit FFNx ships with, used when only one of the two is switched on.
 SPEEDHACK_STEP, SPEEDHACK_MAX = 0.5, 8.0
+
+
+# The picture's shape for each aspect_ratio choice, or None for "Stretch to fill".
+ASPECT_SHAPES = {0: (4, 3), 2: (16, 9), 3: (16, 10)}
+
+
+# The window FF7 gets when the game's screen cannot be read.
+FALLBACK_WINDOW = (1280, 720)
+
+
+def window_size(screen, aspect_ratio=0):
+    """The (width, height) of FFNx's window on SCREEN, the game's (width, height) or None when unknown.
+
+    FF7 always runs windowed, because it is the one mode gamescope leaves alone: a borderless or
+    fullscreen game is stretched to a portrait session, and a fullscreen size the session does not offer
+    opens a blocking error dialog. FFNx's overlays are drawn on screen in a window too (7thDroid's FFNx
+    build). The window has the picture's shape (ASPECT_SHAPES, from the aspect ratio choice), as large as
+    fits the screen, because FFNx stretches the picture over a window of another shape. "Stretch to fill"
+    takes the whole screen. Both sizes are even.
+    """
+    if not screen:
+        return FALLBACK_WINDOW
+    width, height = screen
+    shape = ASPECT_SHAPES.get(aspect_ratio)
+    if shape:
+        width = min(width, height * shape[0] // shape[1])
+        height = width * shape[1] // shape[0]
+    return width & ~1, height & ~1
 
 
 def default_path():
@@ -137,17 +158,13 @@ class Prefs:
             f.write("\n")
         os.replace(part, self.path)
 
-    def ffnx_values(self):
-        """FFNx.toml key -> value for every setting FFNx reads."""
+    def ffnx_values(self, screen=None):
+        """FFNx.toml key -> value for every setting FFNx reads. SCREEN is the game's (width, height), when known."""
         values = {key: self.get(key) for key in FFNX_CHOICES}
         for key in FFNX_SWITCHES:
             values[key] = "true" if self.get(key) else "false"
-        size = self.get("resolution")
-        width, height = (0, 0) if size == "auto" else (int(part) for part in size.split("x"))
-        values["window_size_x"], values["window_size_y"] = width, height
-        mode = self.get("window_mode")
-        values["fullscreen"] = "true" if mode == "fullscreen" else "false"
-        values["borderless"] = "true" if mode == "borderless" else "false"
+        values["fullscreen"] = values["borderless"] = "false"
+        values["window_size_x"], values["window_size_y"] = window_size(screen, self.get("aspect_ratio"))
         step, limit = self.get("speedhack_step"), self.get("speedhack_max")
         if not step or limit <= 1.0:
             step, limit = SPEEDHACK_STEP, 1.0  # a limit of 1× leaves the speed hack nothing to do

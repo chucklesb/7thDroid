@@ -34,8 +34,7 @@ class PrefsTest(unittest.TestCase):
         stored = prefs.Prefs(self.path)
         self.assertTrue(stored.get("dark_theme"))
         self.assertTrue(stored.get("warn_mod_code"))
-        self.assertEqual(stored.label("window_mode"), "Windowed")
-        self.assertEqual(stored.label("resolution"), "1280 × 720")
+        self.assertEqual(stored.label("internal_resolution_scale"), "Auto")
         self.assertEqual(stored.label("display_index"), "Primary display")
 
     def test_set_is_saved_and_bad_values_fall_back(self):
@@ -72,16 +71,51 @@ class PrefsTest(unittest.TestCase):
         self.assertNotIn("setup_steam_skipped", again.ffnx_values())
 
     def test_ffnx_values_leave_out_the_apps_own_settings(self):
-        stored = prefs.Prefs(self.path)
-        stored.set("window_mode", "borderless")
-        stored.set("resolution", "1920x1080")
-        values = stored.ffnx_values()
+        values = prefs.Prefs(self.path).ffnx_values()
         self.assertNotIn("dark_theme", values)
         self.assertNotIn("warn_mod_code", values)
         self.assertNotIn("ffnx_debug_logging", values)
-        self.assertEqual((values["window_size_x"], values["window_size_y"]), (1920, 1080))
-        self.assertEqual((values["fullscreen"], values["borderless"]), ("false", "true"))
         self.assertEqual(values["speedhack_max"], 1.0)
+
+    def test_the_window_has_the_pictures_shape_and_fits_the_screen(self):
+        # Portrait: as wide as the screen. Landscape: as tall as the screen. Sizes are even.
+        for screen, aspect, size in (
+                ((1080, 1920), 0, (1080, 810)), ((1081, 1921), 0, (1080, 810)),
+                ((1080, 1920), 2, (1080, 606)), ((1080, 1920), 3, (1080, 674)),
+                ((1280, 720), 0, (960, 720)), ((1920, 1080), 0, (1440, 1080)),
+                ((1280, 720), 2, (1280, 720)), ((1280, 800), 2, (1280, 720)),
+                ((1280, 800), 3, (1280, 800)), ((1280, 960), 0, (1280, 960))):
+            self.assertEqual(prefs.window_size(screen, aspect), size, (screen, aspect))
+
+    def test_stretch_to_fill_takes_the_whole_screen(self):
+        self.assertEqual(prefs.window_size((1080, 1920), 1), (1080, 1920))
+        self.assertEqual(prefs.window_size((1281, 721), 1), (1280, 720))
+
+    def test_an_unknown_screen_gets_the_fallback_window(self):
+        self.assertEqual(prefs.window_size(None, 0), prefs.FALLBACK_WINDOW)
+
+    def test_the_game_always_runs_windowed(self):
+        stored = prefs.Prefs(self.path)
+        values = stored.ffnx_values((1080, 1920))
+        self.assertEqual((values["fullscreen"], values["borderless"]), ("false", "false"))
+        self.assertEqual((values["window_size_x"], values["window_size_y"]), (1080, 810))
+        stored.set("aspect_ratio", 1)
+        values = stored.ffnx_values((1080, 1920))
+        self.assertEqual((values["window_size_x"], values["window_size_y"]), (1080, 1920))
+        values = stored.ffnx_values()
+        self.assertEqual((values["window_size_x"], values["window_size_y"]), prefs.FALLBACK_WINDOW)
+        self.assertNotIn("window_mode", prefs.CHOICES)
+        self.assertNotIn("resolution", prefs.CHOICES)
+
+    def test_window_mode_and_resolution_from_an_older_file_are_ignored(self):
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write('{"window_mode": "fullscreen", "resolution": "1920x1080", "show_fps": true}')
+        stored = prefs.Prefs(self.path)
+        values = stored.ffnx_values((1280, 720))
+        self.assertEqual((values["fullscreen"], values["borderless"]), ("false", "false"))
+        self.assertEqual((values["window_size_x"], values["window_size_y"]), (960, 720))
+        self.assertEqual(values["show_fps"], "true")  # the rest of the file still counts
 
     def test_app_version_is_shown_by_default_and_can_be_hidden(self):
         stored = prefs.Prefs(self.path)
@@ -169,6 +203,16 @@ class GenerateTest(unittest.TestCase):
         # Auto renderer is Vulkan; the template's comments and line endings stay.
         self.assertIn("renderer_backend = 5 # api\r\n", self.text())
         self.assertTrue(self.text().startswith("# driver\r\n"))
+
+    def test_the_toml_is_windowed_and_sized_from_the_screen(self):
+        self.put(self.default, self.TEMPLATE + "fullscreen = true\r\nborderless = true\r\n"
+                 "window_size_x = 0\r\nwindow_size_y = 0\r\n")
+        self.assertEqual(ffnx.generate(self.folder, False, "SteamReRelease", screen=(1080, 1920)), 0)
+        text = self.text()
+        self.assertIn("fullscreen = false\r\n", text)
+        self.assertIn("borderless = false\r\n", text)
+        self.assertIn("window_size_x = 1080\r\n", text)
+        self.assertIn("window_size_y = 810\r\n", text)
 
     def test_mod_flags_apply_on_top_and_last_for_this_file_only(self):
         self.put(self.default, self.TEMPLATE)

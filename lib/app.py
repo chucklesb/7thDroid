@@ -792,10 +792,8 @@ class App(ui_gtk.Window):
         screens = display.get_n_monitors() if display else 1
         choice("display_index", "Display", choices=[(-1, "Primary display")] +
                [(number, "Display %d" % (number + 1)) for number in range(screens)])
-        choice("resolution", "Resolution")
         choice("internal_resolution_scale", "Internal resolution scaler")
         switch("show_fps", "Show FPS")
-        choice("window_mode", "Window mode")
         choice("aspect_ratio", "Aspect ratio")
         choice("enable_antialiasing", "Antialiasing")
         switch("enable_uncrop", "Vertical uncrop")
