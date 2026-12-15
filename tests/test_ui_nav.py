@@ -1139,11 +1139,11 @@ class NavigationTest(unittest.TestCase):
         keys = [ui_gtk.nav_key(w) for w in self.app._controls(self.app.nav_root())]
         self.assertEqual(keys[:2], ["run0", "run1"])
         self.assertIn("Launch log", keys)  # the newest run is selected first
-        self.assertNotIn("Install or maintenance log", keys)
+        self.assertNotIn("Install or update log", keys)
         self.app.show_logs(1)
         self.settle()
         keys = [ui_gtk.nav_key(w) for w in self.app._controls(self.app.nav_root())]
-        self.assertIn("Install or maintenance log", keys)
+        self.assertIn("Install or update log", keys)
         self.assertNotIn("Launch log", keys)
 
     def test_a_log_opens_and_back_returns_to_the_same_run(self):
@@ -1155,7 +1155,7 @@ class NavigationTest(unittest.TestCase):
         self.app.show_log(run.entries[0], 1)
         self.settle()
         self.press("cancel")
-        self.assertIn("Install or maintenance log",
+        self.assertIn("Install or update log",
                       [ui_gtk.nav_key(w) for w in self.app._controls(self.app.nav_root())])
 
 

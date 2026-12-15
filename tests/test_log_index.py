@@ -49,8 +49,16 @@ class LogIndexTests(unittest.TestCase):
         self.write(self.state, "save-logs.log", text="", when=self.T + 3000)
         runs = log_index.runs(self.state)
         self.assertEqual([(r.kind, r.when - self.T) for r in runs],
-                         [("Launch", 2000), ("Install or maintenance", 1000),
-                          ("Install or maintenance", 500)])
+                         [("Launch", 2000), ("Install or update", 1000),
+                          ("Install or update", 500)])
+
+    def test_every_task_has_a_log_of_its_own(self):
+        names = ("install", "install-ffnx", "uninstall", "backup", "restore", "steam-shortcut", "save-logs", "launch")
+        for number, name in enumerate(names):
+            self.write(self.state, name + ".log", when=self.T + 100 * number)
+        self.assertEqual([r.kind for r in log_index.runs(self.state)],
+                         ["Launch", "Save logs", "Steam shortcut", "Restore", "Backup", "Uninstall",
+                          "FFNx install", "Install or update"])
 
     def test_only_the_newest_launch_owns_the_game_and_session_logs(self):
         self.write(self.state, "launch.log", when=self.T + 2000)
@@ -105,7 +113,7 @@ class LogIndexTests(unittest.TestCase):
         self.write(self.state, "ui.log")
         runs = log_index.runs(self.state)
         self.assertEqual([e.label for e in runs[0].entries], ["Launch log", "Window log"])
-        self.assertEqual([e.label for e in runs[1].entries], ["Install or maintenance log"])
+        self.assertEqual([e.label for e in runs[1].entries], ["Install or update log"])
 
     def test_nothing_is_listed_when_there_are_no_logs(self):
         self.assertEqual(log_index.runs(self.state, [self.game], self.dd), [])

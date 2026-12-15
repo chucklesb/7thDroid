@@ -103,10 +103,10 @@ if [ -z "$TASK" ]; then
 fi
 
 ui_init
-# Saving logs keeps a log of its own, so install.log stays the last install's.
+# Every task keeps a log of its own (and its last three runs), so a backup never pushes out an install's.
 case $TASK in
-  save-logs) LOG_FILE=$STATE_DIR/save-logs.log ;;
   play) LOG_FILE=$STATE_DIR/launch.log ;;
+  *) LOG_FILE=$STATE_DIR/$TASK.log ;;
 esac
 start_log
 case $TASK in
@@ -129,6 +129,8 @@ printf '%s%s%s - FINAL FANTASY VII mods on DroidDeck\n' "$C_BOLD" "$APP_NAME" "$
 [ "$TASK" = install ] && show_warning
 info "Log: $LOG_FILE"
 [ "$DRY_RUN" = 1 ] && info "Dry run: nothing will be changed."
+# A launch has its own, longer report (lib/launch_info.py); every other task starts with the same header.
+[ "$TASK" = play ] || log_task_header "$TASK"
 
 # Saving logs needs nothing from DroidDeck: a broken setup is when logs matter most.
 if [ "$TASK" = save-logs ]; then
@@ -144,6 +146,7 @@ step "Checking the environment"
 preflight
 
 PREFIX_ID=$(dedicated_prefix_id) || die "Could not work out 7thDroid's prefix id."
+[ "$TASK" = play ] || info "Proton for the prefix: $(chosen_proton "$PREFIX_ID" 2>/dev/null || echo unknown)"
 DEDICATED=$(compatdata_for "$PREFIX_ID")
 # Before anything can touch the prefix (the migration below included), remember what was here first,
 # so a cancelled task never rolls back an install it did not make.

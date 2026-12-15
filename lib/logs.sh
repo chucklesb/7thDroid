@@ -39,13 +39,23 @@ ffnx_summary() {
   fi
 }
 
+# log_task_header TASK - the common start of a task's log (lib/task_header.py): the task, the versions,
+# how 7thDroid was started and the DroidDeck session it runs in.
+log_task_header() {
+  local line args=()
+  [ "$DRY_RUN" = 1 ] && args+=(--dry-run)
+  while IFS= read -r line; do
+    info "$line"
+  done < <(python "$LIB_DIR/task_header.py" header "$1" "${args[@]}" 2>&1 \
+           || echo 'Task details could not be collected.')
+}
+
 # write_log_info FILE - what the logs are about: versions, the install, the environment
 write_log_info() {
   {
     printf '%s logs, %s\n\n' "$APP_NAME" "$(date '+%Y-%m-%d %H:%M %Z')"
-    printf '7thDroid: %s%s\n' "$(cat "$ROOT_DIR/VERSION" 2>/dev/null || echo '?')" "${SEVENTHDROID_APPIMAGE:+ (AppImage)}"
-    printf 'System: %s\n' "$(uname -srm 2>/dev/null)"
-    printf 'DroidDeck: see its session logs under droiddeck/\n'
+    # the versions, system and DroidDeck session: the same lines a task log starts with
+    python "$LIB_DIR/task_header.py" facts 2>/dev/null || printf '7thDroid: %s\n' "$(cat "$ROOT_DIR/VERSION" 2>/dev/null || echo '?')"
     if [ -n "${COMPATDATA:-}" ]; then
       printf '\nFF7: %s [%s] (%s%s)\n' "$(ff7_release_label "${FF7_VERSION:-?}")" "${FF7_VERSION:-?}" "${SOURCE_KIND:-?}" "${APPID:+, app $APPID}"
       printf 'Game copy in the prefix: %s\n' "$([ "${GAME_COPY:-0}" = 1 ] && echo yes || echo no)"

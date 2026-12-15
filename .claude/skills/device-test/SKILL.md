@@ -23,7 +23,7 @@ CTL="python $DD/tools/droiddeckctl"
 | Where | Windows / adb | Inside the session |
 |---|---|---|
 | Deployed tree | `/sdcard/Download/7thDroid-dev` | `/root/Storage/Download/7thDroid-dev` |
-| Install log (last runs) | | `/root/.local/state/7thdroid/install.log*` |
+| Task logs (last three runs each) | | `/root/.local/state/7thdroid/<task>.log*`: `install`, `install-ffnx`, `uninstall`, `backup`, `restore`, `steam-shortcut`, `save-logs` |
 | Launch log | | `/root/.local/state/7thdroid/launch.log*` |
 | Save-logs log | | `/root/.local/state/7thdroid/save-logs.log*` |
 | Launch details (JSON) | | `/root/.local/state/7thdroid/launch-info.json*` (the readable block is at the top of `launch.log`) |
@@ -83,7 +83,7 @@ logs or anything else in Downloads.
 3. **The device is a test device: run whatever the test needs, with no permission asked.** That
    includes installs, updates, repairs, uninstalls, restores, backups, launching the game, and
    changes to the real library, profile, settings, controls presets and `install.env`. Dry runs are
-   still the cheaper way to check a script's plan. A dry run rotates `install.log` (three are kept),
+   still the cheaper way to check a script's plan. A dry run rotates its task's log (three are kept),
    so when the last real log matters, copy it aside first (`guest -- cp ... /root/Storage/Download/`).
    Say what a test changed or started when reporting it.
 4. Tasks that may take longer than 10 minutes (a fresh install, .NET, a game copy): start them
@@ -95,7 +95,7 @@ logs or anything else in Downloads.
    ```
 
    Run the waiting call in the background and keep the user informed; repeat it until the pid is
-   gone. Check `/root/.local/state/7thdroid/install.log` for the full story.
+   gone. Check the task's log in `/root/.local/state/7thdroid/` (`install.log` for an install) for the full story.
 5. Report the exit code, the `==>` steps it went through, and any warning or error lines.
 
 ## logs

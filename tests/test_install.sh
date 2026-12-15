@@ -1328,8 +1328,13 @@ check "the save logs step is not the page heading" bash -c "! grep -q '^progress
 check "a bundle without an install" bash -c "python3 -c 'import sys, zipfile; print(zipfile.ZipFile(sys.argv[1]).read(\"info.txt\").decode())' \"\$(find '$T/logs' -name '*.zip' | head -n1)\" | grep -q '7thDroid is not set up'"
 rm -f "$T/logs"/*.zip
 check "installer succeeds" installer
+check "the install log starts with the task details" grep -q 'Task details (' "$T/.local/state/7thdroid/install.log"
+check "the header names the task" grep -q 'Task: *Install or update' "$T/.local/state/7thdroid/install.log"
+check "the header has the versions and the session" bash -c "grep -q '7thDroid: ' '$T/.local/state/7thdroid/install.log' && grep -q 'DroidDeck: ' '$T/.local/state/7thdroid/install.log'"
+check "the header names the prefix's Proton" grep -q 'Proton for the prefix: ' "$T/.local/state/7thdroid/install.log"
 check "a second run keeps the first run's log" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable --no-backup >/dev/null 2>&1 && test -f '$T/.local/state/7thdroid/install.log.1'"
 check "a third keeps two" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable --no-backup >/dev/null 2>&1 && test -f '$T/.local/state/7thdroid/install.log.2' -a ! -e '$T/.local/state/7thdroid/install.log.3'"
+check "a backup keeps a log of its own" bash -c "bash '$REPO/7thdroid.sh' --backup --yes --dry-run >/dev/null 2>&1; grep -q 'Task: *Backup' '$T/.local/state/7thdroid/backup.log' && ! grep -q 'Task: *Backup' '$T/.local/state/7thdroid/install.log'"
 CD=$(own_prefix)
 GAME="$CD/pfx/drive_c/FINAL FANTASY VII"
 mkdir -p "$T/ddlogs/2026-11-09-01-desktop" "$T/ddlogs/2026-11-09-02-steam/steam" "$T/ddlogs/tools" "$T/ddlogs/not-a-session" \

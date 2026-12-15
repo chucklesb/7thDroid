@@ -13,11 +13,16 @@ import re
 import sys
 import time
 
-# State-folder log name -> what the run was. install.log also holds the other setup tasks
-# (FFNx install, uninstall, backup, restore, Steam shortcut), which have no log of their own.
+# State-folder log name -> what the run was. Every task keeps its own log and its own last three runs
+# (7thdroid.sh picks the file; lib/task_header.py names the same tasks in a log's header).
 TASKS = (
     ("launch.log", "Launch"),
-    ("install.log", "Install or maintenance"),
+    ("install.log", "Install or update"),
+    ("install-ffnx.log", "FFNx install"),
+    ("uninstall.log", "Uninstall"),
+    ("backup.log", "Backup"),
+    ("restore.log", "Restore"),
+    ("steam-shortcut.log", "Steam shortcut"),
     ("save-logs.log", "Save logs"),
 )
 KEPT = 3  # NAME.log, NAME.log.1, NAME.log.2
