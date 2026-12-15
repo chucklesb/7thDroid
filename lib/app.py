@@ -28,6 +28,7 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 import ui_gtk  # noqa: E402
+import log_archive  # noqa: E402
 import log_index  # noqa: E402
 import ui_model  # noqa: E402
 from manager import (catalog, catalog_store, controls, dlqueue, install, paths, prefs,
@@ -142,7 +143,23 @@ class App(ui_gtk.Window):
         if self.status.get("legacy"):
             self.migrate_install()
         self.startup_note = self.startup_note or self.auto_import()
+        self.keep_game_logs()
         self.show_start()
+
+    def keep_game_logs(self):
+        """Recover the last launch's game and DroidDeck logs, if a killed 7thDroid left them unkept
+        (lib/log_archive.py). It runs beside the window: copying must not hold up the first page."""
+        folders = self.game_log_folders()
+        state = self.status.get("state_dir") or paths.state_dir()
+        if not folders:
+            return
+
+        def work():
+            try:
+                log_archive.archive(state, folders, log_index.droiddeck_log_dir())
+            except Exception:  # keeping logs is best effort
+                pass
+        threading.Thread(target=work, name="keep-game-logs", daemon=True).start()
 
     # ---- status and tasks -------------------------------------------------------------------
 

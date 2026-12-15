@@ -884,7 +884,14 @@ check "the launch log says it stopped" grep -q 'Steam focus: stopped' "$T/.local
 check "no watcher without a Steam app id" bash -c "PATH='$T/xshim':\$PATH SteamGameId=1 STEAM_GAME_DISPLAY_0=:9 STUB_GAME_SECONDS=1 bash '$REPO/7thdroid.sh' --play --yes >'$T/play.log' 2>&1 && ! grep -q -- '-children' '$T/x.log'"
 check "the launch log names the window" grep -q 'Window: 1280x720' "$T/.local/state/7thdroid/launch.log"
 check "the launch log reads the screen from the game display" grep -q 'Screen: not detected (X display :9 did not answer)' "$T/.local/state/7thdroid/launch.log"
+check "the launch log starts the launch details" grep -q 'Launch details (' "$T/.local/state/7thdroid/launch.log"
+check "the details say how 7thDroid was started" grep -q 'Started from:  Steam' "$T/.local/state/7thdroid/launch.log"
+check "the details list the profile" grep -q 'Profile:' "$T/.local/state/7thdroid/launch.log"
+check "the details are also kept as JSON" test -s "$T/.local/state/7thdroid/launch-info.json"
+printf 'an earlier launch\n' > "$GAME/FFNx.log"
 check "play without Steam" play
+check "the earlier launch's game log is kept before the game starts" bash -c "grep -q 'an earlier launch' '$T'/.local/state/7thdroid/game-logs/*/game/FFNx.log"
+check "the earlier launch's details rotated with its log" test -s "$T/.local/state/7thdroid/launch-info.json.1"
 check "Steam Compatibility off without Steam" grep -qx 'enable_steam_achievements = false' "$GAME/FFNx.toml"
 check "the copied launcher runs tasks too (dry run)" bash -c "bash '$APP' --play --dry-run --yes > '$T/play.log' 2>&1 && grep -q 'FINAL FANTASY VII was not started' '$T/play.log'"
 cleanup

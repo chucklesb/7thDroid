@@ -8,6 +8,7 @@ leave behind (they are overwritten by the next start); the newest run of all own
     log_index.py items STATE_DIR [GAME_DIR...]   NAME=PATH lines for Save logs
 """
 import os
+import json
 import re
 import sys
 import time
@@ -21,6 +22,9 @@ TASKS = (
 )
 KEPT = 3  # NAME.log, NAME.log.1, NAME.log.2
 GAME_LOGS = ("FFNx.log", "AppLoader.log", "log.txt")
+ARCHIVE_DIR = "game-logs"  # lib/log_archive.py keeps a launch's game and DroidDeck logs here
+INFO_FILE = "launch-info.json"  # a launch's details (lib/launch_info.py), rotated with launch.log; for tools, so
+# the viewer does not list it (the same facts are in readable form at the top of the launch log), Save logs does
 SESSION_NAME = re.compile(r"^(\d{4}-\d{2}-\d{2}-\d{2,}-.|session-\d{8}-\d{6})")
 DEFAULT_DROIDDECK_LOGS = "/data/user/0/com.droiddeck.launcher/files/logs"
 
@@ -44,10 +48,11 @@ class Entry:
 
 
 class Run:
-    def __init__(self, kind, when, entries):
+    def __init__(self, kind, when, entries, number=0):
         self.kind = kind
         self.when = when
         self.entries = entries
+        self.number = number  # 0 for the newest log of its kind, 1 and 2 for the older ones
 
     def title(self):
         return "%s · %s" % (time.strftime("%b %d %H:%M", time.localtime(self.when)), self.kind)
@@ -74,6 +79,51 @@ def is_text(path):
 
 def rotated(name):
     return [name] + ["%s.%d" % (name, n) for n in range(1, KEPT)]
+
+
+def archives(state_dir):
+    """The kept game and DroidDeck logs, newest first: (key, folder, meta)."""
+    root = os.path.join(state_dir, ARCHIVE_DIR)
+    out = []
+    try:
+        names = [n for n in os.listdir(root) if n.isdigit()]
+    except OSError:
+        return out
+    for name in sorted(names, key=int, reverse=True):
+        folder = os.path.join(root, name)
+        try:
+            with open(os.path.join(folder, "meta.json"), encoding="utf-8") as f:
+                meta = json.load(f)
+        except (OSError, ValueError):
+            continue
+        out.append((int(name), folder, meta))
+    return out
+
+
+def archived_entries(state_dir, number):
+    """The files kept for the launch whose log is NUMBER runs old: found through its launch-info.json."""
+    name = INFO_FILE if number == 0 else "%s.%d" % (INFO_FILE, number)
+    try:
+        with open(os.path.join(state_dir, name), encoding="utf-8") as f:
+            epoch = int(json.load(f).get("epoch"))
+    except (OSError, ValueError, TypeError):
+        return []
+    for _key, folder, meta in archives(state_dir):
+        if meta.get("launch_epoch") != epoch:
+            continue
+        out = []
+        for group, label in (("game", "Game"), ("droiddeck", "DroidDeck")):
+            try:
+                names = sorted(os.listdir(os.path.join(folder, group)))
+            except OSError:
+                continue
+            for file in names:
+                path = os.path.join(folder, group, file)
+                info = stat_file(path)
+                if info:
+                    out.append(Entry("%s · %s" % (label, file), path, info[0]))
+        return out
+    return []
 
 
 def session_start(folder):
@@ -127,22 +177,30 @@ def runs(state_dir, game_dirs=(), droiddeck_dir=None, window_log=None):
     """The runs, newest first. Empty and missing logs are left out."""
     found = []
     for name, kind in TASKS:
-        for file in rotated(name):
+        for number, file in enumerate(rotated(name)):
             path = os.path.join(state_dir, file)
             info = stat_file(path)
             if info:
-                found.append(Run(kind, info[1], [Entry(kind + " log", path, info[0])]))
+                entries = [Entry(kind + " log", path, info[0])]
+                found.append(Run(kind, info[1], entries, number))
     found.sort(key=lambda run: run.when, reverse=True)
-    newest_launch = next((run for run in found if run.kind == "Launch"), None)
-    if newest_launch is not None:
+    launches = [run for run in found if run.kind == "Launch"]
+    for run in launches:
+        run.entries += archived_entries(state_dir, run.number)
+    if launches:
+        newest = launches[0]
+        live = []
         for folder in game_dirs:
             for name in GAME_LOGS:
                 path = os.path.join(folder, name)
                 info = stat_file(path)
                 if info and is_text(path):
-                    newest_launch.entries.append(Entry("Game · " + name, path, info[0]))
+                    live.append(Entry("Game · " + name, path, info[0]))
         if droiddeck_dir:
-            newest_launch.entries += session_entries(droiddeck_dir, newest_launch.when)
+            live += session_entries(droiddeck_dir, newest.when)
+        # What the game and DroidDeck have now is fresher than the copy kept of it.
+        names = {entry.label for entry in live}
+        newest.entries = [e for e in newest.entries if e.label not in names] + live
     window = window_log or os.path.join(state_dir, "ui.log")
     info = stat_file(window)
     if found and info:
@@ -157,6 +215,9 @@ def bundle_items(state_dir, game_dirs=()):
         for file in rotated(name):
             if stat_file(os.path.join(state_dir, file)):
                 items.append(("7thdroid/" + file, os.path.join(state_dir, file)))
+    for file in rotated(INFO_FILE):
+        if stat_file(os.path.join(state_dir, file)):
+            items.append(("7thdroid/" + file, os.path.join(state_dir, file)))
     if stat_file(os.path.join(state_dir, "ui.log")):
         items.append(("7thdroid/ui.log", os.path.join(state_dir, "ui.log")))
     for folder in game_dirs:
@@ -164,6 +225,8 @@ def bundle_items(state_dir, game_dirs=()):
             path = os.path.join(folder, name)
             if stat_file(path):
                 items.append(("game/" + name, path))
+    for key, folder, _meta in archives(state_dir):
+        items.append(("7thdroid/game-logs/%d" % key, folder))
     return items
 
 

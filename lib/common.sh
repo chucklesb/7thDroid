@@ -25,6 +25,11 @@ start_log() {
   # the last three runs' logs are kept
   [ -f "$LOG_FILE.1" ] && mv -f -- "$LOG_FILE.1" "$LOG_FILE.2"
   [ -f "$LOG_FILE" ] && mv -f -- "$LOG_FILE" "$LOG_FILE.1"
+  # A launch's details (launch-info.json) are kept for the same three launches as its log.
+  if [ "${LOG_FILE##*/}" = launch.log ]; then
+    [ -f "$STATE_DIR/launch-info.json.1" ] && mv -f -- "$STATE_DIR/launch-info.json.1" "$STATE_DIR/launch-info.json.2"
+    [ -f "$STATE_DIR/launch-info.json" ] && mv -f -- "$STATE_DIR/launch-info.json" "$STATE_DIR/launch-info.json.1"
+  fi
   : > "$LOG_FILE"
   # The log writer is kept out of the task's process group: Cancel stops the whole group, and tee
   # must live long enough to flush the last lines (the cancellation notice, usually).

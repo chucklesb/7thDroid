@@ -342,16 +342,27 @@ action already used is cleared there. The built-in presets are never changed: yo
 **View logs** lists the runs 7thDroid has logs for, newest first, each with its date and time: installs
 and other setup tasks (FFNx install, uninstall, backup, restore), launches and saved bundles. Each task
 keeps its last three runs, including the one a failed run leaves behind. Pick a run to see its files
-below the list, and tap a file to read it (a long file shows its last 1 MiB). The newest launch also
-lists the game's `FFNx.log`, `AppLoader.log` and loader log, and the files of the DroidDeck session it
-started in; the newest run lists 7thDroid's window log.
+below the list, and tap a file to read it (a long file shows its last 1 MiB). A launch's log starts with
+**Launch details**: the 7thDroid and DroidDeck versions, how 7thDroid was started (Steam, the desktop or an
+app tile), the session's graphics driver and frame generation setting, the screen, Proton, the FF7 install,
+the profile's active mods with their versions, the settings that differ from their defaults, the FFNx
+version and the settings in the `FFNx.toml` the game got. The mods are numbered in load order, and
+every 7thDroid setting is listed, with a mark on those changed from the default. The same facts are saved
+as `launch-info.json`, which is for tools: it is in the saved bundle but not in this list.
+
+A launch also lists the game's `FFNx.log`, `AppLoader.log` and loader log, and the small files of the
+DroidDeck session it ran in (versions, graphics report, session log, events, and the start and end of
+DroidDeck's `app.log`). The game overwrites its logs at every start, so 7thDroid copies them when a launch ends and
+again before the next one starts, and keeps the last three launches' copies, as it keeps the last three
+launch logs. The newest run lists 7thDroid's window log.
 
 **Save logs** works before anything is installed. It gathers, in one `.zip` in
 `Documents/7thDroid Logs`:
 
 - DroidDeck's three newest session logs (desktop, Steam and app sessions alike), and its recent tool and
   store logs;
-- 7thDroid's install, launch and save-logs logs (the last three runs of each) and its window's log;
+- 7thDroid's install, launch and save-logs logs (the last three runs of each), each launch's details, the
+  game and DroidDeck files kept for the last three launches, and its window's log;
 - the workshop's `applog.txt` and `settings.xml`, and 7th Heaven's installer log if an earlier
   7thDroid left one;
 - `FFNx.log`, `FFNx.toml`, `AppLoader.log` and the loader's `log.txt` from the game folder;

@@ -26,6 +26,8 @@ CTL="python $DD/tools/droiddeckctl"
 | Install log (last runs) | | `/root/.local/state/7thdroid/install.log*` |
 | Launch log | | `/root/.local/state/7thdroid/launch.log*` |
 | Save-logs log | | `/root/.local/state/7thdroid/save-logs.log*` |
+| Launch details (JSON) | | `/root/.local/state/7thdroid/launch-info.json*` (the readable block is at the top of `launch.log`) |
+| Kept game and DroidDeck logs | | `/root/.local/state/7thdroid/game-logs/<time>/` (`game/`, `droiddeck/`, `meta.json`; three kept) |
 | Install state | | `/root/.local/share/7thdroid/install.env` |
 | Save logs bundles | `/sdcard/Documents/7thDroid Logs` | `/root/Storage/Documents/7thDroid Logs` |
 | Backups | `/sdcard/Documents/7thDroid Backups` | `/root/Storage/Documents/7thDroid Backups` |

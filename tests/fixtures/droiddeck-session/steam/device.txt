@@ -1,0 +1,13 @@
+DroidDeck session report
+========================
+Written                 2026-12-15 15:02:38 MST
+Session mode            Steam client (gamescope)
+
+App
+---
+Version                 0.8.0085 (22)
+App build               remote clean · main at 2934f5b (source 2934f5b96a007afd4184a5e9f746e4599c1a9ca9)
+Package                 com.droiddeck.launcher
+Panel refresh modes     120 Hz, 60 Hz
+Panel refresh now       60.00 Hz
+Session refresh         60.00 Hz

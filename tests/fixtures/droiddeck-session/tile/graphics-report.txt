@@ -1,0 +1,12 @@
+== graphics report, session start 2026-12-15 15:02:38
+build: remote clean · main at 2934f5b (source 2934f5b96a007afd4184a5e9f746e4599c1a9ca9)
+
+-- path
+path: Turnip (Adreno, KGSL)
+driver mode: auto
+display driver (compositor): DD-Turnip_v1.6.0
+display driver chosen by: pair (its display half)
+runtime driver: DD-Turnip_v1.6.0
+runtime driver dir: /data/user/0/com.droiddeck.launcher/files/linux_vulkan_drivers/DD-Turnip_v1.6.0 (libvulkan_freedreno.so)
+frame generation: Mode(engine=off, multiplier=2, target=0, npu=false) (engine=off means it is switched off in Play settings; a driver that fails LSFG's gates logs "device gates" below)
+mali bridge setting: false, in use: false

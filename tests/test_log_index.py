@@ -87,6 +87,18 @@ class LogIndexTests(unittest.TestCase):
         self.assertNotIn("dump.bin", names)
         self.assertIn("session.log", names)
 
+    def test_launch_details_are_for_tools_not_the_viewer_but_are_bundled(self):
+        self.write(self.state, "launch.log", when=self.T + 2000)
+        self.write(self.state, "launch.log.1", when=self.T + 1000)
+        self.write(self.state, "launch-info.json", text="{}", when=self.T + 2000)
+        self.write(self.state, "launch-info.json.1", text="{}", when=self.T + 1000)
+        newest, older = log_index.runs(self.state)
+        self.assertEqual([e.label for e in newest.entries], ["Launch log"])
+        self.assertEqual([e.label for e in older.entries], ["Launch log"])
+        names = [n for n, _ in log_index.bundle_items(self.state)]
+        self.assertIn("7thdroid/launch-info.json", names)
+        self.assertIn("7thdroid/launch-info.json.1", names)
+
     def test_the_window_log_goes_with_the_newest_run(self):
         self.write(self.state, "install.log", when=self.T + 1000)
         self.write(self.state, "launch.log", when=self.T + 2000)

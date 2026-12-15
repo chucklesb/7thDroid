@@ -47,6 +47,22 @@ log_screen() {
   done < <(python "$LIB_DIR/screen.py" describe 2>/dev/null || echo 'Screen: not detected')
 }
 
+# log_launch_details STEAM VANILLA - the launch snapshot (lib/launch_info.py): versions, how 7thDroid was
+# started, the DroidDeck session, mods, settings and the FFNx settings the game gets, in the launch log
+# and in launch-info.json. It runs after FFNx.toml is written, so it shows what the game is given.
+log_launch_details() {
+  local steam=$1 vanilla=$2 line args=()
+  [ "$steam" = 1 ] && args+=(--steam)
+  [ "$vanilla" = 1 ] && args+=(--vanilla)
+  [ "$DRY_RUN" = 1 ] && args+=(--dry-run)
+  while IFS= read -r line; do
+    info "$line"
+  done < <(python "$LIB_DIR/launch_info.py" snapshot "$COMPATDATA" "$STATE_DIR" \
+             --proton "$(chosen_proton "$PREFIX_ID" 2>/dev/null || echo unknown)" \
+             --ffnx-state "$(ffnx_state "$COMPATDATA" 2>/dev/null || echo unknown)" "${args[@]}" 2>&1 \
+           || echo 'Launch details could not be collected.')
+}
+
 # write_ffnx_toml STEAM GAME_FOLDER MODS - FFNx.toml for this launch (lib/ffnx.py generate): FFNx's
 # default file plus 7thDroid's settings plus the active mods' FFNx keys, written from scratch each time.
 # Nothing is saved or restored around the game, so nothing a launch changes outlives it.
@@ -65,6 +81,14 @@ write_ffnx_toml() {
   fi
   python "$LIB_DIR/ffnx.py" generate "$folder" "$steam" "${FF7_VERSION:-}" "${args[@]}" || status=$?
   [ "$status" = 0 ] || warn "Could not write FFNx.toml; the game starts with the FFNx settings it has."
+  return 0
+}
+
+# keep_game_logs GAME_FOLDER - copies the game's and DroidDeck's logs of the last launch (the next game start
+# overwrites the game's) into the state folder, three launches' worth (lib/log_archive.py). Safe to repeat.
+keep_game_logs() {
+  [ "$DRY_RUN" = 1 ] && return 0
+  python "$LIB_DIR/log_archive.py" run "$STATE_DIR" "$1" 2>&1 | while IFS= read -r line; do info "$line"; done
   return 0
 }
 
@@ -110,6 +134,9 @@ play_game() {
   game_folder=$(python "$LIB_DIR/launch.py" folder "$COMPATDATA") \
     || die "Could not find FINAL FANTASY VII's game folder."
 
+  # The last launch's logs are still here; the game overwrites them when it starts.
+  keep_game_logs "$game_folder"
+
   prepare_args=("${mode_args[@]}")
   if [ "${SEVENTHDROID_RUNTIME_DEBUG:-0}" = 1 ]; then
     debug_args=(--log "$game_folder/log.txt")
@@ -137,6 +164,7 @@ play_game() {
 
   log_screen
   write_ffnx_toml "$steam" "$game_folder" "$mods"
+  log_launch_details "$steam" "$vanilla"
 
   # The Steam API app id is what tells FFNx it is running FF7.
   if [ -n "$appid" ]; then
@@ -164,6 +192,7 @@ play_game() {
   status=$?
   stop_focus_watcher
   step "The game has exited (status $status). Cleaning up…"
+  keep_game_logs "$game_folder"
 
   # The loader writes startup complete to AppLoader.log once its hooks are in. Without the line
   # the game ran, but the mods may not have been loaded; the log says why.
