@@ -1,7 +1,8 @@
 #!/bin/bash
 # usage: grun.sh 'shell commands'  - runs them in a tile-like run session, prints the output
 CTL=~/dev/refs/DroidDeck/tools/droiddeckctl
-D=/tmp/claude-1000/s/268956742258/scratchpad/probe
+D=$(mktemp -d)
+trap 'rm -rf "$D"' EXIT
 printf '#!/bin/bash\nexec >/root/Storage/Download/7thdroid-probe/cmd.out 2>&1\n%s\n' "$1" > $D/cmd.sh
 adb push $D/cmd.sh /sdcard/Download/7thdroid-probe/cmd.sh >/dev/null
 adb shell rm -f /sdcard/Download/7thdroid-probe/cmd.out
