@@ -33,8 +33,14 @@ DROIDDECK_SRC=../DroidDeck bash tests/test_install.sh
 DROIDDECK_SRC=../DroidDeck python3 -m unittest discover -s tests
 ```
 
-The window tests need GTK 3 for Python and a display. Without them they are skipped. On a headless
-machine:
+The window tests need GTK 3 for Python and a display. Without them they are skipped. `nix develop path:.`
+gives a shell with GTK 3 for Python, `xvfb-run` and `shellcheck`, so on a headless machine:
+
+```bash
+nix develop path:. -c sh -c 'DROIDDECK_SRC=../DroidDeck xvfb-run -a python3 -m unittest discover -s tests'
+```
+
+With GTK installed some other way:
 
 ```bash
 DROIDDECK_SRC=../DroidDeck xvfb-run -a python3 -m unittest discover -s tests
@@ -49,7 +55,7 @@ Steam entries, GOG paths and the 1998 assembly against fixture trees. The Python
 manager core, catalogs, downloads, the loader's profile, FFNx, the 1998 installer and its binary diffs, LGP
 archives and disc readers.
 
-The release workflow also lints the shell scripts:
+The release workflow also lints the shell scripts (`shellcheck` is in the same Nix shell):
 
 ```bash
 shellcheck -x 7thdroid.sh packaging/AppRun tests/test_install.sh tests/stubs/droiddeck-proton-run tests/stubs/innoextract

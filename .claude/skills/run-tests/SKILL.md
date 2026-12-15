@@ -1,0 +1,31 @@
+---
+name: run-tests
+description: Run 7thDroid's tests and lint on this machine - the Python suites, the window (GTK) tests under xvfb, tests/test_install.sh and shellcheck - through the Nix dev shell, which has GTK 3 for Python, xvfb-run and shellcheck. Use before committing, when a window test is skipped, or when shellcheck or GTK "is not installed".
+---
+
+# Running the tests
+
+WSL has no system GTK for Python or shellcheck. Both come from the flake's dev shell, so run
+everything through `nix develop path:.` (`path:` reads the working tree, untracked files included):
+
+```bash
+# everything Python, window tests included (they are skipped without GTK)
+nix develop path:. -c sh -c 'DROIDDECK_SRC=/home/user/dev/refs/DroidDeck xvfb-run -a python3 -m unittest discover -s tests'
+# one module
+nix develop path:. -c sh -c 'xvfb-run -a python3 -m unittest tests.test_ui_nav'
+# the end-to-end shell suite (about 3 minutes: start it in the background)
+DROIDDECK_SRC=/home/user/dev/refs/DroidDeck bash tests/test_install.sh
+# lint, as the release workflow does
+nix develop path:. -c shellcheck -x 7thdroid.sh lib/*.sh tests/test_install.sh
+```
+
+Notes:
+
+- Plain `python3 -m unittest discover -s tests` works without Nix; only the 60-odd window tests skip.
+- `tests/test_install.sh` needs `DROIDDECK_SRC` (the refs checkout), or it stops at once.
+- Two keyboard tests fail under xvfb here with or without any change:
+  `test_a_opens_the_keyboard_on_the_catalogs_search` and
+  `test_the_keyboard_fits_in_portrait_and_keeps_the_entry_in_view`. A new failure is anything else.
+- shellcheck already reports SC2034 (`LOGS_FILE`, lib/logs.sh) and SC2153 (`SHORTCUTS_TOOL`,
+  lib/status.sh); compare against a stash of the change before treating a count as new.
+- The window tests only prove the page logic. Look at a new page on the device too (device-test skill).

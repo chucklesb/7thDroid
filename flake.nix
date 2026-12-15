@@ -89,12 +89,19 @@
       devShells.${system}.default = pkgs.mkShell {
         packages = [
           pkgs.gnumake
-          pkgs.python3
+          # GTK 3 for Python and a virtual display, for the window tests (tests/test_ui_nav.py).
+          (pkgs.python3.withPackages (ps: [ ps.pygobject3 ]))
+          pkgs.gtk3
+          pkgs.gobject-introspection
+          pkgs.xvfb-run
           pkgs.gcc
           llvm.clang-unwrapped
           llvm.lld
           llvm.llvm
           pkgs.shellcheck
+        ];
+        GI_TYPELIB_PATH = pkgs.lib.makeSearchPath "lib/girepository-1.0" [
+          pkgs.gtk3 pkgs.gobject-introspection pkgs.pango pkgs.gdk-pixbuf pkgs.atk pkgs.harfbuzz pkgs.glib
         ];
         LOADER_MINGW = "${mingw}";
         LOADER_MINGW_INC = "${mingw.dev}/include";
@@ -102,6 +109,7 @@
         LOADER_RESOURCE_DIR = "${llvm.clang}/resource-root";
         LOADER_LLD_LINK = "${llvm.lld}/bin/lld-link";
         shellHook = ''
+          export XDG_DATA_DIRS="${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}:${pkgs.gtk3}/share/gsettings-schemas/${pkgs.gtk3.name}:''${XDG_DATA_DIRS:-}"
           echo "loader: 'make -C loader test' (host tests), 'make -C loader dll' (dinput.dll; see the Makefile for variables)"
         '';
       };
