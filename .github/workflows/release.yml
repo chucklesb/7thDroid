@@ -90,13 +90,14 @@ jobs:
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
       - name: Build the mod loader
         run: echo "LOADER_DLL=$(nix build path:.#dinput --no-link --print-out-paths)/dinput.dll" >> "$GITHUB_ENV"
+      # Outside the checkout: an untracked folder there would mark the build's commit "-dirty".
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: FFNx-build
-          path: ffnx-build
+          path: ${{ runner.temp }}/ffnx-build
       - name: Build the AppImage
         env:
-          FFNX_BUILD_DIR: ffnx-build
+          FFNX_BUILD_DIR: ${{ runner.temp }}/ffnx-build
         run: /bin/sh packaging/build-appimage.sh
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
