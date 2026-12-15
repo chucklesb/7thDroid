@@ -28,6 +28,7 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 import ui_gtk  # noqa: E402
+import log_index  # noqa: E402
 import ui_model  # noqa: E402
 from manager import (catalog, catalog_store, controls, dlqueue, install, paths, prefs,
                      workshop)  # noqa: E402
@@ -533,7 +534,7 @@ class App(ui_gtk.Window):
             primary = self.button("Play with mods", self.play, primary=True)
             secondary = self.button("Go to 7thDroid", lambda: self.show_menu(0))
             content.append(self.buttons(primary, secondary))
-        if self.log_available():
+        if self.log_runs():
             content.append(self.row("Save logs", self.save_logs,
                                     detail="A redacted bundle in Documents/7thDroid Logs"))
         self.show(self.column(*content), title=APP_NAME, focus=primary, key="setup")
@@ -692,17 +693,27 @@ class App(ui_gtk.Window):
                           "Your own game files are not touched"),
         ]
 
-    def log_available(self):
-        """True when there is a non-empty log to show, install or not (a failed install leaves one)."""
+    def game_log_folders(self):
+        """The game folder that holds FFNx.log and AppLoader.log, when the install can tell."""
+        if not self.status.get("installed"):
+            return []
         try:
-            return os.path.getsize(self.status.get("log_file", "")) > 0
-        except OSError:
-            return False
+            import launch
+            return [launch.game_folder_for(self.shop())]
+        except Exception:  # a broken install must not hide the other logs
+            return []
+
+    def log_runs(self):
+        """Every run with a log, newest first (lib/log_index.py)."""
+        return log_index.runs(self.status.get("state_dir") or paths.state_dir(),
+                              self.game_log_folders(), log_index.droiddeck_log_dir(),
+                              self.status.get("ui_log") or None)
 
     def tab_logs(self, keep):
         content = []
-        if self.log_available():
-            content.append(self.menu_row(keep, "Show the last log", self.show_log))
+        if self.log_runs():
+            content.append(self.menu_row(keep, "View logs", self.show_logs,
+                                         "Install, launch and game logs"))
         content.append(self.menu_row(keep, "Save logs", self.save_logs,
                                      "A redacted bundle in Documents/7thDroid Logs"))
         if not self.status.get("installed"):
@@ -1568,25 +1579,46 @@ class App(ui_gtk.Window):
             return
         self.show_profiles()
 
-    def show_log(self):
-        path = self.status.get("log_file", "")
+    def show_logs(self, selected=0):
+        """The runs by date and time, newest first; the files of the selected run listed below them."""
+        runs = self.log_runs()
+        if not runs:
+            self.show_message("Logs", "There are no logs yet.", save_logs=False)
+            return
+        selected = max(0, min(selected, len(runs) - 1))
+        content = [label("Logs", "page-title"), self.section("Runs")]
+        for i, run in enumerate(runs):
+            content.append(self.row(run.title(), lambda n=i: self.show_logs(n),
+                                    chevron=False,
+                                    suffix=label("●", "chevron", wrap=False) if i == selected else None,
+                                    key="run%d" % i))
+        content.append(self.section("Files", runs[selected].title()))
+        for entry in runs[selected].entries:
+            content.append(self.row(entry.label, lambda e=entry: self.show_log(e, selected),
+                                    detail=ui_model.human_size(entry.size)))
+        self.page_with_back("Logs", content, key="logs")
+
+    def show_log(self, entry, selected=0):
         try:
-            with open(path, "rb") as f:
-                f.seek(0, os.SEEK_END)
-                f.seek(max(0, f.tell() - 1048576))
+            with open(entry.path, "rb") as f:
+                size = f.seek(0, os.SEEK_END)
+                f.seek(max(0, size - 1048576))
                 text = f.read().decode("utf-8", "replace")
         except OSError as e:
-            text = "Could not read %s: %s" % (path, e.strerror)
+            text = "Could not read %s: %s" % (entry.path, e.strerror)
+            size = 0
         view, scroller, box = self.text_view(text)
-        back = self.button("← Back to the menu", self.show_menu)
-        body = self.column(label("The last log", "page-title"), box,
+        back = self.button("← Back to the logs", lambda: self.show_logs(selected))
+        note = label("Showing the last 1 MiB of %s." % ui_model.human_size(size), "muted") \
+            if size > 1048576 else None
+        body = self.column(label(entry.label, "page-title"), label(entry.path, "muted"), note, box,
                            scroll=False, expand_last=True)
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(body, True, True, 0)
         page.pack_start(self.column(self.buttons(back), scroll=False), False, False, 0)
         self.page_scroller = scroller
-        self.show(page, title="The last log", key="log")
-        self.on_cancel = self.show_menu
+        self.show(page, title=entry.label, key="log")
+        self.on_cancel = lambda: self.show_logs(selected)
 
     def show_message(self, title, text, save_logs=True):
         card = self.text_card(text)

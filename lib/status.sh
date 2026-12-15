@@ -60,7 +60,7 @@ PY
   python3 -I - "$installed" "${COMPATDATA:-}" "$steam" "${SEVENTH_TAG:-}" \
     "${SEVENTH_CHANNEL:-}" "${FF7_VERSION:-}" "${SOURCE_KIND:-}" "${APPID:-}" \
     "${GAME_EXE:-}" "${GAME_DIR:-}" "${GAME_COPY:-}" "$ffnx" "$state" \
-    "$(ff7_release_label "${FF7_VERSION:-}")" "$LOG_FILE" "$STATE_DIR" "$DATA_DIR" \
+    "$(ff7_release_label "${FF7_VERSION:-}")" "$STATE_DIR" "$DATA_DIR" \
     "$STATE_FILE" "$STATE_DIR/ui.log" "$STATE_DIR/app.log" "$(cat "$ROOT_DIR/VERSION" 2>/dev/null)" \
     "$legacy" "$ffnx_bundle_tag" "$ffnx_bundle" "$catalog_sources" "$catalog_cached" \
     "$steam_shortcut" "$shortcuts_tool" <<'PY'
@@ -69,7 +69,7 @@ import json, sys
 keys = (
     "installed", "compatdata", "steam", "seventh_tag", "seventh_channel",
     "ff7_version", "source_kind", "appid", "game_exe", "game_dir", "game_copy",
-    "ffnx_installed", "ffnx_state", "ff7_release", "log_file", "state_dir",
+    "ffnx_installed", "ffnx_state", "ff7_release", "state_dir",
     "data_dir", "state_file", "ui_log", "app_log", "version", "legacy",
     "ffnx_bundle_tag", "ffnx_bundle", "catalog_sources", "catalog_cached",
     "steam_shortcut", "shortcuts_tool",

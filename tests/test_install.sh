@@ -266,7 +266,6 @@ check "status names the prefix" test "$(status | field compatdata)" = "$CD"
 check "status names the game release" test "$(status | field ff7_version)" = SteamReRelease
 check "status says it is not under Steam" test "$(status | field steam)" = False
 check "status says when it is" test "$(SteamGameId=1 status | field steam)" = True
-check "status names the log" test "$(status | field log_file)" = "$T/.local/state/7thdroid/install.log"
 check "Steam's FF7 prefix untouched" test "$(other_prefixes)" = "$before"
 check "7th Heaven's installer did not run" bash -c "! grep -q 7thHeaven '$STUB_LOG'"
 check "7th Heaven's settings written" test -f "$CD/pfx/drive_c/7thDroid/7thWorkshop/settings.xml"

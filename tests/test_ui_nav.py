@@ -1119,6 +1119,46 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(texts, ["Play", "1", "▾"])
 
 
+    # ---- View logs ------------------------------------------------------------------------------
+
+    def write_state_log(self, name, text, when):
+        folder = paths.state_dir()
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, name)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.utime(path, (when, when))
+
+    def test_view_logs_lists_the_runs_and_the_files_of_the_selected_one(self):
+        self.write_state_log("install.log", "installing\n", 1_800_000_000)
+        self.write_state_log("launch.log", "launching\n", 1_800_000_500)
+        self.tab("Logs")
+        self.assertIn("View logs", [ui_gtk.nav_key(w) for w in self.app._controls(self.app.nav_root())])
+        self.app.show_logs()
+        self.settle()
+        keys = [ui_gtk.nav_key(w) for w in self.app._controls(self.app.nav_root())]
+        self.assertEqual(keys[:2], ["run0", "run1"])
+        self.assertIn("Launch log", keys)  # the newest run is selected first
+        self.assertNotIn("Install or maintenance log", keys)
+        self.app.show_logs(1)
+        self.settle()
+        keys = [ui_gtk.nav_key(w) for w in self.app._controls(self.app.nav_root())]
+        self.assertIn("Install or maintenance log", keys)
+        self.assertNotIn("Launch log", keys)
+
+    def test_a_log_opens_and_back_returns_to_the_same_run(self):
+        self.write_state_log("install.log", "installing\n", 1_800_000_000)
+        self.write_state_log("launch.log", "launching\n", 1_800_000_500)
+        self.app.show_logs(1)
+        self.settle()
+        run = self.app.log_runs()[1]
+        self.app.show_log(run.entries[0], 1)
+        self.settle()
+        self.press("cancel")
+        self.assertIn("Install or maintenance log",
+                      [ui_gtk.nav_key(w) for w in self.app._controls(self.app.nav_root())])
+
+
 # A 1x1 GIF.
 TINY_GIF = base64.b64decode("R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==")
 

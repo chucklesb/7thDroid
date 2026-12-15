@@ -62,24 +62,27 @@ write_log_info() {
 
 # save_logs -> LOGS_FILE. Works without an install: then it saves what there is.
 save_logs() {
-  local dir stamp out info items=() f s d name
+  local dir stamp out info items=() f s d name game_dir
   LOGS_FILE=''
   step "Collecting the logs"
   add() { [ -e "$2" ] && items+=("$1=$2"); return 0; }
   info=$(mktemp) || return 1
   write_log_info "$info"
   items+=("info.txt=$info")
-  for f in install.log install.log.1 install.log.2 launch.log launch.log.1 ui.log; do
-    add "7thdroid/$f" "$STATE_DIR/$f"
-  done
+  # The task logs, the window's log and the game's own logs come from the same index the app's
+  # View logs page uses (lib/log_index.py), so the two cannot disagree about what a log is.
+  game_dir=
+  [ -n "${COMPATDATA:-}" ] && game_dir=$(ff7_game_dir)
+  while IFS= read -r f; do
+    add "${f%%=*}" "${f#*=}"
+  done < <(python "$LIB_DIR/log_index.py" items "$STATE_DIR" ${game_dir:+"$game_dir"} 2>/dev/null)
   add 7thdroid/install.env "$STATE_FILE"
   if [ -n "${COMPATDATA:-}" ]; then
     d=$(seventh_workshop)
     for f in "$d"/applog*.txt; do add "7th-heaven/${f##*/}" "$f"; done
     add 7th-heaven/settings.xml "$d/settings.xml"
     add 7th-heaven/install.log "$COMPATDATA/pfx/drive_c/$APP_ID-7thHeaven-install.log"
-    d=$(ff7_game_dir)
-    for f in FFNx.log FFNx.toml AppLoader.log; do add "game/$f" "$d/$f"; done
+    add game/FFNx.toml "$game_dir/FFNx.toml"
   fi
   # DroidDeck's newest session folders (it keeps many more; their names sort in the order they ran), and
   # recent tool and store logs, as DroidDeck's own Share logs takes them.

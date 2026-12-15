@@ -339,18 +339,22 @@ action already used is cleared there. The built-in presets are never changed: yo
 
 ## Logs
 
-**Show the last log** opens the latest install log, including the one a failed install leaves behind.
+**View logs** lists the runs 7thDroid has logs for, newest first, each with its date and time: installs
+and other setup tasks (FFNx install, uninstall, backup, restore), launches and saved bundles. Each task
+keeps its last three runs, including the one a failed run leaves behind. Pick a run to see its files
+below the list, and tap a file to read it (a long file shows its last 1 MiB). The newest launch also
+lists the game's `FFNx.log`, `AppLoader.log` and loader log, and the files of the DroidDeck session it
+started in; the newest run lists 7thDroid's window log.
 
 **Save logs** works before anything is installed. It gathers, in one `.zip` in
 `Documents/7thDroid Logs`:
 
 - DroidDeck's three newest session logs (desktop, Steam and app sessions alike), and its recent tool and
   store logs;
-- 7thDroid's install logs (the last three runs), launch logs (the last two launches) and its window's
-  log;
+- 7thDroid's install, launch and save-logs logs (the last three runs of each) and its window's log;
 - the workshop's `applog.txt` and `settings.xml`, and 7th Heaven's installer log if an earlier
   7thDroid left one;
-- `FFNx.log`, `FFNx.toml` and `AppLoader.log` from the game folder;
+- `FFNx.log`, `FFNx.toml`, `AppLoader.log` and the loader's `log.txt` from the game folder;
 - an `info.txt` with the versions and setup.
 
 Every file goes through the same redaction as DroidDeck's own Share logs. It removes tokens, passwords,
