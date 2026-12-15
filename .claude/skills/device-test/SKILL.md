@@ -112,6 +112,13 @@ logs or anything else in Downloads.
   `pfx/drive_c/7thdroid-7thHeaven-install.log`, and `FFNx.log`, `FFNx.toml` and `AppLoader.log` are
   in the game folder (`ff7_game_dir`). `lib/logs.sh` lists everything Save logs collects.
 
+## probe scripts
+
+`probe/` holds small helpers for throwaway device work: `grun.sh 'commands'` runs a shell snippet in a
+tile-like `run` session and prints its output, `probe.sh` probes the session's screen and window, and
+`cleanup.sh` kills the leftover Wine processes of a test launch. They use `/sdcard/Download/7thdroid-probe`
+on the device.
+
 ## launch (the game on the device)
 
 It starts FINAL FANTASY VII from the install on the device; launch it whenever a test needs the game.
