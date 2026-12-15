@@ -13,7 +13,8 @@ On the build machine:
 - Linux with Bash and Python 3.
 - `git`, so the build can stamp the source date.
 - `curl`, for the pinned AppImage runtime.
-- Network access: the build downloads the pinned AppImage runtime and FFNx's latest stable release.
+- Network access: the build downloads the pinned AppImage runtime. FFNx comes from the release
+  workflow's artifact or a local folder (see "FFNx in the AppImage"); the build does not download it.
 - `mksquashfs` and `unsquashfs` from `squashfs-tools`.
 - `p7zip` (`7z`) for the second unpacking check.
 - A DroidDeck checkout for the test suite. It supplies the helper scripts that choose Proton and
@@ -118,8 +119,8 @@ as `0.2.0-beta.1` produces `dist/7thDroid-Canary-<version>-aarch64.AppImage` ins
 
 The script:
 
-- fetches FFNx's latest stable release, verifies both FF7 assets' SHA-256, and extracts them into
-  the git-ignored `assets/ffnx/` without `FFNx.pdb`;
+- takes the patched FFNx build (`FFNX_BUILD_DIR`, `FFNX_DIR` or `FFNX_OFFLINE`, below) and extracts both
+  FF7 variants into the git-ignored `assets/ffnx/` without `FFNx.pdb`;
 - copies `7thdroid.sh`, `lib/`, `assets/`, `README.md`, `LICENSE` and `VERSION` into the AppDir;
 - adds the mod loader as `assets/loader/dinput.dll`, from `LOADER_DLL`, else from `assets/loader/dinput.dll`,
   else built with `nix build path:.#dinput` (so Nix is needed unless one of the first two exists);
