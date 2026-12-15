@@ -57,6 +57,13 @@ SWITCHES = {
 }
 
 # Switches that are written to FFNx.toml under their own name.
+# What "Detailed logs" asks FFNx to write besides more_debug and renderer_debug: the traces that help
+# reproduce a movie, sound, file-redirect or controller problem. trace_all, trace_opcodes, vertex_log and
+# trace_renderer are left out on purpose: they write a line per engine call, vertex or draw call
+# (trace_renderer: 160,000 lines, 8 MB, in the 80 seconds from start to the opening credits).
+VERBOSE_FFNX_KEYS = ("more_debug", "renderer_debug", "trace_movies", "trace_music", "trace_sfx",
+                     "trace_files", "trace_loaders", "trace_gamepad")
+
 FFNX_SWITCHES = tuple(key for key in SWITCHES if key not in ("warn_mod_code", "dark_theme"))
 # Choices that are written to FFNx.toml under their own name.
 FFNX_CHOICES = ("renderer_backend", "display_index", "internal_resolution_scale", "aspect_ratio",
@@ -170,6 +177,6 @@ class Prefs:
             step, limit = SPEEDHACK_STEP, 1.0  # a limit of 1× leaves the speed hack nothing to do
         values["speedhack_step"], values["speedhack_max"] = step, limit
         debug = self.get("ffnx_debug_logging")
-        values["more_debug"] = "true" if debug else "false"
-        values["renderer_debug"] = "true" if debug else "false"
+        for key in VERBOSE_FFNX_KEYS:
+            values[key] = "true" if debug else "false"
         return values

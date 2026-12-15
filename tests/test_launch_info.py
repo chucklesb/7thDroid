@@ -69,6 +69,14 @@ class SessionParsingTests(unittest.TestCase):
                                           "WINEDLLOVERRIDES"])
         self.assertEqual(chosen["STEAMVIDEOTOKEN"], "<hidden>")
 
+    def test_detailed_logs_list_every_variable_but_still_hide_secrets(self):
+        env = {"PATH": "/bin", "HOME": "/root", "STEAMVIDEOTOKEN": "abc", "MY_API_KEY": "x"}
+        self.assertEqual(launch_info.selected_env(env), {"STEAMVIDEOTOKEN": "<hidden>"})
+        everything = launch_info.selected_env(env, everything=True)
+        self.assertEqual(sorted(everything), ["HOME", "MY_API_KEY", "PATH", "STEAMVIDEOTOKEN"])
+        self.assertEqual(everything["MY_API_KEY"], "<hidden>")
+        self.assertEqual(everything["PATH"], "/bin")
+
 
 class SessionFolderTests(unittest.TestCase):
     def setUp(self):
@@ -151,6 +159,17 @@ class CollectTests(unittest.TestCase):
         with open(path, encoding="utf-8") as f:
             self.assertEqual(json.load(f)["launch"]["kind"], data["launch"]["kind"])
         self.assertFalse(os.path.exists(path + ".part"))
+
+    def test_detailed_logs_are_said_in_the_report_and_widen_the_environment(self):
+        with mock.patch.dict(os.environ, {"MY_PLAIN_VARIABLE": "yes"}):
+            normal = self.collect(proton="P", ffnx_state="current")
+            detailed = self.collect(proton="P", ffnx_state="current", detailed=True)
+        self.assertNotIn("MY_PLAIN_VARIABLE", normal["env"])
+        self.assertEqual(detailed["env"]["MY_PLAIN_VARIABLE"], "yes")
+        self.assertTrue(detailed["app"]["detailed_logs"])
+        text = "\n".join(launch_info.render_text(detailed))
+        self.assertIn("every variable", text)
+        self.assertNotIn("every variable", "\n".join(launch_info.render_text(normal)))
 
     def test_a_section_that_cannot_be_read_is_reported_not_raised(self):
         data = launch_info.collect(os.path.join(self.temporary.name, "nothing"), self.state,

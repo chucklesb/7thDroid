@@ -47,11 +47,12 @@ log_screen() {
   done < <(python "$LIB_DIR/screen.py" describe 2>/dev/null || echo 'Screen: not detected')
 }
 
-# log_launch_details STEAM VANILLA - the launch snapshot (lib/launch_info.py): versions, how 7thDroid was
+# log_launch_details STEAM VANILLA [DETAILED] - the launch snapshot (lib/launch_info.py): versions, how 7thDroid was
 # started, the DroidDeck session, mods, settings and the FFNx settings the game gets, in the launch log
 # and in launch-info.json. It runs after FFNx.toml is written, so it shows what the game is given.
 log_launch_details() {
-  local steam=$1 vanilla=$2 line args=()
+  local steam=$1 vanilla=$2 detailed=${3:-0} line args=()
+  [ "$detailed" = 1 ] && args+=(--detailed)
   [ "$steam" = 1 ] && args+=(--steam)
   [ "$vanilla" = 1 ] && args+=(--vanilla)
   [ "$DRY_RUN" = 1 ] && args+=(--dry-run)
@@ -138,10 +139,14 @@ play_game() {
   keep_game_logs "$game_folder"
 
   prepare_args=("${mode_args[@]}")
-  if [ "${SEVENTHDROID_RUNTIME_DEBUG:-0}" = 1 ]; then
+  # Settings > Debug > Detailed logs (or --runtime-debug) adds the loader's log and FFNx's traces; the
+  # traces are switched on in FFNx.toml (lib/manager/prefs.py), the rest here and in the launch details.
+  detailed=$(python "$LIB_DIR/launch.py" detailed-logs 2>/dev/null || echo 0)
+  if [ "$detailed" = 1 ] || [ "${SEVENTHDROID_RUNTIME_DEBUG:-0}" = 1 ]; then
     debug_args=(--log "$game_folder/log.txt")
     info "Loader debug log: $game_folder/log.txt"
   fi
+  [ "$detailed" = 1 ] && info "Detailed logs are on: FFNx traces, the loader's log, the whole environment and the full commands."
   # The reason a launch is refused (for example a mod that needs .NET) is on stderr; show it.
   result=$(python "$LIB_DIR/launch.py" prepare "$COMPATDATA" "${prepare_args[@]}" "${debug_args[@]}" \
     2>"$STATE_DIR/prepare.err") \
@@ -164,7 +169,7 @@ play_game() {
 
   log_screen
   write_ffnx_toml "$steam" "$game_folder" "$mods"
-  log_launch_details "$steam" "$vanilla"
+  log_launch_details "$steam" "$vanilla" "$detailed"
 
   # The Steam API app id is what tells FFNx it is running FF7.
   if [ -n "$appid" ]; then
@@ -182,6 +187,9 @@ play_game() {
     return 0
   fi
   step "Launching the game"
+  if [ "$detailed" = 1 ]; then
+    info "Command: cd $(printf '%q' "$game_folder") && env $(printf '%q ' "${game_env[@]}") $(printf '%q ' "$PROTON_RUN" --prefix "$PREFIX_ID" "${options[@]}" "$game_exe")"
+  fi
   [ "$steam" = 1 ] && start_focus_watcher "$appid"
   # The game and its Wine processes can outlive the game itself. Give them the log file rather than
   # the task's stdout pipe, or tee never sees EOF and the app's task never finishes.

@@ -124,17 +124,25 @@ class PrefsTest(unittest.TestCase):
         stored.set("show_app_version", False)
         self.assertFalse(prefs.Prefs(self.path).get("show_app_version"))
 
-    def test_ffnx_debug_logging_switches_the_two_verbose_keys(self):
+    def test_detailed_logs_switch_the_verbose_ffnx_keys_together(self):
         stored = prefs.Prefs(self.path)
         self.assertFalse(stored.get("ffnx_debug_logging"))
         values = stored.ffnx_values()
-        self.assertEqual((values["more_debug"], values["renderer_debug"]),
-                         ("false", "false"))
+        self.assertEqual({values[key] for key in prefs.VERBOSE_FFNX_KEYS}, {"false"})
         stored.set("ffnx_debug_logging", True)
         values = prefs.Prefs(self.path).ffnx_values()
-        self.assertEqual((values["more_debug"], values["renderer_debug"]),
-                         ("true", "true"))
+        self.assertEqual({values[key] for key in prefs.VERBOSE_FFNX_KEYS}, {"true"})
         self.assertNotIn("ffnx_debug_logging", values)
+
+    def test_detailed_logs_never_turn_on_the_traces_that_flood_the_log(self):
+        stored = prefs.Prefs(self.path)
+        stored.set("ffnx_debug_logging", True)
+        values = stored.ffnx_values()
+        for key in ("trace_all", "trace_opcodes", "trace_renderer", "vertex_log", "create_crash_dump"):
+            self.assertNotEqual(values.get(key), "true", key)
+        self.assertEqual(set(prefs.VERBOSE_FFNX_KEYS),
+                         {"more_debug", "renderer_debug", "trace_movies", "trace_music", "trace_sfx",
+                          "trace_files", "trace_loaders", "trace_gamepad"})
 
     def test_ffnx_toml_takes_the_values_and_keeps_its_layout(self):
         text = ('# driver\r\nrenderer_backend = 0 # api\r\nshow_fps = false\r\n'

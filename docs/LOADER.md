@@ -48,8 +48,8 @@ memory when the game opens a file, as 7th Heaven does.
 ## Logs
 
 `AppLoader.log` in the game folder has the start-up lines and any problem found while loading. With
-`--runtime-debug`, Play also asks for a detailed log (`log.txt` in the game folder) that lists the
-mods, every `hext` patch applied and every file redirected.
+**Settings > Debug > Detailed logs** (or `--runtime-debug`), Play also asks for a detailed log (`log.txt` in
+the game folder) that lists the mods, every `hext` patch applied and every file redirected.
 
 ## The profile file
 

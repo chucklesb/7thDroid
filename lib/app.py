@@ -76,8 +76,9 @@ DEBUG_SWITCHES = (
     ("show_stats", "Show debug info", None),
     ("show_version", "Show driver version", None),
     ("show_renderer_backend", "Show graphics API", None),
-    ("ffnx_debug_logging", "Detailed FFNx logs",
-     "Adds renderer and engine detail to FFNx.log for problem reports"),
+    ("ffnx_debug_logging", "Detailed logs",
+     "Adds FFNx traces, the mod loader's log and the whole environment to the logs for problem reports; "
+     "slows the game a little and makes the logs larger"),
 )
 
 # FFNx has no setting for these; they are switched in the game and start off at every launch.

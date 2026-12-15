@@ -3,7 +3,7 @@
 screen, the mods, 7thDroid's settings and the FFNx settings the game got.
 
     launch_info.py snapshot COMPATDATA STATE_DIR [--proton NAME] [--ffnx-state STATE] [--steam]
-                            [--vanilla] [--dry-run]
+                            [--vanilla] [--detailed] [--dry-run]
 
 Prints a text block (the launch log keeps it) and writes STATE_DIR/launch-info.json, the same facts for
 tools. Nothing here may fail a launch: a fact that cannot be read is reported as "unknown", and a
@@ -119,10 +119,12 @@ def launch_kind(session, env):
     return SESSION_MODES.get(session.get("mode", ""), "unknown")
 
 
-def selected_env(env):
+def selected_env(env, everything=False):
+    """The environment variables that bear on how the game runs, or every one with EVERYTHING (detailed
+    logs). Names that look like secrets are hidden either way, and Save logs redacts the rest."""
     out = {}
     for name in sorted(env):
-        if name in ENV_NAMES or name.startswith(ENV_PREFIXES):
+        if everything or name in ENV_NAMES or name.startswith(ENV_PREFIXES):
             out[name] = "<hidden>" if ENV_HIDDEN.search(name) else env[name][:200]
     return out
 
@@ -195,7 +197,7 @@ def safely(label, function, *args):
 
 
 def collect(compatdata, state_dir, env=None, now=None, proton=None, ffnx_state=None, steam=False,
-            vanilla=False):
+            vanilla=False, detailed=False):
     """The facts, as a dict ready for render_text and json."""
     import time
     from manager import paths, prefs as prefs_module, workshop
@@ -205,12 +207,12 @@ def collect(compatdata, state_dir, env=None, now=None, proton=None, ffnx_state=N
     session = droiddeck_session(env, now)
     data = {"time": time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(now)), "epoch": int(now)}
     data["app"] = {"version": build_info.version_text(), "appimage": bool(env.get("SEVENTHDROID_APPIMAGE")),
-                   "runtime_debug": env.get("SEVENTHDROID_RUNTIME_DEBUG") == "1"}
+                   "runtime_debug": env.get("SEVENTHDROID_RUNTIME_DEBUG") == "1", "detailed_logs": bool(detailed)}
     data["launch"] = {"kind": launch_kind(session, env), "steam_overlay": bool(steam), "vanilla": bool(vanilla),
                       "steam_app_id": env.get("SteamAppId", ""), "steam_game_id": env.get("SteamGameId", "")}
     data["droiddeck"] = session or {"unreadable": "no session log folder"}
     data["screen"] = safely("screen", screen.describe, env)
-    data["env"] = selected_env(env)
+    data["env"] = selected_env(env, detailed)
     data["proton"] = proton or "unknown"
     shop = safely("workshop", lambda: workshop.Workshop(compatdata).load())
     if isinstance(shop, dict):
@@ -287,7 +289,7 @@ def render_text(data):
         lines.append(line("Settings", "%d, * marks a change from the default" % len(settings)))
         for key, item in sorted(settings.items()):
             lines.append("    %s = %s%s" % (key, item["value"], "" if item["default"] else "  *"))
-    lines.append(line("Environment", ""))
+    lines.append(line("Environment", "every variable, as detailed logs are on" if app.get("detailed_logs") else ""))
     for name, value in data.get("env", {}).items():
         lines.append("    %s=%s" % (name, value))
     lines.append(line("FFNx.toml", "%d settings" % len(data.get("ffnx_toml", []))))
@@ -317,10 +319,11 @@ def main(argv):
     snap.add_argument("--ffnx-state")
     snap.add_argument("--steam", action="store_true")
     snap.add_argument("--vanilla", action="store_true")
+    snap.add_argument("--detailed", action="store_true")
     snap.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv[1:])
     data = collect(args.compatdata, args.state_dir, proton=args.proton, ffnx_state=args.ffnx_state,
-                   steam=args.steam, vanilla=args.vanilla)
+                   steam=args.steam, vanilla=args.vanilla, detailed=args.detailed)
     print("\n".join(render_text(data)))
     if not args.dry_run:
         write_json(data, args.state_dir)

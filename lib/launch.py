@@ -33,7 +33,7 @@ sys.path.insert(0, HERE)
 
 import regedit  # noqa: E402
 
-from manager import game_install, loader, loader_profile, movies, paths, runtime, workshop  # noqa: E402
+from manager import game_install, loader, loader_profile, movies, paths, prefs, runtime, workshop  # noqa: E402
 
 
 class LaunchError(Exception):
@@ -542,6 +542,7 @@ def main(argv=None):
     game_parser.add_argument("--vanilla", action="store_true")
     warnings_parser = sub.add_parser("warnings")
     warnings_parser.add_argument("compatdata")
+    sub.add_parser("detailed-logs")
     clean = sub.add_parser("cleanup")
     clean.add_argument("folder")
     check = sub.add_parser("check-log")
@@ -550,6 +551,10 @@ def main(argv=None):
 
     if args.command == "cleanup":
         cleanup(args.folder)
+        return 0
+    if args.command == "detailed-logs":
+        # Settings > Debug > Detailed logs, for launch.sh: 1 when on
+        print(1 if prefs.Prefs().get("ffnx_debug_logging") else 0)
         return 0
     if args.command == "check-log":
         problem = loader_log_problem(args.folder)

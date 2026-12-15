@@ -311,7 +311,7 @@ folder outlives uninstalling 7thDroid and reinstalling DroidDeck, and you can co
 | Controls | Analogue controls, auto run, inverted camera controls, and **Key bindings**. |
 | Graphics | Graphics API, display, internal resolution, FPS counter, aspect ratio, antialiasing, vertical uncrop, anisotropic filtering, vertical sync, advanced lighting, NTSC-J gamut and field text box sizing. |
 | Cheats | Speed hack step and limit. Random battles, auto-attack, skip movies and soft reset are only switched in the game; the page shows their keys. |
-| Debug | 7thDroid version in the header, debug info, driver version and graphics API overlays, and detailed FFNx logs for problem reports. |
+| Debug | 7thDroid version in the header, debug info, driver version and graphics API overlays, and **Detailed logs** for problem reports. |
 
 FINAL FANTASY VII always runs in a window, so there is no window mode or resolution setting. The window
 has the picture's shape, set by the aspect ratio setting (4:3, 16:9 or 16:10), and is as large as fits the
@@ -379,9 +379,12 @@ out binary files. Still, look through it before you share it.
 ## Troubleshooting
 
 To report a problem, choose **Save logs** on the **Logs** tab or on an error page, and attach the `.zip`
-it saves in `Documents/7thDroid Logs`. For a graphics or FFNx problem, turn on
-**Settings > Debug > Detailed FFNx logs** before playing; that adds the renderer's diagnostics to
-`FFNx.log`.
+it saves in `Documents/7thDroid Logs`. For a problem in the game, turn on
+**Settings > Debug > Detailed logs** and play again before you save the logs. Detailed logs add FFNx's
+movie, music, sound, file and controller traces and its extra renderer start-up detail to `FFNx.log`, the mod loader's log (`log.txt`,
+which lists the mods, every `hext` patch applied and every file redirected), the whole environment and the
+game's full command to the launch log. They slow the game a little and make the logs larger, so turn them
+off again afterwards.
 
 - **The Steam entry doesn't start.** It is a Linux script. If Steam tries to run it with Proton, open
   its Properties → Compatibility and turn off the forced compatibility tool.
