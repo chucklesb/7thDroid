@@ -157,6 +157,18 @@ TEST(iro_damaged_entries_fail_when_read) {
   CHECK(!beyond.read_stored(beyond.find(S("y.bin")), 0, buf, 4));
 }
 
+TEST(iro_lzma_match_across_the_window_end_after_the_last_input) {
+  Rig r;
+  Str why;
+  IroArchive arc;
+  CHECK(arc.open(r.fs, S("C:\\ring-end.iro"), why));
+  std::string expected = t::read_file(r.dir + "/ring-end.bin");
+  Collect out;
+  CHECK(arc.decode(arc.find(S("ring-end.bin")), out));
+  CHECK_EQ(out.data.size(), expected.size());
+  CHECK(out.data == expected);
+}
+
 TEST(iro_a_refusing_sink_stops_decoding) {
   Rig r;
   Str why;

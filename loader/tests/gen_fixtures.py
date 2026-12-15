@@ -77,24 +77,32 @@ def lzs_encode(data):
     return bytes(out)
 
 
-def lzma_pack(data, dict_size=1 << 16):
+def lzma_pack(data, dict_size=1 << 16, tight=False):
+    """tight: drop the trailing bytes the decoder never needs, as 7th Heaven's packer leaves
+    none; then the decoder has read all of the input before it writes the last symbol."""
     filters = [{"id": lzma.FILTER_LZMA1, "dict_size": dict_size, "lc": 3, "lp": 0, "pb": 2,
                 "preset": 5}]
     body = lzma.compress(data, format=lzma.FORMAT_RAW, filters=filters)
+    if tight:
+        def decodes(length):
+            decoder = lzma.LZMADecompressor(format=lzma.FORMAT_RAW, filters=filters)
+            return decoder.decompress(body[:length], max_length=len(data)) == data
+        while body and decodes(len(body) - 1):
+            body = body[:-1]
     props = bytes([(2 * 5 + 0) * 9 + 3]) + struct.pack("<I", dict_size)
     return struct.pack("<II", len(data), len(props)) + props + body
 
 
 def build_iro(entries, version=0x10002, flags=0, forward=False, bad_flags=False):
-    """entries: [(name, kind, data)] with kind 'stored', 'lzs' or 'lzma'."""
+    """entries: [(name, kind, data)] with kind 'stored', 'lzs', 'lzma' or 'lzma-tight'."""
     body = bytearray()
     records = []
     position = 16
     for name, kind, data in entries:
         if kind == "lzs" and len(data) > 20000:
             kind = "stored"  # the test encoder is slow; keep LZS entries small
-        if kind == "lzma":
-            packed, bits = lzma_pack(data), 2
+        if kind in ("lzma", "lzma-tight"):
+            packed, bits = lzma_pack(data, tight=kind == "lzma-tight"), 2
         elif kind == "lzs":
             packed, bits = lzs_encode(data), 1
         else:
@@ -191,6 +199,16 @@ def main(out):
     length_at = cut_dir + 4 + 4 + name_len + 4 + 8
     struct.pack_into("<i", cut, length_at, struct.unpack_from("<i", cut, length_at)[0] // 2)
     write(os.path.join(out, "iro", "short-lzma.iro"), bytes(cut))
+    # An LZMA entry one window and 148 bytes long (a 1024x1024 BC7 DDS is 1 MiB + 148 with a
+    # 1 MiB dictionary), whose last match starts before the window's end. The decoder holds
+    # the rest of that match after all the input is read, and writes it after the window wraps.
+    rng = random.Random(7)
+    window = 1 << 16
+    noise = bytes(rng.randrange(256) for _ in range(window))
+    ring_end = noise[:window - 52] + noise[1000:1000 + 52 + 148]
+    write(os.path.join(out, "iro", "ring-end.iro"),
+          build_iro([("ring-end.bin", "lzma-tight", ring_end)]))
+    write(os.path.join(out, "iro", "ring-end.bin"), ring_end)
     beyond = bytearray(build_iro([("y.bin", "stored", b"0123456789")]))
     beyond_dir = struct.unpack_from("<i", beyond, 12)[0]
     struct.pack_into("<i", beyond, beyond_dir + 4 + 4 + len("y.bin") * 2 + 4 + 8, 5000)

@@ -295,12 +295,11 @@ bool IroArchive::decode_lzma(const IroEntry& e, Sink& sink) {
   u64 produced = 0;
   bool ok = true;
   while (produced < total && ok) {
-    if (in_used == in_have) {
+    // With all the input read, the decoder can still owe output: a match that runs past the
+    // end of the window is finished after the window wraps, from state it already holds. So
+    // call it again with no input; the checks below fail a stream that really ends early.
+    if (in_used == in_have && in_pos < in_end) {
       size_t n = static_cast<size_t>(min_of<u64>(kChunk, in_end - in_pos));
-      if (n == 0) {
-        ok = false;  // the stream ended before the declared size
-        break;
-      }
       if (!file_->read(in_pos, in.data(), n)) {
         ok = false;
         break;
