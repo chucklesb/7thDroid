@@ -85,7 +85,7 @@ loader/core/         portable C++: profile, conditions, hext, .iro/LZMA/LZS read
                      start-up sequence. No Windows headers; tested on Linux.
 loader/win/          the Windows layer: the DLL entry, the entry hook, the kernel32 file hooks and the
                      small runtime the DLL needs instead of a C library.
-loader/tests/        host tests, including a replay of recorded file-open traces
+loader/tests/        host tests
 loader/tools/        `iro_dump`, which `make iro-check` compares with `lib/manager/iro.py`
 loader/third_party/  MinHook (BSD-2-Clause; see its `LICENSE.txt`)
 ```

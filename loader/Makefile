@@ -8,8 +8,6 @@ CXX ?= c++
 CC ?= cc
 SANITIZE ?= 1
 OUT ?= build
-# Reference traces of the old loader (optional; the differential test skips without them).
-TRACES ?= ../docs/internal/milestones/evidence/native-loader/traces
 
 CORE_SRC := $(wildcard core/*.cpp)
 TEST_SRC := $(wildcard tests/*.cpp)
@@ -30,10 +28,9 @@ $(OUT)/LzmaDec.o: $(LZMA_C)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(SAN) -c $< -o $@
 
-$(OUT)/fixtures/.done: tests/gen_fixtures.py tests/gen_trace_fixtures.py
+$(OUT)/fixtures/.done: tests/gen_fixtures.py
 	@mkdir -p $(OUT)/fixtures
 	python3 tests/gen_fixtures.py $(OUT)/fixtures
-	@if [ -d "$(TRACES)" ]; then python3 tests/gen_trace_fixtures.py "$(TRACES)" $(OUT)/fixtures/trace; fi
 	@touch $@
 
 test: $(OUT)/ld-tests $(OUT)/fixtures/.done

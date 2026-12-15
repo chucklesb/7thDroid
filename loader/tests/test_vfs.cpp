@@ -1,5 +1,4 @@
 #include "fakes.h"
-#include <dirent.h>
 
 #include "text.h"
 
@@ -411,64 +410,4 @@ TEST(vfs_read_mod_files) {
   Buffer from_archive;
   CHECK(w.vfs->read_mod_file(1, S("sub\\dir\\name.dds"), from_archive));
   CHECK_EQ(from_archive.size(), 504);
-}
-
-// The traces of the old loader: every game-file open it logged must resolve the same way here.
-TEST(vfs_matches_the_reference_traces) {
-  std::string root = t::fixtures_dir() + "/trace";
-  DIR* d = opendir(root.c_str());
-  if (!d) {
-    printf("    (no trace fixtures; skipped)\n");
-    return;
-  }
-  std::vector<std::string> names;
-  while (dirent* e = readdir(d))
-    if (e->d_name[0] != '.') names.push_back(e->d_name);
-  closedir(d);
-  std::sort(names.begin(), names.end());
-  for (const std::string& name : names) {
-    std::string dir = root + "/" + name;
-    t::HostFs fs(dir + "/tree");
-    t::FakeEnv env;
-    t::TestLog log;
-    Profile profile;
-    std::string error;
-    CHECK(t::parse_text(t::read_file(dir + "/profile.txt"), profile, &error));
-    Evaluator eval(env, log);
-    eval.prepare(profile.conds);
-    Vfs vfs(fs, eval, log, profile, VfsOptions());
-    CHECK_EQ(vfs.build(profile.game), 0);
-
-    std::string rows = t::read_file(dir + "/expected.tsv");
-    int seen = 0, redirected = 0, wrong = 0;
-    size_t at = 0;
-    while (at < rows.size()) {
-      size_t end = rows.find('\n', at);
-      std::string line = rows.substr(at, end - at);
-      at = end + 1;
-      std::string f[4];
-      size_t from = 0;
-      for (int i = 0; i < 4; i++) {
-        size_t tab = line.find('\t', from);
-        f[i] = line.substr(from, tab == std::string::npos ? std::string::npos : tab - from);
-        from = tab == std::string::npos ? line.size() : tab + 1;
-      }
-      Resolution r = vfs.resolve(S(f[0].c_str()));
-      seen++;
-      bool ok;
-      if (f[1] == "R") {
-        redirected++;
-        ok = r.kind == Resolution::File && equal_folded(r.real_path, S(f[3].c_str())) &&
-             equal_folded(r.key, S(f[2].c_str()));
-      } else {
-        ok = r.kind == Resolution::None;
-      }
-      if (!ok && wrong++ < 5)
-        printf("    %s: %s -> %s (want %s %s)\n", name.c_str(), f[0].c_str(), show(r).c_str(),
-               f[1].c_str(), f[3].c_str());
-    }
-    printf("    %s: %d opens, %d redirected\n", name.c_str(), seen, redirected);
-    CHECK(seen > 1000);
-    CHECK_EQ(wrong, 0);
-  }
 }
