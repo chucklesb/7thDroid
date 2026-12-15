@@ -1,0 +1,97 @@
+name: FFNx
+
+# Builds FFNx from upstream's newest stable release with 7thDroid's patches (packaging/ffnx/patches/) and
+# uploads the two FF7 packages as the artifact "FFNx-build". release.yml calls this workflow and packs the
+# artifact into the AppImage; nothing is published from here, and no unpatched or pinned fallback exists:
+# when the patches no longer apply to upstream's newest stable release, or it does not build, this fails.
+#
+# The weekly run is an early warning for that, and keeps the vcpkg binary cache warm. The cache is a NuGet
+# feed on this repository owner's GitHub Packages. The first build compiles every dependency and takes
+# tens of minutes; later runs restore them. After the first run, check in the owner's package settings that
+# the packages are linked to this repository and that this repository has Actions access to them,
+# otherwise later runs cannot read or write them. A Visual Studio update on the runner image changes
+# vcpkg's compiler hash and forces one cold rebuild.
+on:
+  workflow_call: {}
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ffnx-build
+  cancel-in-progress: false
+
+jobs:
+  ffnx:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 1440
+    env:
+      NUGET_FEED: https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json
+      # A pull request's token may be read-only (always, for forks), so it only reads the cache.
+      VCPKG_BINARY_SOURCES: "clear;nuget,GitHub,${{ github.event_name == 'pull_request' && 'read' || 'readwrite' }}"
+      VCPKG_NUGET_REPOSITORY: https://github.com/${{ github.repository }}
+      VCPKG_DISABLE_METRICS: "1"
+      # The runner's newest MSVC (14.52) cannot build the dav1d header that FFNx 1.25.2's bimg bundles
+      # (C7780, __has_include_next); upstream fixed it after that release. 14.44 builds it. Drop this
+      # pin (and the build.ps1 argument) once the newest stable release builds with the newest toolset.
+      FFNX_MSVC_TOOLSET: "14.44"
+    steps:
+      - name: Set Git config
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.filemode false
+          git config --global core.longpaths true
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          path: 7thdroid
+      - name: Resolve upstream's newest stable release
+        id: upstream
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python 7thdroid/packaging/fetch-ffnx.py --resolve | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      # vcpkg's pinned old port versions need the whole history.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: julianxhokaxhiu/FFNx
+          ref: ${{ steps.upstream.outputs.tag }}
+          path: ffnx-src
+          submodules: recursive
+          fetch-depth: 0
+      - name: Check the checkout is the release's commit
+        run: |
+          $head = git -C ffnx-src rev-parse HEAD
+          if ($head -ne "${{ steps.upstream.outputs.commit }}") { throw "FFNx checkout is $head, not ${{ steps.upstream.outputs.commit }}" }
+      - name: Register the NuGet feed for vcpkg's binary cache
+        env:
+          FEED_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cmd /c "call ffnx-src\vcpkg\bootstrap-vcpkg.bat -disableMetrics"
+          if ($LASTEXITCODE -ne 0) { throw "bootstrap-vcpkg failed" }
+          $nuget = & ffnx-src\vcpkg\vcpkg.exe fetch nuget --vcpkg-root=ffnx-src\vcpkg | Select-Object -Last 1
+          & $nuget sources add -Name GitHub -Source $env:NUGET_FEED -Username $env:GITHUB_REPOSITORY_OWNER -Password $env:FEED_TOKEN -StorePasswordInClearText
+          if ($LASTEXITCODE -ne 0) { throw "nuget sources add failed" }
+          & $nuget setApiKey $env:FEED_TOKEN -Source $env:NUGET_FEED
+          if ($LASTEXITCODE -ne 0) { throw "nuget setApiKey failed" }
+      - name: Build FFNx
+        run: ./7thdroid/packaging/ffnx/build.ps1 -Source ffnx-src -OutDir ffnx-out -ToolsetVersion $env:FFNX_MSVC_TOOLSET
+      - name: Upload vcpkg build logs
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: vcpkg-logs
+          path: ffnx-src/vcpkg/buildtrees/**/*.log
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: FFNx-build
+          path: |
+            ffnx-out/*.zip
+            ffnx-out/build.json
+            ffnx-out/SHA256SUMS
+          if-no-files-found: error

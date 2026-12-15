@@ -47,7 +47,7 @@ SEARCH_PAUSE_MS = 300
 # Tasks that change the library, the game install or FFNx: they wait while mods are downloading.
 # `--play` is not one of them (the Play page asks instead); backups, logs and the Steam shortcut
 # touch neither the library nor the catalogs.
-QUEUE_GATED_TASKS = ("--install", "--install-ffnx", "--update-ffnx", "--restore", "--uninstall")
+QUEUE_GATED_TASKS = ("--install", "--install-ffnx", "--restore", "--uninstall")
 
 # The general options kept in settings.xml: (name, title, detail)
 GENERAL_OPTIONS = (
@@ -290,9 +290,7 @@ class App(ui_gtk.Window):
 
     def after_cancel(self):
         """A cancelled setup step goes back to the checklist; others return to the menu."""
-        if "--update-ffnx" in self.task_args:
-            self.show_menu(self.menu_tab)
-        elif self.setup_needed():
+        if self.setup_needed():
             self.show_setup()
         else:
             self.show_menu(self.menu_tab)
@@ -437,9 +435,11 @@ class App(ui_gtk.Window):
                 return "Installed. " + included
             if state == "old":
                 return "An older FFNx is installed; tap to update it. " + included
+            if state == "stale":
+                return "A different build of FFNx is installed; tap to replace it. " + included
             if self.status.get("ffnx_bundle"):
                 return "Not installed yet. " + included
-            return "Not installed yet; it will be downloaded."
+            return "Not installed yet, and 7thDroid's bundled FFNx is missing."
         if key == "catalogs":
             if not self.status.get("installed"):
                 return "Install the game first."
@@ -673,16 +673,14 @@ class App(ui_gtk.Window):
 
     def tab_manage(self, keep):
         bundle = self.status.get("ffnx_bundle_tag")
-        ffnx_detail = "Download the newest stable FFNx driver"
+        install_detail = "Run the installer again to refresh 7thDroid's files and FFNx"
         if bundle:
-            ffnx_detail += " (bundled %s)" % bundle
+            install_detail += " (FFNx %s)" % bundle
         return [
             self.section("Install"),
             self.menu_row(keep, "Update or repair",
                           lambda: self.start_task(["--install"]),
-                          "Run the installer again to refresh 7thDroid's files"),
-            self.menu_row(keep, "Update FFNx", lambda: self.start_task(["--update-ffnx"]),
-                          ffnx_detail),
+                          install_detail),
             self.menu_row(keep, "Add to Steam", lambda: self.start_task(["--steam-shortcut"]),
                           "Play from Steam for the overlay and achievements"),
             self.section("Backup"),

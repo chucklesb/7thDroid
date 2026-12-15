@@ -33,7 +33,6 @@ fixture() {
   export DROIDDECK_INNOEXTRACT=$T/none DROIDDECK_MSITOOLS=$T/none
   export DROIDDECK_APPS_DIR=$T/opt/droiddeck-apps
   export DROIDDECK_BIN=$DD_BIN DROIDDECK_PROTON_EXTRA=$REPO/tests/stubs/droiddeck-proton-extra
-  export FFNX_API=file://$REPO/tests/fixtures/ffnx
   # A developer's local assets/ffnx must not change what these tests exercise.
   export SEVENTHDROID_FFNX_DIR=$T/ffnx-bundle
   export SEVENTHDROID_BACKUP_DIR=$T/backups SEVENTHDROID_LOGS_DIR=$T/logs DROIDDECK_LOG_DIR=$T/ddlogs REDACT_ROOT=$T
@@ -100,18 +99,6 @@ settings() { cat "$1/pfx/drive_c/7thDroid/7thWorkshop/settings.xml"; }
 status() { bash "$REPO/7thdroid.sh" --status; }
 field() { python3 -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1]))' "$1"; }
 
-# ffnx_download - FFNx 1.25.2 (the fixture's newest) in the download cache.
-ffnx_download() {
-  python3 -c '
-import sys, zipfile
-with zipfile.ZipFile(sys.argv[1], "w") as z:
-    z.writestr("AF3DN.P", "FFNx 1.25.2")
-    z.writestr("FFNx_steam_api.dll", "api")
-    z.writestr("shaders/a.bin", "shader")
-    z.writestr("FFNx.toml", "# FFNx config file\r\nrenderer_backend = 0\r\nenable_steam_achievements = false\r\nnew_key = true\r\n")
-' "$XDG_CACHE_HOME/7thdroid/FFNx-Steam-v1.25.2.0.zip" || exit 2
-}
-
 # ffnx_bundle_fixture VARIANT [TAG] - a minimal extracted FFNx bundle in this fixture's home.
 ffnx_bundle_fixture() {
   local variant=$1 tag=${2:-1.25.2} dir=$SEVENTHDROID_FFNX_DIR/$1
@@ -127,6 +114,9 @@ ffnx_bundle_fixture() {
   printf '{"tag":"%s"}\n' "$tag" > "$SEVENTHDROID_FFNX_DIR/version.json"
 }
 
+# ffnx_bundles - both variants, for a Play dry run in a fixture that has no FFNx yet.
+ffnx_bundles() { ffnx_bundle_fixture FFNx-FF7_1998; ffnx_bundle_fixture FFNx-Steam; }
+
 # old_ffnx DIR - FFNx 1.24 as 7th Heaven 4.5 installed it on the first Play: steam_api.dll, not
 # FFNx_steam_api.dll.
 old_ffnx() {
@@ -134,7 +124,7 @@ old_ffnx() {
   echo old > "$1/AF3DN.P"
   touch "$1/steam_api.dll"
   printf 'renderer_backend = 5\nenable_steam_achievements = false\n' > "$1/FFNx.toml"
-  ffnx_download
+  ffnx_bundle_fixture FFNx-Steam
 }
 
 # play [OPTION...] - Play, as the app starts it
@@ -332,6 +322,7 @@ mkdir -p "$RE/workingdir/data/field" "$RE/resources/ff7_1.02"
 touch "$RE/workingdir/data/field/flevel.lgp"
 printf 'stub' > "$RE/resources/ff7_1.02/ff7_en"
 printf 'stub' > "$RE/resources/ff7_1.02/ff7_ja"
+ffnx_bundles
 check "play: the dry run sets the dinput override" bash -c "bash '$REPO/7thdroid.sh' --play --dry-run --yes > '$T/play.log' 2>&1 && grep -q 'WINEDLLOVERRIDES=dinput=n.,b' '$T/play.log'"
 check "play: and no .NET location" bash -c "! grep -q DOTNET_ROOT '$T/play.log'"
 cleanup
@@ -429,6 +420,7 @@ CD=$(own_prefix)
 check "Steam's FF7 prefix untouched" test "$(other_prefixes)" = "$before"
 check "C: path to the copy of ff7_en.exe" grep -qF '<FF7Exe>C:\FINAL FANTASY VII\ff7_en.exe</FF7Exe>' <(settings "$CD")
 check "version Steam" grep -q '<FF7InstalledVersion>Steam</FF7InstalledVersion>' <(settings "$CD")
+ffnx_bundles
 check "play dry run" play --dry-run
 check "play reports app 39140" grep -qF 'SteamAppId=39140' "$T/play.log"
 check "user slot" test -d "$CD/pfx/drive_c/users/steamuser/Documents/Square Enix/FINAL FANTASY VII Steam/user_12345678"
@@ -443,6 +435,7 @@ COPY="$CD/pfx/drive_c/FINAL FANTASY VII"
 check "game copied into the prefix" test -f "$COPY/ff7_en.exe"
 check "FF7Exe is the copy, on C:" grep -qF '<FF7Exe>C:\FINAL FANTASY VII\ff7_en.exe</FF7Exe>' <(settings "$CD")
 check "still the Steam release" grep -q '<FF7InstalledVersion>Steam</FF7InstalledVersion>' <(settings "$CD")
+ffnx_bundles
 check "play still reports app 39140" bash -c "bash '$REPO/7thdroid.sh' --play --dry-run --yes 2>&1 | grep -qF 'SteamAppId=39140'"
 check "the copy is in the saved state" grep -qx 'GAME_COPY=1' "$T/.local/share/7thdroid/install.env"
 check "original game folder unchanged" test "$(ls -A "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII")" = ff7_en.exe
@@ -464,6 +457,7 @@ check "detected as Heroic Flatpak" grep -q "GOG via Heroic (Flatpak)" "$T/out.lo
 ID=$(python3 "$REPO/lib/steam_shortcut.py" appid "$T/.local/share/7thdroid/7th Heaven.sh" "7th Heaven")
 check "dedicated prefix named after the shortcut id" test -f "$STEAM_ROOT/steamapps/compatdata/$ID/pfx/drive_c/7thDroid/7thWorkshop/settings.xml"
 check "version GOG" grep -q '<FF7InstalledVersion>GOG</FF7InstalledVersion>' <(settings "$STEAM_ROOT/steamapps/compatdata/$ID")
+ffnx_bundles
 check "play dry run" play --dry-run
 check "no Steam app id for GOG" bash -c "! grep -q SteamAppId '$T/play.log'"
 check "drive label" test "$(cat "$STEAM_ROOT/steamapps/compatdata/$ID/pfx/drive_c/.windows-label")" = FF7DISC1
@@ -1040,9 +1034,9 @@ check "Update or repair succeeds" installer
 check "says why it updates FFNx" grep -q 'is too old (FFNx 1.25 or newer is needed)' "$T/out.log"
 check "no download progress bar in the log" bash -c "! grep -qE '#=#|###' '$T/.local/state/7thdroid/install.log'"
 check "FFNx_steam_api.dll installed" test -f "$GAME/FFNx_steam_api.dll"
-check "the driver replaced" grep -qx 'FFNx 1.25.2' "$GAME/AF3DN.P"
+check "the driver replaced" grep -qx 'bundled steam driver' "$GAME/AF3DN.P"
 check "subfolders unpacked" test -f "$GAME/shaders/a.bin"
-check "FFNx's own FFNx.toml installed" grep -q '^new_key = true' "$GAME/FFNx.toml"
+check "FFNx's own FFNx.toml installed" grep -q '^bundle_key = true' "$GAME/FFNx.toml"
 check "nothing of the old FFNx.toml carried over" bash -c "! grep -q '^renderer_backend = 5' '$GAME/FFNx.toml'"
 check "its copy kept as the template" cmp -s "$GAME/FFNx.toml" "$GAME/FFNx.toml.7thdroid-default"
 check "no copy of the old FFNx.toml" test ! -e "$GAME/FFNx.toml.7thdroid-bak"
@@ -1053,12 +1047,11 @@ check "play with an old FFNx" play
 check "FFNx updated before the game" test -f "$GAME/FFNx_steam_api.dll"
 check "then the game started" grep -q $'^waitforexitandrun\t.*\tff7_en.exe' "$STUB_LOG"
 old_ffnx "$GAME"
-rm -f "$XDG_CACHE_HOME/7thdroid/FFNx-Steam-v1.25.2.0.zip"
-export FFNX_API=file://$T/nowhere
+rm -rf "$SEVENTHDROID_FFNX_DIR"
 : > "$STUB_LOG"
 ARGS=(--play)
 windowed 7thdroid.sh
-check "play stops when FFNx can't be updated" test $? -ne 0
+check "play stops when FFNx can't be updated and there is no bundle" test $? -ne 0
 check "says why" grep -qF 'FFNx could not be installed or updated' "$T/ui.log"
 check "the game is not started" bash -c "! grep -q $'^waitforexitandrun' '$STUB_LOG'"
 cleanup
@@ -1070,7 +1063,6 @@ check "installer succeeds" installer
 CD=$(own_prefix)
 GAME="$CD/pfx/drive_c/FINAL FANTASY VII"
 ffnx_bundle_fixture FFNx-Steam
-export FFNX_API=file://$T/nowhere
 check "install-ffnx succeeds offline" bash -c "bash '$REPO/7thdroid.sh' --install-ffnx --yes > '$T/out.log' 2>&1"
 check "says the bundled copy was used" grep -q 'Using the bundled FFNx 1.25.2' "$T/out.log"
 check "the bundle's driver is installed" grep -qx 'bundled steam driver' "$GAME/AF3DN.P"
@@ -1080,12 +1072,22 @@ check "the bundle's PDB is skipped" test ! -e "$GAME/FFNx.pdb"
 check "status reports the bundled tag and a current FFNx" bash -c "bash '$REPO/7thdroid.sh' --status | python3 -c 'import json, sys; d = json.load(sys.stdin); assert d[\"ffnx_bundle_tag\"] == \"1.25.2\", d; assert d[\"ffnx_state\"] == \"current\", d; assert d[\"ffnx_installed\"], d'"
 check "the Steam launcher copy has no FFNx bundle" bash -c "bash '$REPO/7thdroid.sh' --steam-shortcut --yes > '$T/out.log' 2>&1 && test ! -e '$T/.local/share/7thdroid/7thdroid/assets/ffnx'"
 
-echo "Update FFNx downloads the newest stable release"
-export FFNX_API=file://$REPO/tests/fixtures/ffnx
-ffnx_download
-check "update-ffnx succeeds" bash -c "bash '$REPO/7thdroid.sh' --update-ffnx --yes > '$T/out.log' 2>&1"
-check "the downloaded driver replaced the bundled one" grep -qx 'FFNx 1.25.2' "$GAME/AF3DN.P"
-check "the update says what it installed" grep -q 'Updated FFNx in .* to 1.25.2' "$T/out.log"
+echo "An FFNx that is not the bundled build is replaced"
+other_ffnx() { printf 'upstream steam driver\n' > "$GAME/AF3DN.P"; }
+other_ffnx
+check "status calls it stale" bash -c "bash '$REPO/7thdroid.sh' --status | python3 -c 'import json, sys; d = json.load(sys.stdin); assert d[\"ffnx_state\"] == \"stale\", d'"
+check "Update or repair replaces it" installer
+check "says it is updating to the bundled version" grep -q 'Updating FFNx to the bundled version' "$T/out.log"
+check "the bundled driver is back" grep -qx 'bundled steam driver' "$GAME/AF3DN.P"
+check "the same build is left alone" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable > '$T/out.log' 2>&1 && ! grep -q 'Updating FFNx' '$T/out.log'"
+other_ffnx
+: > "$STUB_LOG"
+check "play replaces it before the game" play
+check "the bundled driver is back after play" grep -qx 'bundled steam driver' "$GAME/AF3DN.P"
+check "then the game started" grep -q $'^waitforexitandrun\t.*\tff7_en.exe' "$STUB_LOG"
+rm -rf "$SEVENTHDROID_FFNX_DIR"
+other_ffnx
+check "without a bundle an installed FFNx is never stale" bash -c "bash '$REPO/7thdroid.sh' --status | python3 -c 'import json, sys; d = json.load(sys.stdin); assert d[\"ffnx_state\"] == \"current\", d'"
 cleanup
 
 echo "Play repairs an old FFNx from the bundle with the network off"
@@ -1096,7 +1098,6 @@ CD=$(own_prefix)
 GAME="$CD/pfx/drive_c/FINAL FANTASY VII"
 old_ffnx "$GAME"
 ffnx_bundle_fixture FFNx-Steam
-export FFNX_API=file://$T/nowhere
 check "play with an old FFNx uses the bundle" play
 check "the bundled driver replaced the old one" grep -qx 'bundled steam driver' "$GAME/AF3DN.P"
 check "the bundle's FFNx.toml is what play generated from" grep -q '^bundle_key = true' "$GAME/FFNx.toml"
@@ -1398,6 +1399,7 @@ check "a step is not repeated in its own detail" bash -c "! grep -qE '^progress-
 check "backslashes reach the window as they are" grep -qF 'to C:\7thDroid.' "$T/ui.log"
 check "no 'close it to continue' note" bash -c "! grep -q 'close it to continue' '$T/ui.log'"
 check "game copied into the prefix" test -f "$CD/pfx/drive_c/FINAL FANTASY VII/FFVII.exe"
+ffnx_bundles
 check "play: dry run builds the vanilla launch" bash -c "bash '$REPO/7thdroid.sh' --play --dry-run --yes > '$T/play.log' 2>&1"
 check "play: no active mods means no mods loaded" grep -q 'No mods are enabled in the selected profile' "$T/play.log"
 check "play: names the game folder once" test "$(grep -c 'Game folder:.*FINAL FANTASY VII' "$T/play.log")" -eq 1
@@ -1409,7 +1411,7 @@ check "no shortcuts asked or added" test ! -e "$T/opt/droiddeck-apps/7thheaven" 
 check "no Steam entry for a GOG copy" test ! -e "$STEAM_ROOT/userdata/12345/config/shortcuts.vdf"
 check "says it is done" grep -qF 'done | text: 7thDroid is set up for FINAL FANTASY VII, GOG' "$T/ui.log"
 WD="$CD/pfx/drive_c/FINAL FANTASY VII/ff7/workingdir"
-ffnx_download
+ffnx_bundle_fixture FFNx-Steam
 : > "$STUB_LOG"
 check "play installs FFNx and starts the game" play
 check "the launch is named as a launch" grep -q 'Launching the game' "$T/play.log"

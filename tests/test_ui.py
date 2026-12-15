@@ -83,8 +83,6 @@ class ModelTest(unittest.TestCase):
                          ("Cancel installation", "Installation cancelled"))
         self.assertEqual(ui_model.cancel_words(["--install-ffnx"]),
                          ("Cancel FFNx install", "FFNx installation cancelled"))
-        self.assertEqual(ui_model.cancel_words(["--update-ffnx"]),
-                         ("Cancel FFNx update", "FFNx update cancelled"))
         self.assertEqual(ui_model.cancel_words(["--backup"]), ("", ""))
 
     def test_setup_steps(self):

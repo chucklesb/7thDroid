@@ -24,6 +24,7 @@ ffnx_summary() {
   case $(ffnx_state "$COMPATDATA") in
     none) state="not installed yet" ;;
     old) state="too old for 7th Heaven 4.6" ;;
+    stale) state="not the bundled build" ;;
     current) state="up to date" ;;
     *) state="unknown" ;;
   esac

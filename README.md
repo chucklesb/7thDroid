@@ -68,6 +68,7 @@ GPL-3.0. See [LICENSE](LICENSE).
 above), and its D with the blue dot after DroidDeck's logo (GPL-3.0).
 
 The AppImage also bundles FFNx, the FINAL FANTASY VII graphics and audio driver, under GPL-3.0 (the
-same licence as 7thDroid). FFNx's `COPYING.TXT` ships in each variant folder, and the AppImage's
-`assets/ffnx/NOTICE.txt` names the exact source tag. The bundled copies leave out `FFNx.pdb`, the
-release's debug symbols; every other file is as published.
+same licence as 7thDroid). It is upstream's newest stable release built with the patches in
+`packaging/ffnx/patches/`. FFNx's `COPYING.TXT` ships in each variant folder, and the AppImage's
+`assets/ffnx/NOTICE.txt` names the upstream source tag and the patches. The bundled copies leave out
+`FFNx.pdb`, the debug symbols; every other file is as built.

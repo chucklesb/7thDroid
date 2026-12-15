@@ -140,10 +140,12 @@ class ReleaseNotesTest(unittest.TestCase):
     def test_bundled_ffnx_line(self):
         path = os.path.join(self.repo, "FFNx-version.json")
         with open(path, "w", encoding="utf-8") as f:
-            json.dump({"tag": "1.25.2", "source": "https://example.invalid/1.25.2"}, f)
+            json.dump({"tag": "1.25.2", "version": "1.25.2.0", "source": "https://example.invalid/1.25.2",
+                       "patch_source": "https://example.invalid/patches"}, f)
         text = self.notes("0.3.0", False, ref="master", ffnx=path)
         self.assertTrue(text.endswith(
-            "\n\nBundled FFNx: 1.25.2 (GPL-3.0, source: https://example.invalid/1.25.2)\n"))
+            "\n\nBundled FFNx: 1.25.2.0 (upstream 1.25.2 with 7thDroid's patches, GPL-3.0, "
+            "source: https://example.invalid/1.25.2, patches: https://example.invalid/patches)\n"))
         self.assertNotIn("Bundled FFNx", self.notes("0.3.0", False, ref="master",
                                                     ffnx=path + ".missing"))
 

@@ -17,7 +17,8 @@ tag in the history: a pre-release is built on a `canary` branch that is rebuilt 
 time, so earlier pre-release tags are usually not ancestors of the new one. The release's own tag,
 present on a tag push, is never its base because it is not below VERSION.
 
-When the FFNx version file exists, a last line names the bundled FFNx and its source.
+When the FFNx version file exists, a last line names the bundled FFNx, its upstream tag and source,
+and where its patches are.
 """
 
 import argparse
@@ -118,7 +119,9 @@ def notes(version, prerelease, ref, repo=".", changelog="CHANGELOG.md", ffnx=Non
     if ffnx and os.path.isfile(ffnx):
         with open(ffnx, encoding="utf-8") as f:
             info = json.load(f)
-        out += ["", "Bundled FFNx: %s (GPL-3.0, source: %s)" % (info["tag"], info["source"])]
+        out += ["", "Bundled FFNx: %s (upstream %s with 7thDroid's patches, GPL-3.0, source: %s, patches: %s)" %
+                (info.get("version", info["tag"]), info["tag"], info["source"],
+                 info.get("patch_source", "packaging/ffnx/patches/"))]
     return "\n".join(out) + "\n"
 
 

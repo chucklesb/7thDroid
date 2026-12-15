@@ -10,6 +10,8 @@ name: Release
 # A normal release's notes are its "## [X.Y.Z]" section of CHANGELOG.md, which must exist; a
 # pre-release lists the commits since the most recent earlier release, pre-release or normal
 # (packaging/release-notes.py).
+# The AppImage bundles FFNx as built by ffnx.yml (upstream's newest stable release plus the patches in
+# packaging/ffnx/); if that build fails, there is no release.
 # A pull request only tests and builds; its AppImage is kept as the run's artifact.
 on:
   push:
@@ -43,8 +45,15 @@ jobs:
       - name: Mod loader tests
         run: make -C loader test
 
+  # FFNx with 7thDroid's patches, built on Windows (a long first run: see ffnx.yml).
+  ffnx:
+    uses: ./.github/workflows/ffnx.yml
+    permissions:
+      contents: read
+      packages: write
+
   build:
-    needs: test
+    needs: [test, ffnx]
     # The AppImage holds only scripts, so it builds on any runner; only its runtime is aarch64.
     runs-on: ubuntu-latest
     outputs:
@@ -81,11 +90,13 @@ jobs:
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
       - name: Build the mod loader
         run: echo "LOADER_DLL=$(nix build path:.#dinput --no-link --print-out-paths)/dinput.dll" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: FFNx-build
+          path: ffnx-build
       - name: Build the AppImage
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          # Set this repository variable to pin a known-good FFNx instead of the latest stable.
-          FFNX_TAG: ${{ vars.FFNX_TAG }}
+          FFNX_BUILD_DIR: ffnx-build
         run: /bin/sh packaging/build-appimage.sh
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:

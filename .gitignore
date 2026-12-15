@@ -7,5 +7,8 @@ dist/
 
 # The native mod loader is built by Nix and bundled by packaging/build-appimage.sh.
 assets/loader/dinput.dll
-# FFNx is fetched by packaging/fetch-ffnx.py and bundled by packaging/build-appimage.sh.
+# The patched FFNx comes from CI's build artifact (packaging/fetch-ffnx.py --from-build) and is bundled by
+# packaging/build-appimage.sh. A local run of packaging/ffnx/build.ps1 writes its output and vcpkg's work here.
 assets/ffnx/
+packaging/ffnx/out/
+packaging/ffnx/.vcpkg-work/

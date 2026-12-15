@@ -19,14 +19,17 @@ generate - writes FOLDER's FFNx.toml from scratch, just before a launch. The old
   keys. Only keys the template has are changed. Exits 3 when no template is available.
 exists - only checks for that FFNx.toml (exit 0, or 3).
 driver - prints FOLDER, STATE and ASSET_PREFIX, tab-separated. STATE is none (no FFNx yet),
-  old (no FFNx_steam_api.dll: FFNx 1.24 or older, which the mod loader cannot work with) or current.
-  ASSET_PREFIX names the FFNx release zip that fits.
+  old (no FFNx_steam_api.dll: FFNx 1.24 or older, which the mod loader cannot work with),
+  stale (the installed driver is not the bundled one: another build of FFNx, such as upstream's,
+  whose version string is the same) or current. A folder with no bundled copy to compare with is
+  never stale. ASSET_PREFIX names the bundled variant that fits.
 install - unpacks an FFNx release zip, or copies an extracted release folder, into FOLDER. FFNx.pdb
   (debug symbols) is left out. FFNx.toml is the release's own, and a copy of it is kept as the
   template for generate. The driver and FFNx_steam_api.dll are copied last, so an interrupted install
   never looks current.
 path - prints the Linux path of a path setting in settings.xml, such as LibraryLocation.
 """
+import hashlib
 import json
 import os
 import re
@@ -164,10 +167,29 @@ def _read(path):
         return f.read()
 
 
+def bundle_dir():
+    """The FFNx 7thDroid bundles (SEVENTHDROID_FFNX_DIR is the tests' and an offline build's override)."""
+    return os.environ.get("SEVENTHDROID_FFNX_DIR") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), os.pardir, "assets", "ffnx")
+
+
+def same_file(a, b):
+    """True when both files have the same bytes (sizes first, then SHA-256)."""
+    if os.path.getsize(a) != os.path.getsize(b):
+        return False
+    digests = []
+    for path in (a, b):
+        digest = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                digest.update(chunk)
+        digests.append(digest.digest())
+    return digests[0] == digests[1]
+
+
 def template(folder, original98):
     """FFNx's shipped FFNx.toml: the copy install saved, else the one bundled with 7thDroid."""
-    bundled = os.environ.get("SEVENTHDROID_FFNX_DIR") or os.path.join(
-        os.path.dirname(os.path.abspath(__file__)), os.pardir, "assets", "ffnx")
+    bundled = bundle_dir()
     name = "FFNx-FF7_1998" if original98 else "FFNx-Steam"
     for path in (os.path.join(folder, DEFAULT_TOML), os.path.join(bundled, name, "FFNx.toml")):
         if os.path.isfile(path):
@@ -333,13 +355,18 @@ def main(argv):
         info = read_settings(settings)
         original98 = info["FF7InstalledVersion"] == "Original98"
         driver = "FFNx.dll" if original98 else "AF3DN.P"
-        if not os.path.isfile(os.path.join(folder, driver)):
+        prefix = "FFNx-FF7_1998" if original98 else "FFNx-Steam"
+        installed = os.path.join(folder, driver)
+        bundled = os.path.join(bundle_dir(), prefix, driver)
+        if not os.path.isfile(installed):
             state = "none"
         elif not os.path.isfile(os.path.join(folder, STEAM_API)):
             state = "old"
+        elif os.path.isfile(bundled) and not same_file(installed, bundled):
+            state = "stale"
         else:
             state = "current"
-        print("\t".join((folder, state, "FFNx-FF7_1998" if original98 else "FFNx-Steam")))
+        print("\t".join((folder, state, prefix)))
         return 0
     return 0 if os.path.isfile(os.path.join(folder, "FFNx.toml")) else 3
 

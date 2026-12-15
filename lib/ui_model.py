@@ -47,8 +47,6 @@ def cancel_words(args):
     """(button label, result title) for a task that can be cancelled; ("", "") for the others."""
     if "--install-ffnx" in args:
         return "Cancel FFNx install", "FFNx installation cancelled"
-    if "--update-ffnx" in args:
-        return "Cancel FFNx update", "FFNx update cancelled"
     if "--install" in args:
         return "Cancel installation", "Installation cancelled"
     return "", ""

@@ -940,7 +940,7 @@ class NavigationTest(unittest.TestCase):
         item = self.add_download("a")
         self.assertTrue(self.app.queue_busy())
         self.assertIn("Mods are being downloaded", " ".join(self.texts()))
-        self.app.start_task(["--update-ffnx"])
+        self.app.start_task(["--install-ffnx"])
         self.assertIsNone(self.app.task)
         self.app.refresh_catalogs()
         self.assertFalse(self.app.catalog_refreshing)

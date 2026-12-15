@@ -248,7 +248,7 @@ back, and queued items carry on. Quitting pauses the running download and contin
 
 Mods are checked for missing requirements when they are installed and when you press **Play with
 mods**, never when you reorder the queue. While mods are queued, downloading or installing, the
-catalogs cannot be refreshed and the installer, **Update FFNx**, **Restore a backup** and
+catalogs cannot be refreshed and the installer, **Restore a backup** and
 **Uninstall** wait; paused, failed and finished items do not hold anything up. Importing a mod waits
 only while a mod is being installed.
 
@@ -276,12 +276,11 @@ the next install starts from a clean state.
 
 - **Update or repair** runs the installer again over the install, refreshing 7thDroid's files and
   settings. A game already in the prefix is kept as it is; uninstall first to replace it, including to
-  assemble the 1998 discs from scratch.
-- **Update FFNx** downloads the newest stable FFNx driver and installs it. The copy bundled in the
-  AppImage (the newest stable release when the AppImage was built) is used for setup and repairs, so
-  they work offline; this is the explicit update path. An FFNx older than 1.25 is also updated during
-  **Update or repair** or before a launch. Installing FFNx leaves its own default `FFNx.toml`; 7thDroid's settings are
-  written into it at the next launch.
+  assemble the 1998 discs from scratch. It also reinstalls the FFNx bundled in the AppImage when the
+  game folder's FFNx is missing, older than 1.25, or a different build (for example upstream's, which
+  has the same version number but lacks 7thDroid's patches). The same check runs before a launch.
+  FFNx is never downloaded: the bundled copy works offline. Installing FFNx leaves its own default
+  `FFNx.toml`; 7thDroid's settings are written into it at the next launch.
 - **Add to Steam** adds 7thDroid to Steam's library (Steam copies of FF7).
 - **Back up**, **Restore a backup** and **Uninstall** (see [Backups](#backups) and
   [Updating and uninstalling](#updating-and-uninstalling)).
@@ -363,7 +362,7 @@ it saves in `Documents/7thDroid Logs`. For a graphics or FFNx problem, turn on
 - **Achievements don't unlock.** They need a Steam copy of FF7, 7thDroid started from Steam's library,
   and Steam online.
 - **"Could not find file '…\FFNx_steam_api.dll'" when launching the game.** The game folder has an FFNx
-  older than 1.25. Run **Manage > Update FFNx** or **Update or repair**, and 7thDroid updates it.
+  older than 1.25. Run **Manage > Update or repair**, and 7thDroid replaces it with the bundled one.
 - **FF7 does not start on DroidDeck 0.8.0.** The x86-64 DroidDeck-Proton build cannot start 32-bit
   FINAL FANTASY VII (FEX has no 32-bit Vulkan there, so the game exits in `bgfx::Dxgi::init`). 7thDroid
   picks the ARM64 build, installs it when only the x86-64 one is present, and switches an install made
