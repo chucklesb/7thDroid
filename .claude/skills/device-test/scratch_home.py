@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Build the scratch home for driving the app window on the device: no real install is touched.
 
-    python scratch_home.py <repo> <dest>
+    python scratch_home.py <repo> <dest> [preview-file]
 
 DEST must be a folder named 7thdroid-g1; it is emptied first. Push it with
 `adb push DEST /sdcard/Download/`. It holds a fake prefix with twelve mods (every third inactive,
 Mod 01 with a preview picture), install.env pointing at it, prefs that skip first-run setup, and a
-cached catalog with one mod. The window tests build the same profile (tests/test_ui_nav.py), so the
-two give the same pages.
+cached catalog with one mod. A PREVIEW-FILE (an animated GIF, say) replaces Mod 01's picture. The
+window tests build the same profile (tests/test_ui_nav.py), so the two give the same pages.
 
 Needs GTK 3 for Python only because it imports the window tests' fixture.
 """
@@ -21,9 +21,12 @@ GUEST = "/root/Storage/Download/7thdroid-g1"
 
 
 def main():
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (3, 4):
         sys.exit(__doc__)
     repo, dest = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
+    preview = (os.path.abspath(sys.argv[3]) if len(sys.argv) == 4
+               else os.path.join(repo, "assets", "7thdroid.png"))
+    preview_name = "preview" + os.path.splitext(preview)[1]
     if os.path.basename(dest) != "7thdroid-g1":
         sys.exit(f"refusing: {dest} is not a folder named 7thdroid-g1")
     shutil.rmtree(dest, ignore_errors=True)
@@ -41,8 +44,8 @@ def main():
     with open(os.path.join(folder, "mod.xml"), encoding="utf-8") as f:
         text = f.read()
     with open(os.path.join(folder, "mod.xml"), "w", encoding="utf-8") as f:
-        f.write(text.replace("</ModInfo>", "<PreviewFile>preview.png</PreviewFile></ModInfo>"))
-    shutil.copy(os.path.join(repo, "assets", "7thdroid.png"), os.path.join(folder, "preview.png"))
+        f.write(text.replace("</ModInfo>", "<PreviewFile>%s</PreviewFile></ModInfo>" % preview_name))
+    shutil.copy(preview, os.path.join(folder, preview_name))
 
     os.makedirs(os.path.join(dest, "data", "7thdroid"))
     with open(os.path.join(dest, "data", "7thdroid", "install.env"), "w", encoding="utf-8") as f:

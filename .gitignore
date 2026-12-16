@@ -12,3 +12,6 @@ assets/loader/dinput.dll
 assets/ffnx/
 packaging/ffnx/out/
 packaging/ffnx/.vcpkg-work/
+
+# Built by .claude/skills/device-test/build_inputhold.sh
+.claude/skills/device-test/inputhold-arm64

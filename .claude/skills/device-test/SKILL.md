@@ -208,6 +208,106 @@ Without `SEVENTHDROID_LOGS_DIR` and `SEVENTHDROID_BACKUP_DIR`, Save logs and Bac
   (or "7thDroid AppImage"). A test AppImage is built with `packaging/build-appimage.sh` (WSL has the
   tools).
 
+## lock the inputs (before any driven test)
+
+A stray touch, button press or rotation changes the screen under a test. Before a test that drives the
+app or the game, and after the device is ready:
+
+```
+.claude/skills/device-test/lock_input.sh --serial SERIAL on 900   # SECONDS, default 900
+.claude/skills/device-test/lock_input.sh --serial SERIAL off      # when done, or let it expire
+```
+
+`on` freezes the rotation where it is and holds the touchscreen (`fts_ts`) and the pad (`Xbox Wireless
+Controller`) with an exclusive grab from a small root helper (`inputhold.c`, built static for arm64 by
+`build_inputhold.sh` on first use, using the repo's pinned nixpkgs). Android and DroidDeck see nothing
+from those two devices; `droiddeckctl input ...`, the bot's guest-side pad and uinput injection still
+work (checked: a held pad swallows injected events, and `input pad down` still moves the window). The
+power button and volume keys stay free, so the device can still be switched off by hand. The grab ends
+on its own after SECONDS, when the helper is killed, or at reboot, so a crashed test cannot leave the
+device locked. Lock for a little longer than the run, and run `off` afterwards (it restores the
+auto-rotate setting and prints how many events were swallowed, which shows whether someone touched the
+device). Take it off to use the device by hand, for example to sign in to Steam. `status` shows the state.
+The window tests under xvfb have no real input to block. A mirror such as scrcpy forwards the host's
+mouse and keyboard, so start it with `--no-control` if one is open during a run.
+
+## stress runs and crash hunting
+
+For a fault that only shows now and then (a SIGSEGV in the window, say), run the app for a long time under
+input that looks like a person's, and make sure a crash leaves evidence.
+
+**Evidence.** The app enables `faulthandler` (all threads) on stderr at start, so a fatal signal leaves a
+Python stack (and, on Python 3.14, a C stack) in the session's `session.log`. DroidDeck keeps each session's
+stdout/stderr there, with `events.jsonl` (a `guest.exited` with `status` 139 is a SIGSEGV), `crash.log`
+(Android's crash buffer) and `memory-pressure.log`, in
+`/data/user/0/com.droiddeck.launcher/files/logs/<session>/` (root: `adb shell su -c ...`). Each session has its
+own folder, so a restart does not lose it; `7thdroid.log` is emptied at every start. The app does not log page
+changes unless Detailed logs is on (`ui-trace.jsonl`). Symbolize a GTK frame with the dbgsym package for the
+device's exact version (`nm` on the unstripped library, and the matching GTK source for the function).
+
+**Test the real thing: the tile and the real install.** Put the build in the Canary tile
+(`build_tile.sh`, below; the build needs `FFNX_DIR=$PWD/assets/ffnx` here) and open it from Desktop or
+with `$CTL run /usr/local/bin/droiddeck-appimage-run <the tile's folder under /opt/appimages>`: that is
+the chain the user launches (`dbus-run-session`, `droiddeck-game-gpu`, `SEVENTHDROID_APPIMAGE=1`, `AppRun`,
+`7thdroid.sh`), on the real prefix, workshop and settings. Do not stage the tree and run it from a stand-in
+folder, and do not use a scratch home for a crash hunt: the user must be able to open the same tile and
+repeat the run. Instrumentation is part of the build and the user can switch it on: turn on
+**Settings > Debug > Detailed logs** and the app writes its UI trace to `ui-trace.jsonl` in its state folder
+(`/root/.local/state/7thdroid/` in the guest), which `monkey.py` reads by default.
+`SEVENTHDROID_UI_TRACE=<file>` still overrides it for scratch runs. Scratch homes (`scratch_home.py`) are only
+for tests that need a fixed state, such as the layout checks.
+
+The real install may open on the setup page (when its FFNx build differs from the bundled one): screenshot
+first, then Right and A choose **Later**.
+
+**Input fast enough to matter.** Every input through DroidDeck's agent (`$CTL input`, `content call`, so also
+`navtest.py`) costs about 1.06 s: Android starts its Java `content` tool each time. A guest program can make
+its own pad instead: DroidDeck's fake-input layer (`LD_PRELOAD` `libfakeinput.so`, `FAKE_EVDEV_UINPUT=1`)
+emulates `/dev/uinput` for guest programs, and the app finds the new pad at its next scan (every 2 s) and
+reads it like the session's pad, at native speed. The program needs the app's `FAKE_EVDEV_*` and `LD_PRELOAD`
+variables, which `/proc/<app pid>/environ` holds. Android-side taps still need the agent (about 1 s each).
+
+**The tools** (in this folder; push them next to the scratch home, `/sdcard/Download/7thdroid-g1/`):
+
+- `monkey.py`: a browsing bot that runs in the guest beside the app (needs the UI trace: Detailed logs on), with its
+  own uinput pad. It runs errands like a person: open Installed mods or Browse catalogs, scroll to a mod,
+  open it, glance or watch for up to 8 s, sometimes scroll it or open its catalog page, go back (sometimes
+  one B too many), pick another; now and then wander the tabs. While browsing, A is only pressed on controls that open
+  pages (`SAFE_FOCUS`), so a run is not derailed by an Uninstall or a long task. `--session` plays a
+  settings session instead: Play with mods (ended after 8-20 s), review and change settings, play, review
+  each mod's options in list order, play, and so on; the changes stay (the device is a test device).
+  `--favour id,id` sends most Installed-mods picks to those mods. It logs every input, samples the app's memory every 20 inputs (resident, peak, heap, file, shared), checks that the app is alive, and ends with a summary of
+  pages reached and A presses it skipped. Start it detached, since `guest` stops at 600 s:
+
+  ```bash
+  G=/root/Storage/Download/7thdroid-g1
+  $CTL guest -- sh -c "nohup setsid python3 -I $G/monkey.py --minutes 20 --seed 41 \
+    --log $G/monkey-41.log >$G/monkey-41.out 2>&1 & echo \$!"
+  ```
+
+- `stress_preview.py`: a scripted loop run in place of the app (same process, `app.App()`), opening and
+  leaving mod and catalog pages with random stays; repetitive, but needs no trace and no pad.
+- `make_gif.py`: writes a synthetic animated GIF (default 1200x1200, 170 frames, 50 ms) for a scratch home;
+  `scratch_home.py <repo> <dest> <file>` makes it Mod 01's preview.
+
+**One bot run per app start.** The app attaches to the first test pad it sees. When a bot ends (or is killed) its
+pad goes away, and a second bot's pad is never picked up: the new bot's presses do nothing. Restart the app
+(`$CTL stop`, open the tile, `wait ready`) before each bot run.
+
+**Fresh install.** To start from nothing, stop the session and delete the prefix
+(`.../linuxfs/root/.local/share/Steam/steamapps/compatdata/2843694199`), `~/.local/share/7thdroid` and
+`~/.local/state/7thdroid` through `adb shell su -c`. Anything made again through su must be chowned to the app's
+uid (`stat -c %u:%g` of `.local/share/Steam`), or the guest cannot write to it. To seed Detailed logs, put
+`{"ffnx_debug_logging": true}` in `~/.local/share/7thdroid/prefs.json` with that owner and mode 600. Open the tile:
+setup runs from the pad (A through the disclaimer, the Steam copy, "Don't restore"), takes about ten minutes, then
+Install FFNx. The mod catalogs survive a wipe. Mods come from Downloads > Browse catalogs: in the search box
+`droiddeckctl input key A --mod CTRL` selects the text and `input text` replaces it; check the page in the trace after
+each step, because a blind key sequence drifts. A profile that lacks a mod's prerequisites shows a "Play with mods?"
+page; the bot presses "Play anyway".
+
+Kill a host-side bot by pid or with `pgrep -f -x`: `pkill -f "monkey.py"` from a shell whose own command line
+holds the pattern kills that shell too.
+
 ## replacing the tile with a new build (no UI)
 
 **Quick path: "put my changes in the tile so I can test them".** One command builds the working tree
