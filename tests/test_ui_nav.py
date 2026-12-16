@@ -1119,6 +1119,21 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(texts, ["Play", "1", "▾"])
 
 
+    # ---- 7thdroid.log ---------------------------------------------------------------------------
+
+    def test_reset_log_empties_an_old_log_and_creates_a_missing_one(self):
+        path = os.path.join(paths.state_dir(), "7thdroid.log")
+        shutil.rmtree(paths.state_dir(), ignore_errors=True)
+        app.reset_log()
+        self.assertEqual(os.path.getsize(path), 0)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("last session\n")
+        app.reset_log()
+        self.assertEqual(os.path.getsize(path), 0)
+
+    def test_tasks_write_to_7thdroid_log(self):
+        self.assertEqual(os.path.basename(self.app.task_log()), "7thdroid.log")
+
     # ---- View logs ------------------------------------------------------------------------------
 
     def write_state_log(self, name, text, when):

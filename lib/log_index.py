@@ -3,13 +3,13 @@
 
 A run is one execution of a task. Each task keeps its last three logs (NAME.log, NAME.log.1,
 NAME.log.2), so those are the runs. The newest launch also owns the files the game and DroidDeck
-leave behind (they are overwritten by the next start); the newest run of all owns the window's log.
+leave behind (they are overwritten by the next start); the newest run of all owns 7thdroid.log.
 
     log_index.py items STATE_DIR [GAME_DIR...]   NAME=PATH lines for Save logs
 
 Clear logs (clear_plan, clear) removes only what 7thDroid itself writes and versions: the task logs and
-their rotations, the launch details, the game and DroidDeck logs it kept for earlier launches, and the
-window's and the tasks' output logs. The game's own logs (overwritten at each start), DroidDeck's session
+their rotations, the launch details, the game and DroidDeck logs it kept for earlier launches, and
+the 7thDroid log (7thdroid.log). The game's own logs (overwritten at each start), DroidDeck's session
 folders and the bundles saved in Documents are not touched.
 """
 import os
@@ -32,6 +32,7 @@ TASKS = (
     ("save-logs.log", "Save logs"),
 )
 KEPT = 3  # NAME.log, NAME.log.1, NAME.log.2
+LOG_NAME = "7thdroid.log"  # what 7thDroid itself printed this session: task output and window diagnostics
 GAME_LOGS = ("FFNx.log", "AppLoader.log", "log.txt")
 ARCHIVE_DIR = "game-logs"  # lib/log_archive.py keeps a launch's game and DroidDeck logs here
 INFO_FILE = "launch-info.json"  # a launch's details (lib/launch_info.py), rotated with launch.log; for tools, so
@@ -184,7 +185,7 @@ def session_entries(droiddeck_dir, when):
     return out
 
 
-def runs(state_dir, game_dirs=(), droiddeck_dir=None, window_log=None):
+def runs(state_dir, game_dirs=(), droiddeck_dir=None, log=None):
     """The runs, newest first. Empty and missing logs are left out."""
     found = []
     for name, kind in TASKS:
@@ -212,15 +213,15 @@ def runs(state_dir, game_dirs=(), droiddeck_dir=None, window_log=None):
         # What the game and DroidDeck have now is fresher than the copy kept of it.
         names = {entry.label for entry in live}
         newest.entries = [e for e in newest.entries if e.label not in names] + live
-    window = window_log or os.path.join(state_dir, "ui.log")
-    info = stat_file(window)
+    log = log or os.path.join(state_dir, LOG_NAME)
+    info = stat_file(log)
     if found and info:
-        found[0].entries.append(Entry("Window log", window, info[0]))
+        found[0].entries.append(Entry("7thDroid log", log, info[0]))
     return found
 
 
 def bundle_items(state_dir, game_dirs=()):
-    """NAME=PATH for Save logs: every kept task log, the window's log and the game's own logs."""
+    """NAME=PATH for Save logs: every kept task log, 7thDroid's own log and the game's own logs."""
     items = []
     for name, _ in TASKS:
         for file in rotated(name):
@@ -229,8 +230,8 @@ def bundle_items(state_dir, game_dirs=()):
     for file in rotated(INFO_FILE):
         if stat_file(os.path.join(state_dir, file)):
             items.append(("7thdroid/" + file, os.path.join(state_dir, file)))
-    if stat_file(os.path.join(state_dir, "ui.log")):
-        items.append(("7thdroid/ui.log", os.path.join(state_dir, "ui.log")))
+    if stat_file(os.path.join(state_dir, LOG_NAME)):
+        items.append(("7thdroid/" + LOG_NAME, os.path.join(state_dir, LOG_NAME)))
     for folder in game_dirs:
         for name in GAME_LOGS:
             path = os.path.join(folder, name)
@@ -244,7 +245,7 @@ def bundle_items(state_dir, game_dirs=()):
 # ---- Clear logs -------------------------------------------------------------------------------------
 
 # A running window or task may hold these open, so they are emptied rather than removed.
-LIVE_LOGS = ("ui.log", "app.log")
+LIVE_LOGS = (LOG_NAME,)
 
 
 class Group:
@@ -287,7 +288,7 @@ def clear_plan(state_dir):
     groups = []
     for label, paths in (("Task logs", tasks), ("Launch details", details),
                          ("Game and DroidDeck logs kept for earlier launches", kept),
-                         ("Window and task output logs", live)):
+                         ("7thDroid log", live)):
         if paths:
             groups.append(Group(label, paths, sum(tree_size(path) for path in paths)))
     return groups

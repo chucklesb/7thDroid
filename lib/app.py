@@ -187,9 +187,10 @@ class App(ui_gtk.Window):
             self.status = {"installed": False, "status_error": str(e)}
 
     def task_log(self):
+        """7thdroid.log: the output of this session's tasks and the window's own diagnostics."""
         state = paths.state_dir()
         os.makedirs(state, exist_ok=True)
-        return os.path.join(state, "app.log")
+        return os.path.join(state, log_index.LOG_NAME)
 
     def start_task(self, args, on_success=None, on_failure=None):
         if self.task is not None:
@@ -725,7 +726,7 @@ class App(ui_gtk.Window):
         """Every run with a log, newest first (lib/log_index.py)."""
         return log_index.runs(self.status.get("state_dir") or paths.state_dir(),
                               self.game_log_folders(), log_index.droiddeck_log_dir(),
-                              self.status.get("ui_log") or None)
+                              self.status.get("log") or None)
 
     def clear_groups(self):
         return log_index.clear_plan(self.status.get("state_dir") or paths.state_dir())
@@ -2796,7 +2797,15 @@ class App(ui_gtk.Window):
         self.show_menu()
 
 
+def reset_log():
+    """Empty 7thdroid.log, so it only ever holds the current session."""
+    state = paths.state_dir()
+    os.makedirs(state, exist_ok=True)
+    open(os.path.join(state, log_index.LOG_NAME), "w").close()
+
+
 def main():
+    reset_log()
     App()
     Gtk.main()
 

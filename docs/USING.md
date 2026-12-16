@@ -357,11 +357,12 @@ A launch also lists the game's `FFNx.log`, `AppLoader.log` and loader log, and t
 DroidDeck session it ran in (versions, graphics report, session log, events, and the start and end of
 DroidDeck's `app.log`). The game overwrites its logs at every start, so 7thDroid copies them when a launch ends and
 again before the next one starts, and keeps the last three launches' copies, as it keeps the last three
-launch logs. The newest run lists 7thDroid's window log.
+launch logs. The newest run also lists 7thDroid's log, which holds the output of this session's
+tasks and the window's own messages. It is emptied each time the app starts.
 
 **Clear logs** removes 7thDroid's own logs in one step, after a page that lists what goes and how much room
 it takes: the task logs, the launch details, the game and DroidDeck logs 7thDroid kept for earlier
-launches, and its window and task output logs. There is no way to clear a single run. The game's own logs,
+launches, and 7thDroid's log. There is no way to clear a single run. The game's own logs,
 DroidDeck's logs and the bundles you saved in `Documents/7thDroid Logs` stay where they are. Save logs first
 if you want to keep what is there.
 

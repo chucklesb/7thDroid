@@ -11,7 +11,7 @@
 UI_STEP=''
 DOWNLOADS_DIR=${DOWNLOADS_DIR:-/root/Storage/Download}
 UI_PID='' UI_REQ_FD='' UI_RESP_FD='' UI_OWNER=0 UI_PROGRESS=0 UI_LINE='' UI_REPLY='' UI_VALUE=''
-UI_LOG=$STATE_DIR/ui.log
+UI_LOG=$STATE_DIR/7thdroid.log
 
 # Decided before start_log, which turns stdout into a pipe.
 ui_init() {
@@ -34,7 +34,7 @@ ui_attach() {
   UI_PID=$pid UI_REQ_FD=$req UI_RESP_FD=$resp UI_OWNER=0
 }
 
-# Opens the window; fails (leaving no trace but ui.log) when there is no display or it can't start.
+# Opens the window; fails (leaving no trace but 7thdroid.log) when there is no display or it can't start.
 ui_start() {
   local dir
   [ -n "${SEVENTHDROID_UI_HELPER:-}" ] || [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || return 1
@@ -46,10 +46,6 @@ ui_start() {
   fi
   # Read-write opens never block, and keep the FIFOs open whatever the window does.
   exec {UI_REQ_FD}<>"$dir/req" {UI_RESP_FD}<>"$dir/resp"
-  # ui.log keeps the window's recent runs only.
-  if [ "$(wc -c < "$UI_LOG" 2>/dev/null || echo 0)" -gt 262144 ]; then
-    tail -c 65536 "$UI_LOG" > "$UI_LOG.tmp" && mv -f "$UI_LOG.tmp" "$UI_LOG"
-  fi
   printf '%s window for pid %s\n' "$(date '+%F %T')" "$$" >> "$UI_LOG"
   if [ -n "${SEVENTHDROID_UI_HELPER:-}" ]; then
     "$SEVENTHDROID_UI_HELPER" --req "$dir/req" --resp "$dir/resp" --owner "$$" 2>> "$UI_LOG" &

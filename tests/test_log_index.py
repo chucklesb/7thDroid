@@ -109,12 +109,12 @@ class LogIndexTests(Base):
         self.assertIn("7thdroid/launch-info.json", names)
         self.assertIn("7thdroid/launch-info.json.1", names)
 
-    def test_the_window_log_goes_with_the_newest_run(self):
+    def test_the_7thdroid_log_goes_with_the_newest_run(self):
         self.write(self.state, "install.log", when=self.T + 1000)
         self.write(self.state, "launch.log", when=self.T + 2000)
-        self.write(self.state, "ui.log")
+        self.write(self.state, "7thdroid.log")
         runs = log_index.runs(self.state)
-        self.assertEqual([e.label for e in runs[0].entries], ["Launch log", "Window log"])
+        self.assertEqual([e.label for e in runs[0].entries], ["Launch log", "7thDroid log"])
         self.assertEqual([e.label for e in runs[1].entries], ["Install or update log"])
 
     def test_nothing_is_listed_when_there_are_no_logs(self):
@@ -123,15 +123,15 @@ class LogIndexTests(Base):
 
     def test_bundle_items_name_every_kept_log(self):
         for name in ("install.log", "install.log.2", "launch.log", "launch.log.1", "launch.log.2",
-                     "save-logs.log", "ui.log"):
+                     "save-logs.log", "7thdroid.log"):
             self.write(self.state, name)
         self.write(self.game, "FFNx.log")
         self.write(self.game, "AppLoader.log")
         items = dict(log_index.bundle_items(self.state, [self.game]))
         self.assertEqual(sorted(items), [
-            "7thdroid/install.log", "7thdroid/install.log.2", "7thdroid/launch.log",
-            "7thdroid/launch.log.1", "7thdroid/launch.log.2", "7thdroid/save-logs.log",
-            "7thdroid/ui.log", "game/AppLoader.log", "game/FFNx.log"])
+            "7thdroid/7thdroid.log", "7thdroid/install.log", "7thdroid/install.log.2",
+            "7thdroid/launch.log", "7thdroid/launch.log.1", "7thdroid/launch.log.2",
+            "7thdroid/save-logs.log", "game/AppLoader.log", "game/FFNx.log"])
         self.assertEqual(items["game/FFNx.log"], os.path.join(self.game, "FFNx.log"))
 
     def test_title_names_the_time_and_the_kind(self):
@@ -152,8 +152,7 @@ class ClearLogsTests(Base):
         for name in ("install.log", "install.log.1", "install.log.2", "launch.log", "backup.log",
                      "launch-info.json", "launch-info.json.1"):
             self.write(self.state, name, text="x" * 100)
-        self.write(self.state, "ui.log", text="y" * 50)
-        self.write(self.state, "app.log", text="z" * 25)
+        self.write(self.state, "7thdroid.log", text="y" * 50)
         for key in ("111", "222"):
             self.make("state", "game-logs", key, "game")
             self.write(os.path.join(self.state, "game-logs", key, "game"), "FFNx.log", text="g" * 10)
@@ -173,24 +172,23 @@ class ClearLogsTests(Base):
         self.fill()
         groups = {g.label: g for g in log_index.clear_plan(self.state)}
         self.assertEqual(list(groups), ["Task logs", "Launch details", "Game and DroidDeck logs kept for earlier launches",
-                                        "Window and task output logs"])
+                                        "7thDroid log"])
         self.assertEqual(len(groups["Task logs"].paths), 5)
         self.assertEqual(groups["Task logs"].size, 500)
         self.assertEqual(len(groups["Launch details"].paths), 2)
         self.assertEqual(len(groups["Game and DroidDeck logs kept for earlier launches"].paths), 2)
         self.assertEqual(groups["Game and DroidDeck logs kept for earlier launches"].size, 2 * (10 + 2))
-        self.assertEqual(groups["Window and task output logs"].size, 75)
+        self.assertEqual(groups["7thDroid log"].size, 50)
 
     def test_clearing_removes_only_what_7thdroid_versions(self):
         bundle = self.fill()
         cleared, freed, errors = log_index.clear(self.state)
         self.assertEqual(errors, [])
-        self.assertEqual(cleared, 5 + 2 + 2 + 2)
-        self.assertEqual(freed, 500 + 200 + 24 + 75)
+        self.assertEqual(cleared, 5 + 2 + 2 + 1)
+        self.assertEqual(freed, 500 + 200 + 24 + 50)
         left = sorted(os.listdir(self.state))
-        self.assertEqual(left, ["app.log", "install.env.keep", "ui.log"])  # the two live logs are emptied, not removed
-        self.assertEqual(os.path.getsize(os.path.join(self.state, "ui.log")), 0)
-        self.assertEqual(os.path.getsize(os.path.join(self.state, "app.log")), 0)
+        self.assertEqual(left, ["7thdroid.log", "install.env.keep"])  # the live log is emptied, not removed
+        self.assertEqual(os.path.getsize(os.path.join(self.state, "7thdroid.log")), 0)
         for name in ("FFNx.log", "AppLoader.log", "log.txt"):
             self.assertTrue(os.path.exists(os.path.join(self.game, name)), name)
         self.assertTrue(os.path.exists(os.path.join(self.dd, "2026-12-15-01-bash", "session.log")))
@@ -199,7 +197,7 @@ class ClearLogsTests(Base):
     def test_nothing_is_listed_or_removed_when_there_is_nothing(self):
         self.assertEqual(log_index.clear_plan(self.state), [])
         self.assertEqual(log_index.clear(self.state), (0, 0, []))
-        self.write(self.state, "ui.log", text="")  # an emptied live log is not something to clear
+        self.write(self.state, "7thdroid.log", text="")  # an emptied live log is not something to clear
         self.assertEqual(log_index.clear_plan(self.state), [])
 
     def test_clearing_twice_is_harmless_and_the_index_shows_no_runs_afterwards(self):

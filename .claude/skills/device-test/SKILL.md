@@ -203,7 +203,7 @@ Without `SEVENTHDROID_LOGS_DIR` and `SEVENTHDROID_BACKUP_DIR`, Save logs and Bac
 - Touch: `$CTL input tap X Y` in session pixels (`state` → `session.output`), or Android taps
   (`adb shell input tap`, screen pixels) when DroidDeck's touch mode is **direct**; in **touchpad**
   mode a tap clicks wherever the pointer is.
-- Screenshot after every step and Read it. The window's log is `/root/.local/state/7thdroid/ui.log`.
+- Screenshot after every step and Read it. The window's log is `/root/.local/state/7thdroid/7thdroid.log`.
 - The installed tile: `$CTL ui click rail-desktop`, then `$CTL ui click --match "7thDroid Canary AppImage"`
   (or "7thDroid AppImage"). A test AppImage is built with `packaging/build-appimage.sh` (WSL has the
   tools).
