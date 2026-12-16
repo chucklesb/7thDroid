@@ -8,6 +8,7 @@ GTK 3 for Python and a display; skipped without them:
 """
 
 import base64
+import ctypes
 import gc
 import json
 import os
@@ -27,7 +28,7 @@ try:
     import gi
 
     gi.require_version("Gtk", "3.0")
-    from gi.repository import Gtk
+    from gi.repository import GLib, Gtk
 
     GTK = Gtk.init_check()[0]
 except (ImportError, ValueError):
@@ -261,6 +262,56 @@ class NavigationTest(unittest.TestCase):
         self.press("activate", "cancel")  # B closes it the same way
         self.assertEqual(self.focus(), "renderer_backend")
         self.assertEqual(self.scroll(), place)
+
+    def live_sources(self, first, last):
+        """The ids from FIRST to LAST that are still sources in the main context."""
+        glib = ctypes.CDLL("libglib-2.0.so.0")
+        glib.g_main_context_find_source_by_id.restype = ctypes.c_void_p
+        glib.g_main_context_find_source_by_id.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        return [n for n in range(first, last + 1) if glib.g_main_context_find_source_by_id(None, n)]
+
+    def next_source_id(self):
+        """A source id above every one made so far (a source that is added and removed right away)."""
+        source = GLib.timeout_add(1, lambda: False)
+        GLib.source_remove(source)
+        return source + 1
+
+    def pump_for(self, seconds):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            while Gtk.events_pending():
+                Gtk.main_iteration_do(False)
+            time.sleep(0.005)
+
+    def test_closing_a_popup_while_its_scrollbar_fades_leaves_no_timer_behind(self):
+        """GTK 3 starts a 500 ms timer when an overlay scrollbar shows and removes it when the fade ends;
+        destroying the scrolled window mid-fade orphans it, and it fires on freed memory later."""
+        self.tab("Settings")
+        before = self.next_source_id()
+        self.app.choose_value("Many", [(n, "Option %02d" % n) for n in range(60)], 0, lambda value: None,
+                              "A list that scrolls")
+        self.settle()
+        popup = self.app.popup["widget"]
+        scrollers = []
+
+        def find(widget):
+            if isinstance(widget, Gtk.ScrolledWindow):
+                scrollers.append(widget)
+            if isinstance(widget, Gtk.Container):
+                for child in widget.get_children():
+                    find(child)
+        find(popup)
+        self.assertTrue(scrollers)
+        scroller = scrollers[0]
+        adjustment = scroller.get_vadjustment()
+        self.assertGreater(adjustment.get_upper(), adjustment.get_page_size())
+        adjustment.set_value(adjustment.get_upper() / 2)  # the scrollbar fades in
+        self.pump_for(0.15)  # shown, not yet gone: the fade-out is two seconds off
+        self.app.cancel()  # B closes the popup
+        self.pump_for(1.2)  # long enough for every timer of the app's own to run out
+        gc.collect()
+        left = self.live_sources(before, self.next_source_id())
+        self.assertEqual(left, [], "timers left running after the popup closed")
 
     def test_a_tapped_row_is_where_its_popup_returns(self):
         self.tab("Settings")  # the selection is on the first switch, at the top

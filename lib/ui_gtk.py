@@ -236,6 +236,25 @@ def styled(widget, *classes):
     return widget
 
 
+def destroy_widget(widget):
+    """Destroy WIDGET after taking the overlay scrollbars off every scrolled window inside it.
+
+    GTK 3 fades a scrolled window's overlay scrollbar out with a 500 ms timer. Destroying the window
+    while its scrollbar is fading unmaps it, which starts a second timer for the same scrollbar and
+    removes only that one, so the first keeps firing on memory that is freed once the widget is
+    finalized: a segmentation fault inside gtk_widget_get_mapped, some time after a popup closed.
+    Without overlay scrolling there is no fade and no timer.
+    """
+    def retire(w):
+        if isinstance(w, Gtk.ScrolledWindow):
+            w.set_overlay_scrolling(False)
+        if isinstance(w, Gtk.Container):
+            for child in w.get_children():
+                retire(child)
+    retire(widget)
+    widget.destroy()
+
+
 def nav_key(widget):
     """What the page memory and the trace call a control: its key, else its label."""
     if widget is None:
@@ -1126,7 +1145,7 @@ class Window:
     def swap_contents(self, box, widgets):
         """Replace what BOX holds with WIDGETS, on a page that stays where it is."""
         for child in box.get_children():
-            child.destroy()
+            destroy_widget(child)
         for widget in widgets:
             box.pack_start(widget, False, False, 0)
             widget.show_all()
@@ -1338,7 +1357,7 @@ class Window:
         popup, self.popup = self.popup, None
         self.pad_capture = self.key_capture = None
         self.root_box.set_sensitive(True)
-        popup["widget"].destroy()
+        destroy_widget(popup["widget"])
         self.nav_column = None
         if restore:
             scroller = self.shown["scroller"]
@@ -1375,7 +1394,7 @@ class Window:
         page.show_all()
         self.stack.set_visible_child(page)
         if old is not None:
-            GLib.timeout_add(200, lambda: (old.destroy(), False)[1])
+            GLib.timeout_add(200, lambda: (destroy_widget(old), False)[1])
         # Layout bookkeeping only for what is on this page now.
         self.columns = [w for w in self.columns if w is page or w.is_ancestor(page)]
         self.button_boxes = [w for w in self.button_boxes if w is page or w.is_ancestor(page)]
