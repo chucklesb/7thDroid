@@ -6,10 +6,16 @@ NAME.log.2), so those are the runs. The newest launch also owns the files the ga
 leave behind (they are overwritten by the next start); the newest run of all owns the window's log.
 
     log_index.py items STATE_DIR [GAME_DIR...]   NAME=PATH lines for Save logs
+
+Clear logs (clear_plan, clear) removes only what 7thDroid itself writes and versions: the task logs and
+their rotations, the launch details, the game and DroidDeck logs it kept for earlier launches, and the
+window's and the tasks' output logs. The game's own logs (overwritten at each start), DroidDeck's session
+folders and the bundles saved in Documents are not touched.
 """
 import os
 import json
 import re
+import shutil
 import sys
 import time
 
@@ -233,6 +239,84 @@ def bundle_items(state_dir, game_dirs=()):
     for key, folder, _meta in archives(state_dir):
         items.append(("7thdroid/game-logs/%d" % key, folder))
     return items
+
+
+# ---- Clear logs -------------------------------------------------------------------------------------
+
+# A running window or task may hold these open, so they are emptied rather than removed.
+LIVE_LOGS = ("ui.log", "app.log")
+
+
+class Group:
+    """One kind of log Clear logs removes: what to call it, which paths, and how big they are together."""
+
+    def __init__(self, label, paths, size):
+        self.label = label
+        self.paths = paths
+        self.size = size
+
+
+def tree_size(path):
+    if os.path.islink(path) or not os.path.isdir(path):
+        try:
+            return 0 if os.path.islink(path) else os.path.getsize(path)
+        except OSError:
+            return 0
+    total = 0
+    for root, _folders, names in os.walk(path):
+        for name in names:
+            try:
+                if not os.path.islink(os.path.join(root, name)):
+                    total += os.path.getsize(os.path.join(root, name))
+            except OSError:
+                pass
+    return total
+
+
+def clear_plan(state_dir):
+    """The groups Clear logs would remove (only those with something in them), in the order they are listed."""
+    def present(names):
+        found = [os.path.join(state_dir, n) for n in names]
+        return [path for path in found if os.path.lexists(path) and not os.path.isdir(path)]
+
+    tasks = present(file for name, _ in TASKS for file in rotated(name))
+    details = present(rotated(INFO_FILE))
+    kept_root = os.path.join(state_dir, ARCHIVE_DIR)
+    kept = sorted(os.path.join(kept_root, n) for n in os.listdir(kept_root)) if os.path.isdir(kept_root) else []
+    live = [path for path in present(LIVE_LOGS) if os.path.getsize(path) > 0]
+    groups = []
+    for label, paths in (("Task logs", tasks), ("Launch details", details),
+                         ("Game and DroidDeck logs kept for earlier launches", kept),
+                         ("Window and task output logs", live)):
+        if paths:
+            groups.append(Group(label, paths, sum(tree_size(path) for path in paths)))
+    return groups
+
+
+def clear(state_dir):
+    """Remove what clear_plan lists. Returns (paths cleared, bytes freed, [error texts])."""
+    cleared, freed, errors = 0, 0, []
+    for group in clear_plan(state_dir):
+        for path in group.paths:
+            size = tree_size(path)
+            try:
+                if os.path.basename(path) in LIVE_LOGS and os.path.dirname(path) == state_dir:
+                    open(path, "w").close()
+                elif os.path.isdir(path) and not os.path.islink(path):
+                    shutil.rmtree(path)
+                else:
+                    os.remove(path)
+            except OSError as e:
+                errors.append("%s: %s" % (os.path.basename(path), e.strerror or e))
+                continue
+            cleared += 1
+            freed += size
+    if os.path.isdir(os.path.join(state_dir, ARCHIVE_DIR)):
+        try:
+            os.rmdir(os.path.join(state_dir, ARCHIVE_DIR))  # only when empty
+        except OSError:
+            pass
+    return cleared, freed, errors
 
 
 def main(argv):

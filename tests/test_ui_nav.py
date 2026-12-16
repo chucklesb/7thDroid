@@ -1158,6 +1158,39 @@ class NavigationTest(unittest.TestCase):
         self.assertIn("Install or update log",
                       [ui_gtk.nav_key(w) for w in self.app._controls(self.app.nav_root())])
 
+    # ---- Clear logs -----------------------------------------------------------------------------
+
+    def test_clear_logs_asks_first_and_then_removes_only_7thdroids_logs(self):
+        self.write_state_log("install.log", "installing\n", 1_800_000_000)
+        self.write_state_log("launch.log", "launching\n", 1_800_000_500)
+        keep = os.path.join(self.dir, "a-bundle.zip")
+        with open(keep, "w") as f:
+            f.write("saved bundle")
+        self.tab("Logs")
+        self.assertIn("Clear logs", [ui_gtk.nav_key(w) for w in self.app._controls(self.app.nav_root())])
+        self.app.confirm_clear_logs()
+        self.settle()
+        text = "\n".join(self.texts())
+        self.assertIn("Clear the logs?", text)
+        self.assertIn("Task logs", text)
+        self.assertIn("not touched", text)
+        self.assertTrue(os.path.exists(os.path.join(paths.state_dir(), "install.log")))  # nothing is gone yet
+        self.assertEqual(self.focus(), "Cancel")  # the safe button has the focus
+        self.press("cancel")
+        self.assertTrue(os.path.exists(os.path.join(paths.state_dir(), "launch.log")))
+        self.app.confirm_clear_logs()
+        self.settle()
+        self.app.clear_logs()
+        self.settle()
+        self.assertIn("Logs cleared", "\n".join(self.texts()))
+        self.assertFalse(os.path.exists(os.path.join(paths.state_dir(), "install.log")))
+        self.assertFalse(os.path.exists(os.path.join(paths.state_dir(), "launch.log")))
+        self.assertTrue(os.path.exists(keep))
+        self.tab("Logs")
+        keys = [ui_gtk.nav_key(w) for w in self.app._controls(self.app.nav_root())]
+        self.assertNotIn("Clear logs", keys)  # nothing left to clear
+        self.assertNotIn("View logs", keys)
+
 
 # A 1x1 GIF.
 TINY_GIF = base64.b64decode("R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==")

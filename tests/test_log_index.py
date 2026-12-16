@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lib"))
 import log_index  # noqa: E402
 
 
-class LogIndexTests(unittest.TestCase):
+class Base(unittest.TestCase):
     T = 1_800_000_000  # a plausible clock; DroidDeck's event times are epoch milliseconds
 
     def setUp(self):
@@ -42,6 +42,8 @@ class LogIndexTests(unittest.TestCase):
             self.write(folder, file)
         return folder
 
+
+class LogIndexTests(Base):
     def test_runs_are_newest_first_and_empty_logs_are_left_out(self):
         self.write(self.state, "install.log", when=self.T + 1000)
         self.write(self.state, "install.log.1", when=self.T + 500)
@@ -141,6 +143,80 @@ class LogIndexTests(unittest.TestCase):
         debug = os.path.join(self.dd, "debug")
         self.assertEqual(log_index.droiddeck_log_dir({"BL_DEBUG_DIR": debug}), self.dd)
         self.assertEqual(log_index.droiddeck_log_dir({}), log_index.DEFAULT_DROIDDECK_LOGS)
+
+
+class ClearLogsTests(Base):
+    """Clear logs removes 7thDroid's own logs and nothing else."""
+
+    def fill(self):
+        for name in ("install.log", "install.log.1", "install.log.2", "launch.log", "backup.log",
+                     "launch-info.json", "launch-info.json.1"):
+            self.write(self.state, name, text="x" * 100)
+        self.write(self.state, "ui.log", text="y" * 50)
+        self.write(self.state, "app.log", text="z" * 25)
+        for key in ("111", "222"):
+            self.make("state", "game-logs", key, "game")
+            self.write(os.path.join(self.state, "game-logs", key, "game"), "FFNx.log", text="g" * 10)
+            self.write(os.path.join(self.state, "game-logs", key), "meta.json", text="{}")
+        # what must survive
+        self.write(self.game, "FFNx.log")
+        self.write(self.game, "AppLoader.log")
+        self.write(self.game, "log.txt")
+        self.make("droiddeck", "2026-12-15-01-bash")
+        self.write(os.path.join(self.dd, "2026-12-15-01-bash"), "session.log")
+        self.make("documents")
+        bundle = self.write(os.path.join(self.root, "documents"), "7thDroid-logs-1.zip")
+        self.write(self.state, "install.env.keep", text="not a log")
+        return bundle
+
+    def test_the_plan_lists_each_kind_with_its_size(self):
+        self.fill()
+        groups = {g.label: g for g in log_index.clear_plan(self.state)}
+        self.assertEqual(list(groups), ["Task logs", "Launch details", "Game and DroidDeck logs kept for earlier launches",
+                                        "Window and task output logs"])
+        self.assertEqual(len(groups["Task logs"].paths), 5)
+        self.assertEqual(groups["Task logs"].size, 500)
+        self.assertEqual(len(groups["Launch details"].paths), 2)
+        self.assertEqual(len(groups["Game and DroidDeck logs kept for earlier launches"].paths), 2)
+        self.assertEqual(groups["Game and DroidDeck logs kept for earlier launches"].size, 2 * (10 + 2))
+        self.assertEqual(groups["Window and task output logs"].size, 75)
+
+    def test_clearing_removes_only_what_7thdroid_versions(self):
+        bundle = self.fill()
+        cleared, freed, errors = log_index.clear(self.state)
+        self.assertEqual(errors, [])
+        self.assertEqual(cleared, 5 + 2 + 2 + 2)
+        self.assertEqual(freed, 500 + 200 + 24 + 75)
+        left = sorted(os.listdir(self.state))
+        self.assertEqual(left, ["app.log", "install.env.keep", "ui.log"])  # the two live logs are emptied, not removed
+        self.assertEqual(os.path.getsize(os.path.join(self.state, "ui.log")), 0)
+        self.assertEqual(os.path.getsize(os.path.join(self.state, "app.log")), 0)
+        for name in ("FFNx.log", "AppLoader.log", "log.txt"):
+            self.assertTrue(os.path.exists(os.path.join(self.game, name)), name)
+        self.assertTrue(os.path.exists(os.path.join(self.dd, "2026-12-15-01-bash", "session.log")))
+        self.assertTrue(os.path.exists(bundle))
+
+    def test_nothing_is_listed_or_removed_when_there_is_nothing(self):
+        self.assertEqual(log_index.clear_plan(self.state), [])
+        self.assertEqual(log_index.clear(self.state), (0, 0, []))
+        self.write(self.state, "ui.log", text="")  # an emptied live log is not something to clear
+        self.assertEqual(log_index.clear_plan(self.state), [])
+
+    def test_clearing_twice_is_harmless_and_the_index_shows_no_runs_afterwards(self):
+        self.fill()
+        log_index.clear(self.state)
+        self.assertEqual(log_index.clear(self.state), (0, 0, []))
+        self.assertEqual(log_index.runs(self.state, [self.game]), [])
+
+    def test_a_link_is_removed_but_never_followed(self):
+        outside = self.write(self.root, "precious.txt", text="keep me")
+        self.make("state", "game-logs")
+        os.symlink(self.root, os.path.join(self.state, "game-logs", "333"))
+        os.symlink(outside, os.path.join(self.state, "backup.log"))
+        log_index.clear(self.state)
+        self.assertTrue(os.path.exists(outside))
+        self.assertTrue(os.path.isdir(os.path.join(self.root, "state")))
+        self.assertFalse(os.path.lexists(os.path.join(self.state, "game-logs", "333")))
 
 
 if __name__ == "__main__":

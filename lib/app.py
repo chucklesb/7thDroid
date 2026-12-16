@@ -727,6 +727,30 @@ class App(ui_gtk.Window):
                               self.game_log_folders(), log_index.droiddeck_log_dir(),
                               self.status.get("ui_log") or None)
 
+    def clear_groups(self):
+        return log_index.clear_plan(self.status.get("state_dir") or paths.state_dir())
+
+    def confirm_clear_logs(self):
+        """Clear logs is all or nothing: everything 7thDroid keeps, after one question that lists it."""
+        groups = self.clear_groups()
+        if not groups:
+            self.show_message("Clear logs", "There are no logs to clear.", save_logs=False)
+            return
+        lines = ["%s: %s" % (g.label, ui_model.human_size(g.size)) for g in groups]
+        text = ("This removes 7thDroid's own logs, %s in all:\n\n%s\n\nThe game's own logs, DroidDeck's logs "
+                "and the bundles you saved in Documents are not touched. Save logs first if you want to keep "
+                "these." % (ui_model.human_size(sum(g.size for g in groups)), "\n".join(lines)))
+        self.confirm("Clear the logs?", text, "Clear logs", self.clear_logs, self.show_menu)
+
+    def clear_logs(self):
+        cleared, freed, errors = log_index.clear(self.status.get("state_dir") or paths.state_dir())
+        text = "Removed %d log%s, %s." % (cleared, "" if cleared == 1 else "s", ui_model.human_size(freed))
+        if errors:
+            self.error_page("Some logs could not be removed",
+                            "%s\n\n%s" % (text, "\n".join(errors[:5])), back=self.show_menu)
+            return
+        self.show_message("Logs cleared", text, save_logs=False)
+
     def tab_logs(self, keep):
         content = []
         if self.log_runs():
@@ -734,6 +758,11 @@ class App(ui_gtk.Window):
                                          "Install, launch and game logs"))
         content.append(self.menu_row(keep, "Save logs", self.save_logs,
                                      "A redacted bundle in Documents/7thDroid Logs"))
+        groups = self.clear_groups()
+        if groups:
+            content.append(self.menu_row(keep, "Clear logs", self.confirm_clear_logs,
+                                         "Remove 7thDroid's own logs · %s"
+                                         % ui_model.human_size(sum(g.size for g in groups))))
         if not self.status.get("installed"):
             content.append(self.quit_button(keep))
         return content

@@ -359,6 +359,12 @@ DroidDeck's `app.log`). The game overwrites its logs at every start, so 7thDroid
 again before the next one starts, and keeps the last three launches' copies, as it keeps the last three
 launch logs. The newest run lists 7thDroid's window log.
 
+**Clear logs** removes 7thDroid's own logs in one step, after a page that lists what goes and how much room
+it takes: the task logs, the launch details, the game and DroidDeck logs 7thDroid kept for earlier
+launches, and its window and task output logs. There is no way to clear a single run. The game's own logs,
+DroidDeck's logs and the bundles you saved in `Documents/7thDroid Logs` stay where they are. Save logs first
+if you want to keep what is there.
+
 **Save logs** works before anything is installed. It gathers, in one `.zip` in
 `Documents/7thDroid Logs`:
 
