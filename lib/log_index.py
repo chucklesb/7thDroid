@@ -33,6 +33,7 @@ TASKS = (
 )
 KEPT = 3  # NAME.log, NAME.log.1, NAME.log.2
 LOG_NAME = "7thdroid.log"  # what 7thDroid itself printed this session: task output and window diagnostics
+TRACE_NAME = "ui-trace.jsonl"  # with Detailed logs: one JSON line per page shown and per input, this session
 GAME_LOGS = ("FFNx.log", "AppLoader.log", "log.txt")
 ARCHIVE_DIR = "game-logs"  # lib/log_archive.py keeps a launch's game and DroidDeck logs here
 INFO_FILE = "launch-info.json"  # a launch's details (lib/launch_info.py), rotated with launch.log; for tools, so
@@ -230,8 +231,9 @@ def bundle_items(state_dir, game_dirs=()):
     for file in rotated(INFO_FILE):
         if stat_file(os.path.join(state_dir, file)):
             items.append(("7thdroid/" + file, os.path.join(state_dir, file)))
-    if stat_file(os.path.join(state_dir, LOG_NAME)):
-        items.append(("7thdroid/" + LOG_NAME, os.path.join(state_dir, LOG_NAME)))
+    for name in (LOG_NAME, TRACE_NAME):
+        if stat_file(os.path.join(state_dir, name)):
+            items.append(("7thdroid/" + name, os.path.join(state_dir, name)))
     for folder in game_dirs:
         for name in GAME_LOGS:
             path = os.path.join(folder, name)
@@ -245,7 +247,7 @@ def bundle_items(state_dir, game_dirs=()):
 # ---- Clear logs -------------------------------------------------------------------------------------
 
 # A running window or task may hold these open, so they are emptied rather than removed.
-LIVE_LOGS = (LOG_NAME,)
+LIVE_LOGS = (LOG_NAME, TRACE_NAME)
 
 
 class Group:

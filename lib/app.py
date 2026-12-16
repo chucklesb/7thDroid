@@ -8,6 +8,7 @@ here. A task that fails or is cancelled ends; the menu comes back.
 Run it from 7thdroid.sh, or directly: python3 lib/app.py
 """
 
+import faulthandler
 import json
 import os
 import shutil
@@ -77,7 +78,8 @@ DEBUG_SWITCHES = (
     ("show_version", "Show driver version", None),
     ("show_renderer_backend", "Show graphics API", None),
     ("ffnx_debug_logging", "Detailed logs",
-     "Adds FFNx traces, the mod loader's log and the whole environment to the logs for problem reports; "
+     "Adds FFNx traces, the mod loader's log, the whole environment and a record of the pages you opened "
+     "in 7thDroid to the logs for problem reports; "
      "slows the game a little and makes the logs larger"),
 )
 
@@ -138,6 +140,7 @@ class App(ui_gtk.Window):
         os.mkfifo(request, 0o600)
         os.mkfifo(reply, 0o600)
         super().__init__((request, reply), owner=0, read_write=True, ready=False)
+        self.trace_path = self.trace_path or self.ui_trace_path()
         self.win.set_title(APP_NAME)
         self.refresh()
         self.startup_note = None
@@ -895,7 +898,18 @@ class App(ui_gtk.Window):
             return False
         if key == "show_app_version":
             self.set_version_visible(value)
+        if key == "ffnx_debug_logging" and not os.environ.get("SEVENTHDROID_UI_TRACE"):
+            self.trace_path = self.ui_trace_path()
         return True
+
+    def ui_trace_path(self):
+        """With Detailed logs: ui-trace.jsonl in the state folder, a record of every page and input of
+        this session (the trace device tests read), so a problem report shows how the user got there."""
+        if not prefs.Prefs().get("ffnx_debug_logging"):
+            return None
+        state = paths.state_dir()
+        os.makedirs(state, exist_ok=True)
+        return os.path.join(state, log_index.TRACE_NAME)
 
     def save_option(self, name, value):
         try:
@@ -2798,14 +2812,33 @@ class App(ui_gtk.Window):
 
 
 def reset_log():
-    """Empty 7thdroid.log, so it only ever holds the current session."""
+    """Empty 7thdroid.log, so it only ever holds the current session, and drop the last session's
+    UI trace."""
     state = paths.state_dir()
     os.makedirs(state, exist_ok=True)
     open(os.path.join(state, log_index.LOG_NAME), "w").close()
+    try:
+        os.remove(os.path.join(state, log_index.TRACE_NAME))
+    except FileNotFoundError:
+        pass
+
+
+def start_fault_log():
+    """Have a fatal signal (SIGSEGV, SIGABRT, ...) leave every thread's Python stack on stderr.
+
+    DroidDeck keeps the app's stderr in the session's own log folder, which Save logs bundles, so the
+    stack survives the next start (reset_log empties 7thdroid.log then). 7thdroid.sh starts the app
+    with `python3 -I`, which ignores PYTHONFAULTHANDLER, so it is enabled here.
+    """
+    try:
+        faulthandler.enable(all_threads=True)
+    except (RuntimeError, ValueError):
+        pass  # no usable stderr: nothing to write to
 
 
 def main():
     reset_log()
+    start_fault_log()
     App()
     Gtk.main()
 

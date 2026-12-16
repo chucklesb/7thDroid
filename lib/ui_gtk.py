@@ -35,7 +35,8 @@ the row that opened them. The blue outline shows only while the controller or ke
 
 Set SEVENTHDROID_UI_AUTOANSWER=1 to have every page answer itself with its default (tests), and
 SEVENTHDROID_UI_TRACE=<file> to append one JSON line per input with the page, selection and scroll
-once its result is on screen (device tests read it).
+once its result is on screen (device tests read it). The app writes the same trace to ui-trace.jsonl in
+its state folder while Detailed logs is on.
 """
 
 import argparse

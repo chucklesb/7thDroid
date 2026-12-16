@@ -358,11 +358,14 @@ DroidDeck session it ran in (versions, graphics report, session log, events, and
 DroidDeck's `app.log`). The game overwrites its logs at every start, so 7thDroid copies them when a launch ends and
 again before the next one starts, and keeps the last three launches' copies, as it keeps the last three
 launch logs. The newest run also lists 7thDroid's log, which holds the output of this session's
-tasks and the window's own messages. It is emptied each time the app starts.
+tasks and the window's own messages. It is emptied each time the app starts. With **Detailed logs** on, the
+app also writes `ui-trace.jsonl` beside it: one line for every page it shows and every press, with the
+page, the selected control and the scroll position, so a report shows how you got to a problem. It is
+started afresh with each session too.
 
 **Clear logs** removes 7thDroid's own logs in one step, after a page that lists what goes and how much room
 it takes: the task logs, the launch details, the game and DroidDeck logs 7thDroid kept for earlier
-launches, and 7thDroid's log. There is no way to clear a single run. The game's own logs,
+launches, and 7thDroid's log and UI trace. There is no way to clear a single run. The game's own logs,
 DroidDeck's logs and the bundles you saved in `Documents/7thDroid Logs` stay where they are. Save logs first
 if you want to keep what is there.
 
@@ -373,7 +376,8 @@ if you want to keep what is there.
   store logs;
 - 7thDroid's task logs (install, FFNx install, uninstall, backup, restore, Steam shortcut, launch and save
   logs; the last three runs of each), each launch's details, the
-  game and DroidDeck files kept for the last three launches, and its window's log;
+  game and DroidDeck files kept for the last three launches, its window's log and, with Detailed logs, its
+  UI trace;
 - the workshop's `applog.txt` and `settings.xml`, and 7th Heaven's installer log if an earlier
   7thDroid left one;
 - `FFNx.log`, `FFNx.toml`, `AppLoader.log` and the loader's `log.txt` from the game folder;
@@ -388,10 +392,11 @@ out binary files. Still, look through it before you share it.
 To report a problem, choose **Save logs** on the **Logs** tab or on an error page, and attach the `.zip`
 it saves in `Documents/7thDroid Logs`. For a problem in the game, turn on
 **Settings > Debug > Detailed logs** and play again before you save the logs. Detailed logs add FFNx's
-movie, music, sound, file and controller traces and its extra renderer start-up detail to `FFNx.log`, the mod loader's log (`log.txt`,
-which lists the mods, every `hext` patch applied and every file redirected), the whole environment and the
-game's full command to the launch log. They slow the game a little and make the logs larger, so turn them
-off again afterwards.
+movie, music, sound, file and controller traces and its extra renderer start-up detail to `FFNx.log`, the
+mod loader's log (`log.txt`, which lists the mods, every `hext` patch applied and every file redirected), the
+whole environment and the game's full command to the launch log, and 7thDroid's UI trace (the pages and
+presses of the session). They slow the game a little and make the logs larger, so turn them off again
+afterwards.
 
 - **The Steam entry doesn't start.** It is a Linux script. If Steam tries to run it with Proton, open
   its Properties → Compatibility and turn off the forced compatibility tool.
