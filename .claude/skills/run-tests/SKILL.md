@@ -16,7 +16,7 @@ nix develop path:. -c sh -c 'xvfb-run -a python3 -m unittest tests.test_ui_nav'
 # the end-to-end shell suite, sections in parallel (about 40 seconds); --serial for debugging,
 # --list and title patterns to run only some sections (see docs/BUILDING.md)
 DROIDDECK_SRC=/home/user/dev/refs/DroidDeck bash tests/test_install.sh
-# lint, as the release workflow does
+# lint, as the tests workflow does
 nix develop path:. -c shellcheck -x 7thdroid.sh lib/*.sh tests/test_install.sh tests/install/*.sh
 ```
 

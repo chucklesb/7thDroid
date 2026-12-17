@@ -1,0 +1,123 @@
+name: Tests
+
+# Lints the shell scripts and runs the unit, installer and mod loader tests as parallel jobs.
+#
+# A push to master runs them in the background; nothing is published. release.yml calls this workflow
+# for pull requests, tags and manual runs. A manual run on a branch other than master (a canary build)
+# passes skip_if_passed, so it skips the tests when the same content already passed: the marker is a
+# cache entry keyed on the hash of the tracked files, minus VERSION and CHANGELOG.md (the only things a
+# canary commit changes) plus the DroidDeck commit the installer tests read. The marker is saved only
+# after every test job succeeded, and caches saved from master are readable from other branches. If the
+# marker cannot be computed or read, the tests run.
+on:
+  push:
+    branches: [master]
+  workflow_call:
+    inputs:
+      skip_if_passed:
+        type: boolean
+        default: false
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+      passed: ${{ steps.marker.outputs.cache-hit == 'true' && inputs.skip_if_passed == true }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      # An error in either step leaves "passed" false, so the tests run.
+      - name: Hash the tested content
+        id: key
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          droiddeck=$(git ls-remote https://github.com/Droid-Deck/DroidDeck HEAD | cut -f1)
+          [ -n "$droiddeck" ] || { echo "Could not read the DroidDeck commit." >&2; exit 1; }
+          tree=$(git ls-files -z | grep -zvxE 'VERSION|CHANGELOG\.md' | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+          echo "key=tests-passed-$tree-$droiddeck" >> "$GITHUB_OUTPUT"
+      - name: Look for the passed marker
+        id: marker
+        if: steps.key.outputs.key != ''
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .passed
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+
+  lint:
+    needs: gate
+    if: needs.gate.outputs.passed != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - run: shellcheck -x 7thdroid.sh packaging/AppRun tests/test_install.sh tests/install/*.sh tests/stubs/droiddeck-proton-run tests/stubs/innoextract && shellcheck -s sh packaging/build-appimage.sh
+
+  unit:
+    needs: gate
+    if: needs.gate.outputs.passed != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: Droid-Deck/DroidDeck
+          path: droiddeck
+          sparse-checkout: tools/linuxfs/overlay/usr/local/bin
+      # GTK 3 for Python and a virtual display, so the window's own tests run too.
+      - name: Install GTK 3 for Python
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-3.0 xvfb
+      - run: DROIDDECK_SRC=$PWD/droiddeck xvfb-run -a /usr/bin/python3 -m unittest discover -s tests -v
+
+  installer:
+    needs: gate
+    if: needs.gate.outputs.passed != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: Droid-Deck/DroidDeck
+          path: droiddeck
+          sparse-checkout: tools/linuxfs/overlay/usr/local/bin
+      - run: DROIDDECK_SRC=$PWD/droiddeck bash tests/test_install.sh
+
+  # The mod loader's portable core, under the address and undefined-behaviour sanitizers.
+  loader:
+    needs: gate
+    if: needs.gate.outputs.passed != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - run: make -C loader test
+
+  # The one result that callers wait for. A skipped test job (the marker was found) counts as
+  # passing; a failed or cancelled one, or a failed gate that was not recovered, does not.
+  result:
+    needs: [gate, lint, unit, installer, loader]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check every job passed or was skipped on purpose
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for r in $RESULTS; do
+            case $r in success|skipped) ;; *) echo "A test job ended as '$r'." >&2; exit 1 ;; esac
+          done
+      # Reached only when every job above succeeded.
+      - name: Write the passed marker
+        if: needs.gate.outputs.key != '' && needs.gate.outputs.passed != 'true'
+        run: echo passed > .passed
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: needs.gate.outputs.key != '' && needs.gate.outputs.passed != 'true'
+        continue-on-error: true
+        with:
+          path: .passed
+          key: ${{ needs.gate.outputs.key }}

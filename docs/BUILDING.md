@@ -71,7 +71,7 @@ would see. The runner refuses to start while another is going.
 The Python suites cover the manager core, catalogs, downloads, the loader's profile, FFNx, the 1998
 installer and its binary diffs, LGP archives and disc readers.
 
-The release workflow also lints the shell scripts (`shellcheck` is in the same Nix shell):
+The tests workflow (`.github/workflows/tests.yml`) also lints the shell scripts (`shellcheck` is in the same Nix shell):
 
 ```bash
 shellcheck -x 7thdroid.sh packaging/AppRun tests/test_install.sh tests/install/*.sh tests/stubs/droiddeck-proton-run tests/stubs/innoextract
@@ -168,7 +168,7 @@ The AppImage bundles a patched FFNx: upstream's newest stable release plus the p
 window needs). No FFNx build is published anywhere else, and nothing is downloaded from upstream when
 the AppImage is built or run.
 
-The release workflow calls `.github/workflows/ffnx.yml` first:
+The release workflow calls `.github/workflows/ffnx.yml` alongside the tests:
 
 1. `packaging/fetch-ffnx.py --resolve` finds the newest stable upstream release (`releases/latest`,
    which excludes drafts and pre-releases; the tag must be `X.Y.Z`).
@@ -181,9 +181,15 @@ The release workflow calls `.github/workflows/ffnx.yml` first:
    runner's newest toolset (14.52) cannot compile a header bundled in FFNx 1.25.2's dependencies. The
    pin goes when the newest stable release builds with the newest toolset; if the runner image drops
    14.44 before then, the build fails and the pin has to move.
-3. vcpkg's binary cache is a NuGet feed on the repository owner's GitHub Packages. The first run
+3. The built files are cached under a key made of upstream's resolved commit, the hash of
+   `packaging/ffnx/` and the MSVC toolset. When a run finds that key, it skips the checkout and the
+   compile and only publishes the cached files as the artifact (the Windows runner still starts, which
+   takes about a minute). The weekly and manual runs always build for real; a manual run has a
+   "rebuild" option that can be turned off. A cache entry cannot be replaced, so a real build under an
+   existing key leaves the stored files alone.
+4. vcpkg's binary cache is a NuGet feed on the repository owner's GitHub Packages. The first run
    compiles every dependency and takes tens of minutes; later runs restore them.
-4. The `build` job downloads that artifact and `packaging/build-appimage.sh` runs
+5. The `build` job downloads that artifact and `packaging/build-appimage.sh` runs
    `packaging/fetch-ffnx.py --from-build`, which extracts both variants without `FFNx.pdb` (160 MB of
    debug symbols) and writes `assets/ffnx/version.json` and `NOTICE.txt`. The two drivers are the same
    bytes under different names, so SquashFS stores them once and the image grows by about 20 MB.
@@ -221,18 +227,23 @@ AppImage is an ARM64 ELF, and DroidDeck's AppImage import is the supported way t
 ## Releases
 
 Pushing a tag `vX.Y.Z` that matches the `VERSION` file runs `.github/workflows/release.yml`: it runs
-the tests, builds `7thDroid-X.Y.Z-aarch64.AppImage` with `packaging/build-appimage.sh` (7thDroid's
+the tests (`.github/workflows/tests.yml`: lint, unit, installer and mod loader tests as parallel jobs), builds `7thDroid-X.Y.Z-aarch64.AppImage` with `packaging/build-appimage.sh` (7thDroid's
 scripts in a SquashFS image behind the [AppImage type2 runtime](https://github.com/AppImage/type2-runtime)
 for aarch64, pinned by its SHA-256), and publishes it as a release, which is what DroidDeck's
 **Add an app > GitHub** installs. Without a way to push tags, run the workflow by hand on `master`
 instead (**Actions > Release > Run workflow**): it does the same and creates the tag `v<VERSION>`
-itself. A pull request only tests and builds; its AppImage is kept as the run's artifact.
+itself. A pull request only tests and builds; its AppImage is kept as the run's artifact. A push to
+`master` runs the tests alone and publishes nothing.
 
 For a testing pre-release, set `VERSION` on a branch to a SemVer pre-release (for example
 `0.3.0-beta.1`) and run the workflow by hand on that branch. To test several feature or fix branches
 together, build them on a `canary` branch: start it from `master`, merge each branch in, and commit the
 pre-release `VERSION` on top, so the feature branches themselves never carry it. For the next beta,
-rebuild `canary` the same way and raise the number. It publishes a pre-release, which DroidDeck's
+rebuild `canary` the same way and raise the number. A canary build skips the tests when the same
+content already passed on `master` or on that branch: the workflow looks for a marker saved after a
+fully green run, keyed on a hash of the tracked files other than `VERSION` and `CHANGELOG.md` (and the
+DroidDeck commit the installer tests read). Without a marker, or if the lookup fails, the tests run.
+Tags, runs on `master` and pull requests always run them. It publishes a pre-release, which DroidDeck's
 **Add an app > GitHub** passes over while a normal release is among the 15 newest. Install it by
 downloading the AppImage and adding it with **Desktop > Add an app > AppImage**. Delete old
 pre-releases once the normal release is out. `master` only publishes normal releases.

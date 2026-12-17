@@ -5,17 +5,32 @@ name: FFNx
 # artifact into the AppImage; nothing is published from here, and no unpatched or pinned fallback exists:
 # when the patches no longer apply to upstream's newest stable release, or it does not build, this fails.
 #
-# The weekly run is an early warning for that, and keeps the vcpkg binary cache warm. The cache is a NuGet
-# feed on this repository owner's GitHub Packages. The first build compiles every dependency and takes
-# tens of minutes; later runs restore them. After the first run, check in the owner's package settings that
-# the packages are linked to this repository and that this repository has Actions access to them,
-# otherwise later runs cannot read or write them. A Visual Studio update on the runner image changes
+# The built files are cached (actions/cache) under a key made of upstream's resolved commit, the hash of
+# packaging/ffnx/ and the MSVC toolset, so a run whose inputs are unchanged restores them and skips the
+# checkout and the compile. A call from release.yml uses the cache; the weekly run and a manual run
+# always build for real (a manual run can tick "rebuild" off). A cache entry cannot be replaced, so a
+# real build under an existing key leaves the stored files as they are: same inputs, same output.
+#
+# The weekly run is an early warning that the patches stopped applying, and keeps the vcpkg binary cache
+# warm. That cache is a NuGet feed on this repository owner's GitHub Packages. The first build compiles
+# every dependency and takes tens of minutes; later runs restore them. After the first run, check in the
+# owner's package settings that the packages are linked to this repository and that this repository has
+# Actions access to them, otherwise later runs cannot read or write them. A Visual Studio update on the runner image changes
 # vcpkg's compiler hash and forces one cold rebuild.
 on:
-  workflow_call: {}
+  workflow_call:
+    inputs:
+      rebuild:
+        type: boolean
+        default: false
   schedule:
     - cron: "17 5 * * 1"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      rebuild:
+        description: Build for real even if the cache holds this build
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -55,8 +70,19 @@ jobs:
         run: |
           python 7thdroid/packaging/fetch-ffnx.py --resolve | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Look for this build in the cache
+        id: cache
+        if: github.event_name != 'schedule' && inputs.rebuild != true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ffnx-out/*.zip
+            ffnx-out/build.json
+            ffnx-out/SHA256SUMS
+          key: ffnx-build-${{ steps.upstream.outputs.commit }}-${{ hashFiles('7thdroid/packaging/ffnx/**') }}-${{ env.FFNX_MSVC_TOOLSET }}
       # vcpkg's pinned old port versions need the whole history.
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        if: steps.cache.outputs.cache-hit != 'true'
         with:
           repository: julianxhokaxhiu/FFNx
           ref: ${{ steps.upstream.outputs.tag }}
@@ -64,10 +90,12 @@ jobs:
           submodules: recursive
           fetch-depth: 0
       - name: Check the checkout is the release's commit
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
           $head = git -C ffnx-src rev-parse HEAD
           if ($head -ne "${{ steps.upstream.outputs.commit }}") { throw "FFNx checkout is $head, not ${{ steps.upstream.outputs.commit }}" }
       - name: Register the NuGet feed for vcpkg's binary cache
+        if: steps.cache.outputs.cache-hit != 'true'
         env:
           FEED_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -79,7 +107,19 @@ jobs:
           & $nuget setApiKey $env:FEED_TOKEN -Source $env:NUGET_FEED
           if ($LASTEXITCODE -ne 0) { throw "nuget setApiKey failed" }
       - name: Build FFNx
+        if: steps.cache.outputs.cache-hit != 'true'
         run: ./7thdroid/packaging/ffnx/build.ps1 -Source ffnx-src -OutDir ffnx-out -ToolsetVersion $env:FFNX_MSVC_TOOLSET
+      # Saved only after a successful build; an existing entry under the key is left alone.
+      - name: Save the build to the cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ffnx-out/*.zip
+            ffnx-out/build.json
+            ffnx-out/SHA256SUMS
+          key: ffnx-build-${{ steps.upstream.outputs.commit }}-${{ hashFiles('7thdroid/packaging/ffnx/**') }}-${{ env.FFNX_MSVC_TOOLSET }}
       - name: Upload vcpkg build logs
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0

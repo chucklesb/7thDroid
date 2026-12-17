@@ -1,7 +1,7 @@
 name: Release
 
 # Pushing a tag vX.Y.Z (matching the VERSION file), or running this workflow by hand on master, tests
-# 7thDroid, builds its aarch64 AppImage and publishes it as a normal release v<VERSION>, which
+# 7thDroid (tests.yml), builds its aarch64 AppImage and publishes it as a normal release v<VERSION>, which
 # DroidDeck's "Add an app > GitHub" installs. Run by hand, the release also creates the tag.
 # Run by hand on any other branch, whose VERSION must then be a SemVer pre-release (X.Y.Z-beta.1),
 # it publishes a pre-release for testing instead, built as "7thDroid Canary" with a red icon so its
@@ -12,7 +12,9 @@ name: Release
 # (packaging/release-notes.py).
 # The AppImage bundles FFNx as built by ffnx.yml (upstream's newest stable release plus the patches in
 # packaging/ffnx/); if that build fails, there is no release.
-# A pull request only tests and builds; its AppImage is kept as the run's artifact.
+# A pull request only tests and builds; its AppImage is kept as the run's artifact. A push to master
+# only runs the tests (tests.yml, not this workflow), and a canary build skips them when the same
+# content already passed there. The FFNx build is reused while its inputs are unchanged (ffnx.yml).
 on:
   push:
     tags: ["v*"]
@@ -23,29 +25,15 @@ permissions:
   contents: read
 
 jobs:
+  # A canary build (run by hand on a branch other than master) skips the tests when this same content
+  # already passed; see tests.yml. Pull requests, tags and runs on master always run them.
   test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          repository: Droid-Deck/DroidDeck
-          path: droiddeck
-          sparse-checkout: tools/linuxfs/overlay/usr/local/bin
-      - name: Lint
-        run: shellcheck -x 7thdroid.sh packaging/AppRun tests/test_install.sh tests/install/*.sh tests/stubs/droiddeck-proton-run tests/stubs/innoextract && shellcheck -s sh packaging/build-appimage.sh
-      # GTK 3 for Python and a virtual display, so the window's own tests run too.
-      - name: Install GTK 3 for Python
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-3.0 xvfb
-      - name: Unit tests
-        run: DROIDDECK_SRC=$PWD/droiddeck xvfb-run -a /usr/bin/python3 -m unittest discover -s tests -v
-      - name: Installer tests
-        run: DROIDDECK_SRC=$PWD/droiddeck bash tests/test_install.sh
-      # The mod loader's portable core, under the address and undefined-behaviour sanitizers.
-      - name: Mod loader tests
-        run: make -C loader test
+    uses: ./.github/workflows/tests.yml
+    with:
+      skip_if_passed: ${{ github.event_name == 'workflow_dispatch' && github.ref_name != 'master' }}
 
-  # FFNx with 7thDroid's patches, built on Windows (a long first run: see ffnx.yml).
+  # FFNx with 7thDroid's patches, built on Windows (a long first run) or restored from the cache of the
+  # last build of the same sources (see ffnx.yml).
   ffnx:
     uses: ./.github/workflows/ffnx.yml
     permissions:
