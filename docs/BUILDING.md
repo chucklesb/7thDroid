@@ -33,6 +33,18 @@ DROIDDECK_SRC=../DroidDeck bash tests/test_install.sh
 DROIDDECK_SRC=../DroidDeck python3 -m unittest discover -s tests
 ```
 
+### What to run when
+
+- **While working:** the unit tests (`python3 -m unittest discover -s tests`, about 35 seconds with the
+  window tests).
+- **Also the installer tests** when a change touches `7thdroid.sh`, `lib/*.sh`, the install, backup,
+  uninstall or launch code, or the tests themselves (about 40 seconds on 16 cores, 75 on 4).
+- **Everything else is CI's job:** a push to `master`, a pull request and a release run the lint, unit,
+  installer and mod loader tests.
+
+New tests should cover what could lose data, break an install or a launch, or leak something into the
+logs. A UI bug fix does not need a permanent test of its own; check it on the device.
+
 The window tests need GTK 3 for Python and run only under `xvfb-run`, so they never open windows on the
 desktop; otherwise they are skipped. `nix develop path:.` gives a shell with GTK 3 for Python, `xvfb-run`
 and `shellcheck`:
@@ -56,7 +68,7 @@ device. It takes about 15 seconds.
 `tests/test_install.sh` is the end-to-end suite: it runs the installer, Play, backups, restores,
 Steam entries, GOG paths and the 1998 assembly against fixture trees. Its sections are in
 `tests/install/`, each with a fixture home of its own, so they run in parallel (about 40 seconds on
-16 cores). Run one at a time, or only some:
+16 cores, 75 on 4). Run one at a time, or only some:
 
 ```bash
 bash tests/test_install.sh --serial          # in order, output as it happens: for debugging

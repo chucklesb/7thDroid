@@ -5,6 +5,12 @@ description: Run 7thDroid's tests and lint on this machine - the Python suites, 
 
 # Running the tests
 
+What to run when: while working, the unit tests (about 35 s, window tests included). Add
+`tests/test_install.sh` when the change touches `7thdroid.sh`, `lib/*.sh`, install/backup/uninstall/launch
+code or the tests themselves (about 40 s on 16 cores). CI runs everything on push to `master`, on pull
+requests and on releases. New permanent tests are for what could lose data, break an install or a launch,
+or leak into logs; check UI bug fixes on the device instead of adding a test for each.
+
 WSL has no system GTK for Python or shellcheck. Both come from the flake's dev shell, so run
 everything through `nix develop path:.` (`path:` reads the working tree, untracked files included):
 
@@ -13,7 +19,7 @@ everything through `nix develop path:.` (`path:` reads the working tree, untrack
 nix develop path:. -c sh -c 'DROIDDECK_SRC=/home/user/dev/refs/DroidDeck xvfb-run -a python3 -m unittest discover -s tests'
 # one module
 nix develop path:. -c sh -c 'xvfb-run -a python3 -m unittest tests.test_ui_nav'
-# the end-to-end shell suite, sections in parallel (about 40 seconds); --serial for debugging,
+# the end-to-end shell suite, sections in parallel (about 40 seconds on 16 cores, 75 on 4); --serial for debugging,
 # --list and title patterns to run only some sections (see docs/BUILDING.md)
 DROIDDECK_SRC=/home/user/dev/refs/DroidDeck bash tests/test_install.sh
 # lint, as the tests workflow does
