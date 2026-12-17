@@ -1,5 +1,5 @@
 """Tests for 7thDroid's window: lib/ui_model.py, lib/ui_gamepad.py, lib/ui.sh's request encoding, and
-(where GTK 3 and a display exist, e.g. under xvfb-run in CI) lib/ui_gtk.py answering every request.
+(under xvfb-run, with GTK 3 for Python) lib/ui_gtk.py answering every request.
 
     python3 -m unittest discover -s tests
     xvfb-run -a python3 -m unittest tests.test_ui      # includes the window
@@ -18,9 +18,11 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = os.path.join(REPO, "lib")
 sys.path.insert(0, LIB)
+sys.path.insert(0, os.path.join(REPO, "tests"))
 
 import ui_gamepad  # noqa: E402
 import ui_model  # noqa: E402
+from xvfb import gtk_available  # noqa: E402
 from ui_gamepad import (ABS_HAT0X, ABS_HAT0Y, ABS_RY, ABS_RZ, ABS_X, ABS_Y, ABS_Z,  # noqa: E402
                         BTN_EAST, BTN_NORTH, BTN_SOUTH, BTN_THUMBL, BTN_THUMBR, BTN_TL,
                         BTN_TL2, BTN_TR, BTN_TR2, BTN_WEST, EV_ABS, EV_KEY, Mapper)
@@ -275,15 +277,6 @@ class BashEncodingTest(unittest.TestCase):
         self.assertEqual(json.loads(second, strict=False), [text, "b", ""])
 
 
-def gtk_available():
-    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
-        return False
-    probe = subprocess.run([sys.executable, "-c", "import gi; gi.require_version('Gtk', '3.0'); "
-                            "from gi.repository import Gtk; raise SystemExit(0 if Gtk.init_check()[0] else 1)"],
-                           capture_output=True)
-    return probe.returncode == 0
-
-
 HEADING_PROBE = """
 import sys, time
 sys.path.insert(0, sys.argv[1])
@@ -305,7 +298,7 @@ print(widget.get_preferred_height()[1], widget.get_layout().get_pixel_size()[1])
 """
 
 
-@unittest.skipUnless(gtk_available(), "needs GTK 3 for Python and a display (xvfb-run)")
+@unittest.skipUnless(gtk_available(), "needs GTK 3 for Python and xvfb-run")
 class HeadingTest(unittest.TestCase):
     def test_a_section_heading_is_as_tall_as_its_text(self):
         result = subprocess.run([sys.executable, "-c", HEADING_PROBE, LIB], capture_output=True,
@@ -315,7 +308,7 @@ class HeadingTest(unittest.TestCase):
         self.assertEqual(widget, text)
 
 
-@unittest.skipUnless(gtk_available(), "needs GTK 3 for Python and a display (xvfb-run)")
+@unittest.skipUnless(gtk_available(), "needs GTK 3 for Python and xvfb-run")
 class WindowTest(unittest.TestCase):
     """The real window, answering each page with its default (SEVENTHDROID_UI_AUTOANSWER)."""
 

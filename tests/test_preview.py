@@ -1,6 +1,6 @@
 """Tests for the mod preview widget (lib/preview_gtk.py).
 
-The window test needs GTK 3 for Python and a display (xvfb-run).
+The window test needs GTK 3 for Python and runs only under xvfb-run.
 
     xvfb-run -a python3 -m unittest tests.test_preview
 """
@@ -11,6 +11,9 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = os.path.join(REPO, "lib")
+sys.path.insert(0, os.path.join(REPO, "tests"))
+
+from xvfb import gtk_available  # noqa: E402
 
 PROBE = r"""
 import sys, time
@@ -71,14 +74,7 @@ print("late", moving.show_data(gif([0])))
 """
 
 
-def gtk_available():
-    probe = subprocess.run([sys.executable, "-c", "import gi; gi.require_version('Gtk', '3.0'); "
-                            "from gi.repository import Gtk; raise SystemExit(not Gtk.init_check()[0])"],
-                           capture_output=True)
-    return probe.returncode == 0
-
-
-@unittest.skipUnless(gtk_available(), "needs GTK 3 for Python and a display (xvfb-run)")
+@unittest.skipUnless(gtk_available(), "needs GTK 3 for Python and xvfb-run")
 class PreviewTest(unittest.TestCase):
     def test_pictures_are_fitted_and_animations_play(self):
         run = subprocess.run([sys.executable, "-c", PROBE, LIB], capture_output=True, text=True,

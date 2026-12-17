@@ -33,8 +33,9 @@ DROIDDECK_SRC=../DroidDeck bash tests/test_install.sh
 DROIDDECK_SRC=../DroidDeck python3 -m unittest discover -s tests
 ```
 
-The window tests need GTK 3 for Python and a display. Without them they are skipped. `nix develop path:.`
-gives a shell with GTK 3 for Python, `xvfb-run` and `shellcheck`, so on a headless machine:
+The window tests need GTK 3 for Python and run only under `xvfb-run`, so they never open windows on the
+desktop; otherwise they are skipped. `nix develop path:.` gives a shell with GTK 3 for Python, `xvfb-run`
+and `shellcheck`:
 
 ```bash
 nix develop path:. -c sh -c 'DROIDDECK_SRC=../DroidDeck xvfb-run -a python3 -m unittest discover -s tests'

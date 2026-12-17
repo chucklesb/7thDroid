@@ -10,6 +10,8 @@ DD_BIN=$DROIDDECK_SRC/tools/linuxfs/overlay/usr/local/bin
 FAILED=0 PASSED=0
 # No real window: only "windowed" runs get one, the stub.
 unset DISPLAY WAYLAND_DISPLAY SEVENTHDROID_UI
+# GTK falls back to wayland-0 with both unset; this keeps anything that reaches it off the desktop.
+export GDK_BACKEND=x11
 unset SEVENTHDROID_LOADER SEVENTHDROID_LOADER_DLL
 
 pass() { PASSED=$((PASSED + 1)); printf '  ok   %s\n' "$1"; }

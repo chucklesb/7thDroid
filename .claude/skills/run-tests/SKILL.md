@@ -9,7 +9,7 @@ WSL has no system GTK for Python or shellcheck. Both come from the flake's dev s
 everything through `nix develop path:.` (`path:` reads the working tree, untracked files included):
 
 ```bash
-# everything Python, window tests included (they are skipped without GTK)
+# everything Python, window tests included (they are skipped without GTK and xvfb-run)
 nix develop path:. -c sh -c 'DROIDDECK_SRC=/home/user/dev/refs/DroidDeck xvfb-run -a python3 -m unittest discover -s tests'
 # one module
 nix develop path:. -c sh -c 'xvfb-run -a python3 -m unittest tests.test_ui_nav'
@@ -23,9 +23,9 @@ Notes:
 
 - Plain `python3 -m unittest discover -s tests` works without Nix; only the 60-odd window tests skip.
 - `tests/test_install.sh` needs `DROIDDECK_SRC` (the refs checkout), or it stops at once.
-- Two keyboard tests fail under xvfb here with or without any change:
-  `test_a_opens_the_keyboard_on_the_catalogs_search` and
-  `test_the_keyboard_fits_in_portrait_and_keeps_the_entry_in_view`. A new failure is anything else.
+- WSLg provides a real desktop, and GTK 3 connects to it even under `xvfb-run` unless
+  `GDK_BACKEND=x11` is set. `tests/xvfb.py` handles this for the window tests; set it yourself when
+  running any other GTK code here.
 - shellcheck already reports SC2034 (`LOGS_FILE`, lib/logs.sh) and SC2153 (`SHORTCUTS_TOOL`,
   lib/status.sh); compare against a stash of the change before treating a count as new.
 - The window tests only prove the page logic. Look at a new page on the device too (device-test skill).

@@ -2,7 +2,7 @@
 
 The app runs in this process on a fixture prefix (no 7thdroid.sh, no game); a test presses pad
 buttons through the same pad_action the controller uses and reads where the selection went. Needs
-GTK 3 for Python and a display; skipped without them:
+GTK 3 for Python and runs only under xvfb-run; skipped otherwise:
 
     xvfb-run -a python3 -m unittest tests.test_ui_nav
 """
@@ -25,17 +25,15 @@ LIB = os.path.join(os.path.dirname(HERE), "lib")
 sys.path.insert(0, LIB)
 sys.path.insert(0, HERE)
 
-try:
+from xvfb import gtk_available  # noqa: E402
+
+GTK = gtk_available()
+if GTK:
     import gi
 
     gi.require_version("Gtk", "3.0")
     from gi.repository import GLib, Gtk
 
-    GTK = Gtk.init_check()[0]
-except (ImportError, ValueError):
-    GTK = False
-
-if GTK:
     import app  # noqa: E402
     import ui_gamepad  # noqa: E402
     import ui_gtk  # noqa: E402
@@ -94,7 +92,7 @@ if GTK:
             self.status = dict(self.fixture_status)
 
 
-@unittest.skipUnless(GTK, "needs GTK 3 for Python and a display (xvfb-run)")
+@unittest.skipUnless(GTK, "needs GTK 3 for Python and xvfb-run")
 class NavigationTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()

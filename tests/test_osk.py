@@ -9,7 +9,9 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lib"))
+sys.path.insert(0, HERE)
 
+import xvfb  # noqa: E402,F401  (ui_keyboard imports GTK when it can; this keeps that off the desktop)
 import ui_keyboard as osk  # noqa: E402
 
 
