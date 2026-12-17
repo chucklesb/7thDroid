@@ -1171,6 +1171,32 @@ check "says the old prefix is left alone" grep -qF "older 7thDroid installed int
 check "old prefix untouched" test "$(other_prefixes)" = "$before"
 cleanup
 
+echo "An install brings FFNx with it"
+fixture
+steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
+ffnx_bundle_fixture FFNx-Steam
+before=$(find "$STEAM_ROOT/steamapps" -type f -exec md5sum {} + | sort | md5sum)
+check "a dry run succeeds" installer --dry-run
+check "it says FFNx would be installed" grep -q 'Would install FFNx' "$T/out.log"
+check "and does not warn about settings.xml" bash -c "! grep -q 'settings.xml is missing' '$T/out.log'"
+check "and changes nothing" test "$(find "$STEAM_ROOT/steamapps" -type f -exec md5sum {} + | sort | md5sum)" = "$before"
+check "a fresh install succeeds" installer
+CD=$(own_prefix)
+GAME="$CD/pfx/drive_c/FINAL FANTASY VII"
+check "FFNx is in the game folder" grep -qx 'bundled steam driver' "$GAME/AF3DN.P"
+check "status calls it current" test "$(status | field ffnx_state)" = current
+check "the original game folder has no FFNx" test "$(ls -A "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII")" = ff7_en.exe
+cleanup
+
+echo "An install without a bundled FFNx still succeeds"
+fixture
+steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
+check "the install succeeds" installer
+check "it says FFNx is left to do" grep -q 'FFNx could not be installed or updated now. Play tries again.' "$T/out.log"
+check "status says installed" test "$(status | field installed)" = True
+check "status says there is no FFNx yet" test "$(status | field ffnx_state)" = none
+cleanup
+
 echo "An FFNx too old for 7th Heaven 4.6 is updated"
 fixture
 steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe

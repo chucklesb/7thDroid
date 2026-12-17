@@ -78,22 +78,9 @@ install_ffnx() {
   ok "Installed $label in $folder."
 }
 
-# update_old_ffnx COMPATDATA - brings an FFNx that is older than 1.25 or not the bundled build up to
-# the bundled one. Returns non-zero only when that could not be done; a missing FFNx is left for the
-# setup or the first Play.
-update_old_ffnx() {
-  local compatdata=$1 settings line folder state prefix
-  settings=$(ffnx_settings_xml "$compatdata")
-  [ -f "$settings" ] || return 0
-  line=$(python "$LIB_DIR/ffnx.py" driver "$settings" "$compatdata/pfx/drive_c") || return 0
-  IFS=$'\t' read -r folder state prefix <<< "$line"
-  [ "$state" = old ] || [ "$state" = stale ] || return 0
-  install_ffnx "$compatdata"
-}
-
-# ensure_ffnx COMPATDATA - FFNx must be present before a launch. Installs it when it is missing and
-# replaces one that is too old or not the bundled build; a current one is left alone. A failed
-# install is fatal.
+# ensure_ffnx COMPATDATA - installs FFNx when it is missing and replaces one that is too old or not
+# the bundled build; a current one is left alone. Returns non-zero when FFNx still is not current:
+# that is fatal to a launch and only a warning to an install.
 ensure_ffnx() {
   local compatdata=$1 settings line folder state prefix
   settings=$(ffnx_settings_xml "$compatdata")

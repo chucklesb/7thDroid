@@ -43,7 +43,9 @@ from its progress page (see [Long operations](#long-operations)).
 3. **Sets up `C:\7thDroid`** in that prefix with 7th Heaven's controls presets and language files, from
    the 4.6.1 files bundled with 7thDroid, then points its settings at your game. 7th Heaven itself is
    never installed, and no .NET runtime is needed.
-4. **For a Steam copy of FF7, adds 7thDroid to Steam** as a non-Steam game. A game played from that
+4. **Installs FFNx** into the game folder, from the copy bundled in the AppImage, so it needs no
+   network. If that fails, the game is still installed, and setup and **Play** try again.
+5. **For a Steam copy of FF7, adds 7thDroid to Steam** as a non-Steam game. A game played from that
    entry has Steam's overlay and achievements. If Steam is running during the install, add it later
    with **Manage > Add to Steam**.
 
@@ -123,8 +125,9 @@ The first time 7thDroid opens it shows **Set up 7thDroid**, a four-step checklis
 
 1. **FINAL FANTASY VII** — choose your copy or the 1998 discs. This is the only step that blocks
    everything else.
-2. **FFNx** — installed from the copy bundled in the AppImage, so it works with the network off.
-   The page names the bundled version.
+2. **FFNx** — installed with the game, from the copy bundled in the AppImage, so this step is normally
+   done already. It has a button only when FFNx is missing or couldn't be installed. The page names
+   the bundled version.
 3. **Mod catalogs** — fetches the subscribed catalogs once. If the network is off, use **Retry** or
    continue; **Catalogs > Subscriptions > Refresh all catalogs** does it later.
 4. **Steam shortcut** — optional. It adds 7thDroid to Steam's library; **Not now** skips it and can

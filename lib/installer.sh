@@ -189,7 +189,12 @@ run_install() {
     apply_1998_patch "$GAME_DIR" "$COMPATDATA"
   fi
   configure_seventh_heaven "$COMPATDATA" "$GAME_EXE" "$FF7_VERSION"
-  update_old_ffnx "$COMPATDATA" || warn "FFNx is out of date and could not be updated now. Play tries again."
+  # FFNx is part of the install. A failure doesn't fail it: the setup page and Play both try again.
+  if [ "$DRY_RUN" = 1 ] && [ ! -f "$(ffnx_settings_xml "$COMPATDATA")" ]; then
+    info "Would install FFNx."
+  else
+    ensure_ffnx "$COMPATDATA" || warn "FFNx could not be installed or updated now. Play tries again."
+  fi
 
   write_app_launcher
   [ "$DRY_RUN" = 1 ] || save_state SOURCE_KIND APPID GAME_DIR GAME_EXE GAME_COPY COMPATDATA FF7_VERSION SEVENTH_CHANNEL SEVENTH_TAG
