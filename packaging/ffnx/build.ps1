@@ -61,7 +61,7 @@ foreach ($patch in (Get-ChildItem -Path $Patches -Filter *.patch | Sort-Object N
   $patchList += [ordered]@{ name = $patch.Name; sha256 = $hash }
   & git -C $Source apply --check --reverse $patch.FullName 2>$null
   if ($LASTEXITCODE -eq 0) { Write-Output "patch already applied: $($patch.Name)"; continue }
-  Run "patch check $($patch.Name) (does it still apply to FFNx $tag?)" { git -C $Source apply --check $patch.FullName }
+  Run "patch check $($patch.Name) (does it still apply to FFNx ${tag}?)" { git -C $Source apply --check $patch.FullName }
   Run "patch $($patch.Name)" { git -C $Source apply $patch.FullName }
   Write-Output "patch applied: $($patch.Name)"
 }
