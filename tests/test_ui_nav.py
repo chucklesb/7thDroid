@@ -36,6 +36,7 @@ except (ImportError, ValueError):
 
 if GTK:
     import app  # noqa: E402
+    import ui_gamepad  # noqa: E402
     import ui_gtk  # noqa: E402
     import ui_keyboard  # noqa: E402
     from manager import dlqueue, prefs, workshop  # noqa: E402
@@ -144,6 +145,36 @@ class NavigationTest(unittest.TestCase):
         for action in actions:
             self.app.pad_action(action)
             self.settle()
+
+    def attach_pad(self):
+        """A pad whose events the test writes, read by the window like a real one."""
+        reader, self.pad_writer = os.pipe()
+        os.set_blocking(reader, False)
+        self.addCleanup(os.close, self.pad_writer)
+        self.pad = ui_gamepad.Pad("test-pad", reader, "test pad", {})
+        self.pad.opened -= 1.0
+        self.app.pads.pattern = os.path.join(self.dir, "no-real-pads")
+        for found in list(self.app.pads.pads.values()):
+            self.app.pads.drop(found)
+        self.app.pads.pads[self.pad.path] = self.pad
+        self.addCleanup(self.app.pads.drop, self.pad)
+
+    def queue_event(self, event_type, code, value):
+        os.write(self.pad_writer, ui_gamepad.EVENT.pack(0, 0, event_type, code, value))
+
+    def event(self, event_type, code, value):
+        self.queue_event(event_type, code, value)
+        self.app.on_pad(self.pad.fd, None, self.pad)
+        self.settle()
+
+    def button_event(self, code, value):
+        self.event(ui_gamepad.EV_KEY, code, value)
+
+    def game(self, running):
+        with mock.patch.object(self.app.channel, "send") as send:
+            self.app.handle({"op": "game", "running": running})
+        send.assert_called_once_with("ok")
+        self.settle()
 
     def focus(self):
         return ui_gtk.nav_key(self.app.win.get_focus())
@@ -1044,6 +1075,98 @@ class NavigationTest(unittest.TestCase):
         self.assertFalse(self.app.catalog_refreshing)
         self.queue().pause(item.id)
         self.assertFalse(self.app.queue_busy())
+
+    def test_the_pad_does_nothing_while_the_game_runs(self):
+        self.attach_pad()
+        before = self.focus(), self.app.tab_index
+        self.game(True)
+        with mock.patch.object(self.app, "pad_action") as action:
+            for code in (ui_gamepad.BTN_SOUTH, ui_gamepad.BTN_EAST, ui_gamepad.BTN_TR):
+                self.button_event(code, 1)
+                self.button_event(code, 0)
+            self.event(ui_gamepad.EV_ABS, ui_gamepad.ABS_HAT0Y, 1)
+            self.event(ui_gamepad.EV_ABS, ui_gamepad.ABS_RY, 32767)
+            self.app.pad_tick()
+        action.assert_not_called()
+        self.assertEqual((self.focus(), self.app.tab_index), before)
+
+    def test_a_key_capture_gets_nothing_while_the_game_runs(self):
+        self.attach_pad()
+        seen = []
+        self.app.pad_capture = lambda *event: seen.append(event)
+        self.game(True)
+        self.button_event(ui_gamepad.BTN_SOUTH, 1)
+        self.assertEqual(seen, [])
+
+    def test_the_pad_works_at_once_after_the_game_when_nothing_is_held(self):
+        self.attach_pad()
+        self.game(True)
+        self.game(False)
+        with mock.patch.object(self.app, "pad_action") as action:
+            self.button_event(ui_gamepad.BTN_SOUTH, 1)
+        action.assert_called_once_with("activate")
+
+    def test_a_button_held_across_the_exit_does_nothing_until_pressed_again(self):
+        self.attach_pad()
+        self.game(True)
+        self.button_event(ui_gamepad.BTN_SOUTH, 1)
+        self.game(False)
+        with mock.patch.object(self.app, "pad_action") as action:
+            self.button_event(ui_gamepad.BTN_EAST, 1)
+            self.button_event(ui_gamepad.BTN_EAST, 0)
+            self.button_event(ui_gamepad.BTN_SOUTH, 0)
+            action.assert_not_called()
+            self.button_event(ui_gamepad.BTN_SOUTH, 1)
+        action.assert_called_once_with("activate")
+
+    def test_a_press_still_unread_at_the_exit_does_nothing(self):
+        self.attach_pad()
+        self.game(True)
+        self.queue_event(ui_gamepad.EV_KEY, ui_gamepad.BTN_SOUTH, 1)
+        with mock.patch.object(self.app, "pad_action") as action:
+            self.game(False)
+            self.app.on_pad(self.pad.fd, None, self.pad)
+            self.button_event(ui_gamepad.BTN_SOUTH, 0)
+        action.assert_not_called()
+
+    def test_a_direction_held_across_the_exit_does_not_repeat(self):
+        self.attach_pad()
+        self.game(True)
+        self.event(ui_gamepad.EV_ABS, ui_gamepad.ABS_HAT0Y, 1)
+        self.game(False)
+        self.pad.mapper.next_repeat = 0
+        with mock.patch.object(self.app, "pad_action") as action:
+            self.app.pad_tick()
+            self.event(ui_gamepad.EV_ABS, ui_gamepad.ABS_HAT0Y, 0)
+            action.assert_not_called()
+            self.event(ui_gamepad.EV_ABS, ui_gamepad.ABS_HAT0Y, 1)
+        action.assert_called_once_with("down")
+
+    def test_a_pad_that_goes_away_while_held_does_not_keep_input_off(self):
+        self.attach_pad()
+        self.game(True)
+        self.button_event(ui_gamepad.BTN_SOUTH, 1)
+        self.game(False)
+        with mock.patch.object(self.pad, "read", side_effect=OSError("gone")):
+            self.app.on_pad(self.pad.fd, None, self.pad)
+        self.assertIsNone(self.app.pad_gate)
+
+    def test_the_game_op_leaves_the_progress_page_shown(self):
+        with mock.patch.object(self.app.channel, "send"):
+            self.app.handle({"op": "progress_begin", "title": "FINAL FANTASY VII"})
+        self.game(True)
+        self.assertTrue(self.app.progress["shown"])
+        self.game(False)
+        self.assertTrue(self.app.progress["shown"])
+        self.app.stop_progress()
+
+    def test_a_task_that_dies_without_reporting_the_exit_gives_the_pad_back(self):
+        self.attach_pad()
+        self.game(True)
+        self.app.task, self.app.task_args = 12345, ["--play"]
+        self.app.on_task_done(12345, 9)
+        self.settle()
+        self.assertIsNone(self.app.pad_gate)
 
     def test_play_is_not_gated_by_the_queue_in_start_task(self):
         self.add_download("a")

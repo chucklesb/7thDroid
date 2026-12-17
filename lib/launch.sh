@@ -191,6 +191,7 @@ play_game() {
     info "Command: cd $(printf '%q' "$game_folder") && env $(printf '%q ' "${game_env[@]}") $(printf '%q ' "$PROTON_RUN" --prefix "$PREFIX_ID" "${options[@]}" "$game_exe")"
   fi
   [ "$steam" = 1 ] && start_focus_watcher "$appid"
+  ui_game started
   # The game and its Wine processes can outlive the game itself. Give them the log file rather than
   # the task's stdout pipe, or tee never sees EOF and the app's task never finishes.
   (
@@ -198,6 +199,7 @@ play_game() {
     run env "${game_env[@]}" "$PROTON_RUN" --prefix "$PREFIX_ID" "${options[@]}" "$game_exe" >>"$LOG_FILE" 2>&1
   )
   status=$?
+  ui_game exited
   stop_focus_watcher
   step "The game has exited (status $status). Cleaning up…"
   keep_game_logs "$game_folder"

@@ -525,6 +525,9 @@ class Window:
         self.channel = Channel(*channel_paths, handler=self.handle, read_write=read_write)
         self.pads = ui_gamepad.Pads()
         self.pad_timer = None
+        # None: the pad drives the window. "game": it belongs to the running game. "releasing": the
+        # game has exited, and input stays off until everything on the pad has been let go.
+        self.pad_gate = None
         self.scan_pads()
         GLib.timeout_add_seconds(2, self.scan_pads)
         if owner:
@@ -2004,18 +2007,41 @@ class Window:
         return True
 
     def on_pad(self, _fd, condition, pad):
+        capture = self.pad_capture
+        if self.pad_gate is not None:
+            capture = lambda *_event: None  # noqa: E731
         try:
-            actions = pad.read(self.pad_capture)
+            actions = pad.read(capture)
         except OSError:
             self.pads.drop(pad)
+            self._open_pad_gate()
             return False
+        if self.pad_gate is not None:
+            # Checked after the read, so the event that lets go of the last button is dropped too.
+            self._open_pad_gate()
+            return True
         for action in actions:
             self.pad_action(action)
         if self.pad_timer is None and self.pads.active():
             self.pad_timer = GLib.timeout_add(30, self.pad_tick)
         return True
 
+    def _open_pad_gate(self):
+        if self.pad_gate == "releasing" and self.pads.neutral():
+            self.pad_gate = None
+
+    def release_pad_after_game(self):
+        """The game no longer has the pad; take it back once nothing is held."""
+        if self.pad_gate is None:
+            return
+        self.pads.drain()  # a press made before the exit and not read yet belongs to the game
+        self.pad_gate = "releasing"
+        self._open_pad_gate()
+
     def pad_tick(self):
+        if self.pad_gate is not None:
+            self.pad_timer = None
+            return False
         for action in self.pads.tick(time.monotonic()):
             if self.pad_capture is None:
                 self.pad_action(action)
@@ -2125,7 +2151,7 @@ class Window:
         if method is None:
             self.channel.send("error unknown op %s" % op)
             return
-        if op not in ("progress", "progress_end", "close", "progress_begin") and self.progress is not None:
+        if op not in ("progress", "progress_end", "close", "progress_begin", "game") and self.progress is not None:
             self.hide_progress()  # the page this op shows covers the progress page until it is answered
         try:
             method(request)
@@ -2433,6 +2459,18 @@ class Window:
             if at_bottom:
                 GLib.idle_add(lambda: (adjustment.set_value(adjustment.get_upper()), False)[1])
         return True
+
+    def handle_game(self, request):
+        """running: the task is starting the game, or the game has exited. Reply ok.
+
+        Controllers are read from evdev, which delivers their events whichever window is in front, so
+        without this every press in the game would also drive this window.
+        """
+        if request.get("running"):
+            self.pad_gate = "game"
+        else:
+            self.release_pad_after_game()
+        self.channel.send("ok")
 
     def handle_close(self, _request):
         self.channel.send("ok")

@@ -37,5 +37,8 @@ case ${program##*/} in
     mkdir -p "$pfx/drive_c/Program Files (x86)/Square Soft, Inc/Final Fantasy VII" && touch "$pfx/drive_c/Program Files (x86)/Square Soft, Inc/Final Fantasy VII/ff7.exe" ;;
 esac
 # a game that stays up for a moment, for tests of what runs beside it
-case ${program##*/} in ff7*.exe) [ -n "${STUB_GAME_SECONDS:-}" ] && sleep "$STUB_GAME_SECONDS" ;; esac
+case ${program##*/} in ff7*.exe)
+  [ -n "${STUB_GAME_SECONDS:-}" ] && sleep "$STUB_GAME_SECONDS"
+  exit "${STUB_GAME_STATUS:-0}" ;;
+esac
 exit 0

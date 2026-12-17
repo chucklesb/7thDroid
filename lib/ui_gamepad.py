@@ -39,6 +39,10 @@ REPEAT_DELAY = 0.35
 REPEAT_EVERY = 0.12
 STICK_DEADZONE = 0.5
 SCROLL_DEADZONE = 0.2
+# The buttons that do something in the window. Only these hold input back after a game: others, like
+# the guide button, can have their release kept by Steam or DroidDeck and would look held for good.
+USED_BUTTONS = frozenset((BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST, BTN_TL, BTN_TR, BTN_TL2, BTN_TR2,
+                          BTN_THUMBL, BTN_THUMBR, BTN_DPAD_UP, BTN_DPAD_DOWN, BTN_DPAD_LEFT, BTN_DPAD_RIGHT))
 # Events in this long after a device is opened report its current state, not presses.
 SETTLE = 0.2
 
@@ -75,6 +79,7 @@ class Mapper:
         self.ranges = dict(ranges or {})
         self.axes = {}
         self.dpad_buttons = set()
+        self.buttons = set()
         self.trigger_axes = set()
         self.held = None
         self.next_repeat = 0.0
@@ -102,6 +107,11 @@ class Mapper:
         """One event; returns the actions it causes right away."""
         actions = []
         if event_type == EV_KEY:
+            if code in USED_BUTTONS:
+                if value == 1:
+                    self.buttons.add(code)
+                elif value == 0:
+                    self.buttons.discard(code)
             if code in (BTN_DPAD_UP, BTN_DPAD_DOWN, BTN_DPAD_LEFT, BTN_DPAD_RIGHT):
                 if value:
                     self.dpad_buttons.add(code)
@@ -166,6 +176,12 @@ class Mapper:
     def active(self):
         return bool(self.held) or abs(self.axes.get(ABS_RY, 0.0)) >= SCROLL_DEADZONE
 
+    def neutral(self):
+        """True when nothing the window reacts to is pressed or pushed."""
+        if self.buttons or self.trigger_axes or self.held:
+            return False
+        return all(abs(self.axes.get(axis, 0.0)) < SCROLL_DEADZONE for axis in (ABS_RX, ABS_RY))
+
 
 def _has_bit(bits, number):
     return len(bits) > number // 8 and bits[number // 8] & (1 << (number % 8))
@@ -206,6 +222,24 @@ class Pad:
             else:
                 actions.extend(caused)
         return actions
+
+    def drain(self):
+        """Read everything the device has waiting, for its state only."""
+        while True:
+            try:
+                data = os.read(self.fd, EVENT.size * 64)
+            except BlockingIOError:
+                return
+            if not data:
+                raise OSError("the device went away")
+            data = self.buffer + data
+            whole = len(data) - len(data) % EVENT.size
+            self.buffer = data[whole:]
+            now = time.monotonic()
+            for offset in range(0, whole, EVENT.size):
+                _sec, _usec, event_type, code, value = EVENT.unpack_from(data, offset)
+                if event_type != EV_SYN:
+                    self.mapper.feed(event_type, code, value, now)
 
 
 def open_pad(path):
@@ -271,6 +305,16 @@ class Pads:
         for pad in self.pads.values():
             actions.extend(pad.mapper.tick(now))
         return actions
+
+    def drain(self):
+        for pad in list(self.pads.values()):
+            try:
+                pad.drain()
+            except OSError:
+                self.drop(pad)
+
+    def neutral(self):
+        return all(pad.mapper.neutral() for pad in self.pads.values())
 
     def active(self):
         return any(pad.mapper.active() for pad in self.pads.values())

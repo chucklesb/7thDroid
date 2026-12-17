@@ -209,6 +209,14 @@ ui_progress_stop() {
   ui_request '{"op":"progress_end"}'
 }
 
+# ui_game started|exited - tells the window when the game has the controller.
+ui_game() {
+  [ "$UI_MODE" = gui ] || return 0
+  local running=false
+  [ "$1" = started ] && running=true
+  ui_request "{\"op\":\"game\",\"running\":$running}"
+}
+
 ui_error() {
   ui_progress_stop
   [ "$UI_MODE" = gui ] || return 0

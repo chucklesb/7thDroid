@@ -205,6 +205,41 @@ class MapperTest(unittest.TestCase):
         m.feed(EV_ABS, ABS_RY, 0, 0.1)
         self.assertEqual(m.tick(0.2), [])
 
+    def test_neutral_needs_every_button_released(self):
+        for code in (BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST, BTN_TL, BTN_TR, BTN_TL2, BTN_TR2,
+                     BTN_THUMBL, BTN_THUMBR, ui_gamepad.BTN_DPAD_DOWN):
+            m = Mapper()
+            self.assertTrue(m.neutral())
+            m.feed(EV_KEY, code, 1, 0)
+            self.assertFalse(m.neutral(), code)
+            m.feed(EV_KEY, code, 2, 0)
+            self.assertFalse(m.neutral(), code)
+            m.feed(EV_KEY, code, 0, 0)
+            self.assertTrue(m.neutral(), code)
+
+    def test_neutral_ignores_buttons_the_window_does_not_use(self):
+        m = Mapper()
+        m.feed(EV_KEY, 316, 1, 0)  # guide: Steam can keep its release for itself
+        self.assertTrue(m.neutral())
+
+    def test_neutral_needs_the_hat_sticks_and_triggers_at_rest(self):
+        ranges = {ABS_Z: (0, 255), ABS_RZ: (0, 255)}
+        for code, pushed in ((ABS_HAT0X, 1), (ABS_HAT0Y, -1), (ABS_X, 32767), (ABS_Y, -32767),
+                             (ui_gamepad.ABS_RX, 32767), (ABS_RY, -32767), (ABS_Z, 255), (ABS_RZ, 255)):
+            m = Mapper(ranges)
+            m.feed(EV_ABS, code, pushed, 0)
+            self.assertFalse(m.neutral(), code)
+            m.feed(EV_ABS, code, 0, 0)
+            self.assertTrue(m.neutral(), code)
+
+    def test_pads_are_neutral_only_together(self):
+        pads = ui_gamepad.Pads()
+        self.assertTrue(pads.neutral())
+        for number in (0, 1):
+            pads.pads[number] = ui_gamepad.Pad(number, -1, "pad", {})
+        pads.pads[1].mapper.feed(EV_KEY, BTN_SOUTH, 1, 0)
+        self.assertFalse(pads.neutral())
+
     def test_pad_reads_events_after_settling(self):
         r, w = os.pipe()
         try:
@@ -353,6 +388,8 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(self.ask(op="error", text="It broke", log=log), "ok")
         self.assertEqual(self.ask(op="error", text="It broke again"), "ok")
         self.assertEqual(self.ask(op="done", text="Finished"), "ok")
+        self.assertEqual(self.ask(op="game", running=True), "ok")
+        self.assertEqual(self.ask(op="game", running=False), "ok")
         self.assertTrue(self.ask(op="nonsense").startswith("error"))
         self.assertEqual(self.ask(op="close"), "ok")
         self.assertEqual(self.proc.wait(10), 0)

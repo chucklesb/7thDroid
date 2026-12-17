@@ -343,6 +343,7 @@ class App(ui_gtk.Window):
         self.task = None
         self.pending = None
         self.on_cancel = None
+        self.release_pad_after_game()  # a task that died during the game never reported the exit
         self.stop_progress()
         try:
             self.win.show_all()

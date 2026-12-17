@@ -882,6 +882,17 @@ check "detailed logs switch the FFNx traces on" grep -qx 'trace_loaders = true' 
 check "detailed logs keep the flooding traces off" bash -c "grep -qx 'trace_all = false' '$GAME/FFNx.toml' && grep -qx 'trace_renderer = false' '$GAME/FFNx.toml' && grep -qx 'vertex_log = false' '$GAME/FFNx.toml'"
 printf 'renderer_backend = 0\nenable_steam_achievements = false\nshow_fps = false\nff7_fps_limiter = 1\n' > "$GAME/FFNx.toml.7thdroid-default"
 printf '{"show_fps": true, "renderer_backend": 3}' > "$T/.local/share/7thdroid/prefs.json"
+# The window is told when the game has the controller: after the last step before it, until it exits.
+game_messages() { grep -E '^(game \||proton-run waitforexitandrun ff7_en.exe)' "$T/ui.log"; }
+AROUND_THE_GAME=$(printf 'game | running: True\nproton-run waitforexitandrun ff7_en.exe\ngame | running: False')
+ARGS=(--play --yes)
+check "play in the window" windowed 7thdroid.sh
+check "the window hears the game start and exit" test "$(game_messages)" = "$AROUND_THE_GAME"
+STUB_GAME_STATUS=3 windowed 7thdroid.sh || true
+check "a game that fails still reports its exit" test "$(game_messages)" = "$AROUND_THE_GAME"
+ARGS=(--play --yes --dry-run)
+check "a dry run in the window" windowed 7thdroid.sh
+check "a dry run says nothing about a game" test -z "$(game_messages)"
 # Under Steam, Play tags the game's window with the 7thDroid entry's id so it is shown (lib/steam_focus.py).
 mkdir -p "$T/xshim"
 for tool in xwininfo xprop; do
