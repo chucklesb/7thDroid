@@ -21,7 +21,7 @@ nix develop path:. -c shellcheck -x 7thdroid.sh lib/*.sh tests/test_install.sh
 
 Notes:
 
-- Plain `python3 -m unittest discover -s tests` works without Nix; only the 60-odd window tests skip.
+- Plain `python3 -m unittest discover -s tests` works without Nix; only the window tests skip.
 - `tests/test_install.sh` needs `DROIDDECK_SRC` (the refs checkout), or it stops at once.
 - WSLg provides a real desktop, and GTK 3 connects to it even under `xvfb-run` unless
   `GDK_BACKEND=x11` is set. `tests/xvfb.py` handles this for the window tests; set it yourself when

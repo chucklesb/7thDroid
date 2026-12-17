@@ -48,8 +48,10 @@ DROIDDECK_SRC=../DroidDeck xvfb-run -a python3 -m unittest discover -s tests
 ```
 
 `tests/test_ui_nav.py` drives the app's window in-process on a fixture profile, pressing controller
-buttons and checking where the selection and the scroll position go: first visits, both ends of a
-list, popups, page memory, the right stick and the reorder arrows. It takes a few seconds.
+buttons. It smoke-tests navigation (d-pad, B, a popup, the on-screen keyboard) and covers what the
+window must get right: pad input while the game runs, when Play is allowed, the download queue, Clear
+logs and background catalog refreshes. Selection placement, scrolling and layout are checked on the
+device. It takes about 15 seconds.
 
 `tests/test_install.sh` is the end-to-end suite: it runs the installer, Play, backups, restores,
 Steam entries, GOG paths and the 1998 assembly against fixture trees. The Python suites cover the

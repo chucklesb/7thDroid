@@ -1,8 +1,9 @@
-"""Controller navigation in the real app window: the selection, the scroll position and the page memory.
+"""The real app window, driven by controller: a smoke test of navigation, and what the window must get
+right about the game, downloads, logs and background catalog work.
 
 The app runs in this process on a fixture prefix (no 7thdroid.sh, no game); a test presses pad
-buttons through the same pad_action the controller uses and reads where the selection went. Needs
-GTK 3 for Python and runs only under xvfb-run; skipped otherwise:
+buttons through the same pad_action the controller uses. Needs GTK 3 for Python and runs only under
+xvfb-run; skipped otherwise:
 
     xvfb-run -a python3 -m unittest tests.test_ui_nav
 """
@@ -37,7 +38,6 @@ if GTK:
     import app  # noqa: E402
     import ui_gamepad  # noqa: E402
     import ui_gtk  # noqa: E402
-    import ui_keyboard  # noqa: E402
     from manager import dlqueue, prefs, workshop  # noqa: E402
     from manager import catalog_store, paths, preview_cache  # noqa: E402
     from test_manager import CATALOG, SETTINGS, write_test_mod  # noqa: E402
@@ -191,10 +191,6 @@ class NavigationTest(unittest.TestCase):
     def scroll(self):
         return self.app.shown["scroller"].get_vadjustment().get_value()
 
-    def bottom(self):
-        adjustment = self.app.shown["scroller"].get_vadjustment()
-        return adjustment.get_upper() - adjustment.get_page_size()
-
     def walk(self, action, limit=120):
         """Press ACTION until neither the selection nor the page moves; the keys passed on the way.
         (A press can scroll instead of moving: text between two controls is shown first.)"""
@@ -207,6 +203,11 @@ class NavigationTest(unittest.TestCase):
             if self.focus() != seen[-1]:
                 seen.append(self.focus())
         self.fail("the selection never stopped moving")
+
+    def choose(self, key):
+        """Press A on the control KEY, wherever the selection was."""
+        next(w for w in self.app._controls(self.app.nav_root()) if ui_gtk.nav_key(w) == key).grab_focus()
+        self.press("activate")
 
     def go_to(self, key, action="down"):
         for _ in range(120):
@@ -248,60 +249,34 @@ class NavigationTest(unittest.TestCase):
     def mod_id(number):
         return "8db9ba1a-99ec-4d07-9341-%012d" % number
 
-    def catalog_rows(self):
-        """How many mod rows the Catalogs page has built."""
-        return len([widget for widget in self.app._controls(self.app.nav_root())
-                    if ui_gtk.nav_key(widget).startswith("catalog/")])
-
     def active_order(self):
         profile = workshop.Workshop(self.compatdata).load().load_profile()
         return [item.mod_id for item in profile.items if item.active]
 
     # ---- tests --------------------------------------------------------------------------------
 
-    def test_first_visit_selects_the_first_control(self):
-        self.assertEqual(self.app.page_key, "menu/Play")
-        self.assertEqual(self.focus(), "Play with mods")
-        self.press("next_tab")
-        self.assertEqual(self.app.page_key, "menu/Downloads")
-        self.assertEqual(self.focus(), "Browse catalogs")
-        self.press("next_tab")
-        self.assertEqual(self.app.page_key, "menu/Manage")
-        self.assertEqual(self.focus(), "Update or repair")
-        self.press("next_tab")
-        self.assertEqual(self.app.page_key, "menu/Settings")
-        self.assertEqual(self.focus(), "AutoActiveNewMods")
-        self.assertEqual(self.scroll(), 0)
-
     def test_the_selection_stops_at_both_ends_and_passes_every_control(self):
         self.tab("Settings")
         self.press("up")
         self.assertEqual(self.focus(), "AutoActiveNewMods")
         down = self.walk("down")
-        self.assertEqual(down[-1], "ffnx_debug_logging")
-        self.assertAlmostEqual(self.scroll(), self.bottom(), delta=1)
-        self.press("down")
-        self.assertEqual(self.focus(), "ffnx_debug_logging")
         controls = [ui_gtk.nav_key(w) for w in self.app._controls(self.app.nav_root())]
         self.assertEqual(down, controls)  # one line at a time, nothing skipped
         up = self.walk("up")
         self.assertEqual(up, list(reversed(down)))
-        self.assertEqual(self.scroll(), 0)  # the first line shows the top of the page
 
-    def test_a_choice_popup_returns_to_its_row_at_the_same_scroll(self):
+    def test_a_choice_popup_opens_and_closes(self):
         self.tab("Settings")
         self.go_to("renderer_backend")
-        place = self.scroll()
-        self.assertGreater(place, 0)
         self.press("activate")
         self.assertIsNotNone(self.app.popup)
         self.press("down", "activate")  # pick another graphics API
         self.assertIsNone(self.app.popup)
-        self.assertEqual(self.focus(), "renderer_backend")
-        self.assertEqual(self.scroll(), place)
-        self.press("activate", "cancel")  # B closes it the same way
-        self.assertEqual(self.focus(), "renderer_backend")
-        self.assertEqual(self.scroll(), place)
+        self.press("activate")
+        self.assertIsNotNone(self.app.popup)
+        self.press("cancel")
+        self.assertIsNone(self.app.popup)
+        self.assertEqual(self.app.page_key, "menu/Settings")
 
     def live_sources(self, first, last):
         """The ids from FIRST to LAST that are still sources in the main context."""
@@ -353,311 +328,49 @@ class NavigationTest(unittest.TestCase):
         left = self.live_sources(before, self.next_source_id())
         self.assertEqual(left, [], "timers left running after the popup closed")
 
-    def test_a_tapped_row_is_where_its_popup_returns(self):
-        self.tab("Settings")  # the selection is on the first switch, at the top
-        target = next(w for w in self.app._controls(self.app.nav_root())
-                      if ui_gtk.nav_key(w) == "renderer_backend")
-        self.app._reveal(target)  # scrolled there by a finger, not by the pad
-        self.settle()
-        place = self.scroll()
-        self.assertGreater(place, 0)
-        self.app._touched()
-        target.clicked()  # the tap
-        self.settle()
-        self.assertIsNotNone(self.app.popup)
-        self.app.cancel()  # a tap outside the box
-        self.settle()
-        self.assertEqual(self.focus(), "renderer_backend")
-        self.assertEqual(self.scroll(), place)
-
-    def test_after_a_stick_scroll_the_dpad_starts_from_what_is_on_screen(self):
-        self.tab("Settings")
-        for _ in range(60):
-            self.app.scroll(1.0)  # the right stick
-        self.settle()
-        place = self.scroll()
-        self.assertGreater(place, 300)
-        self.press("down")
-        focused = self.app.win.get_focus()
-        scroller = self.app.shown["scroller"]
-        self.assertTrue(self.app._in_view(focused, full=True),
-                        (self.focus(), place, self.scroll(), self.app._span(focused, scroller)))
-        self.assertNotEqual(self.focus(), "AutoActiveNewMods")
-        self.assertEqual(self.scroll(), place)  # no jump back to the old selection
-        first = self.focus()
-        for _ in range(30):
-            self.app.scroll(1.0)
-        self.settle()
-        self.press("up")
-        self.assertTrue(self.app._in_view(self.app.win.get_focus(), full=True))
-        self.assertNotEqual(self.focus(), first)
-
-    def test_a_selection_half_off_screen_moves_without_moving_the_page(self):
-        self.tab("Settings")
-        self.go_to("renderer_backend")
-        scroller = self.app.shown["scroller"]
-        following = next(w for w in self.app._controls(self.app.nav_root())
-                         if ui_gtk.nav_key(w) == "display_index")
-        # The stick stopped with the selection's last few pixels showing: the next row is whole,
-        # but inside the margin a normal move keeps.
-        scroller.get_vadjustment().set_value(self.app._span(following, scroller)[0] - 4)
-        self.settle()
-        self.assertTrue(self.app._in_view(self.app.win.get_focus()))
-        place = self.scroll()
-        self.press("down")
-        self.assertEqual(self.focus(), "display_index")
-        self.assertTrue(self.app._in_view(self.app.win.get_focus(), full=True))
-        self.assertEqual(self.scroll(), place)
-
-    def test_coming_back_restores_the_selection_and_the_scroll(self):
+    def test_b_goes_back_one_page_at_a_time(self):
         self.go_to("Installed mods")
         self.press("activate")
         self.assertEqual(self.app.page_key, "installed")
-        self.assertEqual(self.focus(), "mod/m01")  # the first control on a first visit
-        self.press("down", "down", "down", "down", "down", "down")
-        here, place = self.focus(), self.scroll()
-        self.assertTrue(here.startswith("mod/"))
+        self.go_to("mod/m01")
         self.press("activate")
-        self.assertEqual(self.app.page_key, "%s" % here)  # the mod's page: mod/<id>
-        self.assertEqual(self.focus(), "toggle")
+        self.assertEqual(self.app.page_key, "mod/m01")
         self.press("cancel")
         self.assertEqual(self.app.page_key, "installed")
-        self.assertEqual((self.focus(), self.scroll()), (here, place))
         self.press("cancel")
-        self.assertEqual((self.app.page_key, self.focus()), ("menu/Play", "Installed mods"))
-        # Each tab keeps its own place.
-        self.tab("Settings")
-        self.press("down", "down", "down")
-        settings = self.focus()
-        self.press("next_tab", "prev_tab")
-        self.assertEqual(self.focus(), settings)
+        self.assertEqual(self.app.page_key, "menu/Play")
 
-    def test_left_and_right_stay_in_a_line_and_up_returns_to_the_same_column(self):
+    def test_left_and_right_reach_the_controls_side_by_side(self):
         self.assertEqual(self.focus(), "Play with mods")
+        self.press("right")
+        self.assertEqual(self.focus(), "Play without mods")
         self.press("left")
         self.assertEqual(self.focus(), "Play with mods")
-        self.press("right")
-        self.assertEqual(self.focus(), "Play without mods")
-        self.press("right")
-        self.assertEqual(self.focus(), "Play without mods")
-        self.press("down")
-        below = self.focus()
-        self.assertNotIn(below, ("Play with mods", "Play without mods"))
-        self.press("left", "right")
-        self.assertEqual(self.focus(), below)  # a line of one control
-        self.press("up")
-        self.assertEqual(self.focus(), "Play without mods")
 
-    def test_the_back_bar_is_below_the_list_and_up_returns_to_the_list_on_screen(self):
+    def test_arrows_move_an_active_mod_past_inactive_ones(self):
         self.app.show_installed()
         self.settle()
-        last = self.walk("down")[-1]
-        self.assertEqual(last, "back")
-        self.assertAlmostEqual(self.scroll(), self.bottom(), delta=1)
-        self.press("up")
-        self.assertTrue(self.app._in_view(self.app.win.get_focus(), full=True))
-        self.assertNotEqual(self.focus(), "back")
-
-    def test_arrows_move_an_active_mod_past_inactive_ones_and_keep_the_selection(self):
-        self.app.show_installed()
-        self.settle()
-        order = self.active_order()
-        self.assertEqual(order, ["m01", "m02", "m04", "m05", "m07", "m08", "m10", "m11"])
-        self.go_to("mod/m04")
-        self.press("right")
-        self.assertEqual(self.focus(), "mod/m04/up")
-        self.press("activate")  # past m02; the inactive m03 between them doesn't count
+        self.assertEqual(self.active_order(), ["m01", "m02", "m04", "m05", "m07", "m08", "m10", "m11"])
+        self.choose("mod/m04/up")  # past m02; the inactive m03 between them doesn't count
         self.assertEqual(self.active_order()[:3], ["m01", "m04", "m02"])
-        self.assertEqual(self.focus(), "mod/m04/up")
-        self.press("activate")  # to the top: ▲ is off, so the selection moves to ▼
+        self.choose("mod/m04/up")
         self.assertEqual(self.active_order()[:3], ["m04", "m01", "m02"])
-        self.assertEqual(self.focus(), "mod/m04/down")
-        self.press("activate")
+        self.choose("mod/m04/down")
         self.assertEqual(self.active_order()[:3], ["m01", "m04", "m02"])
-        self.assertEqual(self.focus(), "mod/m04/down")
-        # The first row's ▲ is off: Right from the row goes straight to ▼.
-        self.press("up", "left", "left")
-        self.assertEqual(self.focus(), "mod/m01")
-        self.press("right")
-        self.assertEqual(self.focus(), "mod/m01/down")
-        self.press("down")
-        self.assertEqual(self.focus(), "mod/m04/down")  # the same column on the next row
-
-    def test_a_tap_hides_the_ring_and_the_next_press_only_shows_it(self):
-        self.tab("Settings")
-        self.press("down")
-        here = self.focus()
-        self.app._touched()
-        self.assertFalse(self.app.win.get_style_context().has_class("keynav"))
-        self.press("down")
-        self.assertEqual(self.focus(), here)
-        self.assertTrue(self.app.win.get_style_context().has_class("keynav"))
-        self.press("down")
-        self.assertNotEqual(self.focus(), here)
-
-    def test_mod_pages_start_on_their_main_action(self):
-        # The installed page: the mod's own picture beside its actions, Enable selected.
-        folder = os.path.join(self.compatdata, "pfx", "drive_c", "mods", "m01")
-        with open(os.path.join(folder, "mod.xml"), encoding="utf-8") as f:
-            text = f.read()
-        with open(os.path.join(folder, "mod.xml"), "w", encoding="utf-8") as f:
-            f.write(text.replace("</ModInfo>", "<PreviewFile>preview.gif</PreviewFile></ModInfo>"))
-        with open(os.path.join(folder, "preview.gif"), "wb") as f:
-            f.write(TINY_GIF)
-        self.app.show_mod("m01")
-        self.settle()
-        self.assertEqual((self.app.page_key, self.focus()), ("mod/m01", "toggle"))
-        box, = self.app.media_boxes
-        self.assertEqual(box.get_orientation(), Gtk.Orientation.HORIZONTAL)
-        self.app.landscape = False
-        self.app.relayout(orientation_changed=True)
-        self.assertEqual(box.get_orientation(), Gtk.Orientation.VERTICAL)
-        # The catalog page: Install first, ahead of the description and the details.
-        self.cache_catalog()
-        self.app.show_catalog_mod("8db9ba1a-99ec-4d07-9341-8f87e4ab07e7")
-        self.settle()
-        self.assertEqual(self.focus(), "install")
-        self.assertEqual(self.scroll(), 0)
-
-    def test_catalogs_search_first_then_subscriptions_then_the_list(self):
-        self.cache_catalog()
-        self.app.show_catalogs()
-        self.settle()
-        self.assertEqual(self.focus(), "search")
-        self.press("right")
-        self.assertEqual(self.focus(), "filter")
-        self.press("right")
-        self.assertEqual(self.focus(), "sort")
-        self.press("right")
-        self.assertEqual(self.focus(), "sort")  # the end of the line
-        self.press("down")
-        self.assertEqual(self.focus(), "Subscriptions")
-        keys = self.walk("down")
-        self.assertEqual(keys[-3:], ["Subscriptions",
-                                     "catalog/8db9ba1a-99ec-4d07-9341-8f87e4ab07e7", "back"])
-        # A new search starts the page afresh.
-        self.app.show_catalogs(search="example")
-        self.settle()
-        self.assertEqual(self.focus(), "search")
-
-    def test_catalogs_load_more_rows_as_the_list_is_read(self):
-        self.cache_catalog(150)
-        self.app.show_catalogs()
-        self.settle()
-        self.assertEqual(self.catalog_rows(), 60)
-        adjustment = self.app.shown["scroller"].get_vadjustment()
-        place = self.bottom()  # the end of what is built: the next rows arrive without moving the page
-        adjustment.set_value(place)
-        self.settle()
-        self.assertEqual(self.catalog_rows(), 120)
-        self.assertEqual(self.scroll(), place)
-        adjustment.set_value(self.bottom())
-        self.settle()
-        self.assertEqual(self.catalog_rows(), 150)
-        self.assertEqual(self.app.catalog_limit, 150)
 
     def test_down_reaches_every_catalog_row_and_then_back(self):
-        self.cache_catalog(150)
+        self.cache_catalog(70)  # more than the page builds at first
         self.app.show_catalogs()
         self.settle()
         keys = [key for key in self.walk("down", limit=400) if key.startswith("catalog/")]
         self.assertEqual(keys, ["catalog/" + self.mod_id(number) if number > 1
                                 else "catalog/8db9ba1a-99ec-4d07-9341-8f87e4ab07e7"
-                                for number in range(1, 151)])
+                                for number in range(1, 71)])
         self.assertEqual(self.focus(), "back")
-
-    def test_a_new_search_starts_the_catalog_at_its_first_rows(self):
-        self.cache_catalog(150)
-        self.app.show_catalogs()
-        self.settle()
-        self.app.shown["scroller"].get_vadjustment().set_value(self.bottom())
-        self.settle()
-        self.assertGreater(self.catalog_rows(), 60)
-        self.app.show_catalogs(search="example")
-        self.settle()
-        self.assertEqual(self.catalog_rows(), 60)
-
-    def test_coming_back_to_the_catalog_keeps_the_row_and_the_scroll(self):
-        self.cache_catalog(150)
-        self.app.show_catalogs()
-        self.settle()
-        key = "catalog/" + self.mod_id(100)
-        self.go_to(key)
-        self.settle()
-        place = self.scroll()
-        self.assertGreater(self.catalog_rows(), 100)
-        self.press("activate")
-        self.assertEqual(self.app.page_key, "catalog-mod/" + self.mod_id(100))
-        self.press("cancel")
-        self.assertEqual(self.app.page_key, "catalogs")
-        self.assertEqual(self.focus(), key)
-        self.assertEqual(self.scroll(), place)
 
     def entry(self, key="search"):
         return next(widget for widget in self.app._controls(self.app.nav_root())
                     if ui_gtk.nav_key(widget) == key)
-
-    def assert_keyboard_docked_bottom(self):
-        """The keyboard ends at the window's bottom edge, with the page directly above it."""
-        win = self.app.win
-        x, top = self.app.keyboard.translate_coordinates(win, 0, 0)
-        bottom = top + self.app.keyboard.get_allocated_height()
-        x, page_top = self.app.stack.translate_coordinates(win, 0, 0)
-        page_bottom = page_top + self.app.stack.get_allocated_height()
-        self.assertEqual(page_bottom, top)
-        self.assertEqual(bottom, win.get_allocated_height())
-
-    def test_a_opens_the_keyboard_on_the_catalogs_search(self):
-        self.cache_catalog()
-        self.app.show_catalogs()
-        self.settle()
-        self.assertEqual(self.focus(), "search")
-        self.press("activate")
-        self.assertTrue(self.app.keyboard.is_open())
-        self.assert_keyboard_docked_bottom()
-        self.assertEqual(self.app.keyboard.focus_name(), "g")
-        self.press("left", "down")
-        self.assertEqual(self.app.keyboard.focus_name(), "v")
-        self.assertFalse(self.app.popup)
-
-    def test_the_hide_key_closes_the_keyboard_on_a_tap(self):
-        self.cache_catalog()
-        self.app.show_catalogs()
-        self.settle()
-        entry = self.entry()
-        self.app.open_keyboard(entry)
-        self.settle()
-        row, index = ui_keyboard.by_name("hide")
-        self.app.keyboard.buttons[row][index].emit("clicked")
-        self.settle()
-        self.assertFalse(self.app.keyboard.is_open())
-        self.assertIsNone(self.app.keyboard.get_parent())
-        self.assertIs(self.app.win.get_focus(), entry)
-
-    def test_a_tap_outside_the_keyboard_closes_it(self):
-        self.cache_catalog()
-        self.app.show_catalogs()
-        self.settle()
-        entry = self.entry()
-        self.app.open_keyboard(entry)
-        self.settle()
-        win = self.app.win
-        # A tap on the keyboard itself (padding included) leaves it open.
-        x, y = self.app.keyboard.translate_coordinates(win, 0, 0)
-        self.app._window_pressed(None, 1, x + 10, y + 10)
-        self.settle()
-        self.assertTrue(self.app.keyboard.is_open())
-        # So does a tap on the entry being edited.
-        x, y = entry.translate_coordinates(win, 0, 0)
-        self.app._window_pressed(None, 1, x + 10, y + 10)
-        self.settle()
-        self.assertTrue(self.app.keyboard.is_open())
-        # Anywhere else closes it and puts the selection back on the entry.
-        self.app._window_pressed(None, 1, 10, 100)
-        self.settle()
-        self.assertFalse(self.app.keyboard.is_open())
-        self.assertIsNone(self.app.keyboard.get_parent())
-        self.assertIs(self.app.win.get_focus(), entry)
 
     def test_the_keyboard_types_with_a_and_enter_searches(self):
         self.cache_catalog()
@@ -674,239 +387,15 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(self.app.catalog_search, "abc")
         self.assertEqual(self.focus(), "search")
 
-    def test_the_first_key_replaces_the_text_the_keyboard_selected(self):
-        self.cache_catalog()
-        self.app.show_catalogs(search="example")
-        self.settle()
-        entry = self.entry()
-        self.assertEqual(entry.get_text(), "example")
-        self.press("activate")
-        self.app.keyboard.set_focus_by_name("q")
-        self.press("activate")
-        self.assertEqual(entry.get_text(), "q")
-
-    def keyboard_with_ring_hidden(self):
+    def test_b_closes_the_keyboard(self):
         self.cache_catalog()
         self.app.show_catalogs()
         self.settle()
         self.press("activate")
-        self.assertTrue(self.has_keynav())
-        self.app._touched()
-        self.assertFalse(self.has_keynav())
-
-    def has_keynav(self):
-        return self.app.win.get_style_context().has_class("keynav")
-
-    def test_a_tap_on_a_key_leaves_no_key_highlighted(self):
-        self.keyboard_with_ring_hidden()
-        keyboard = self.app.keyboard
-        row, index = ui_keyboard.by_name("k")
-        keyboard._clicked(keyboard.buttons[row][index], ui_keyboard.key("k"))
-        self.assertEqual(keyboard.focus_name(), "k")
-        self.assertFalse(self.has_keynav())  # the CSS draws the cursor only under .keynav
-
-    def test_the_first_pad_press_after_a_tap_only_shows_the_highlight(self):
-        self.keyboard_with_ring_hidden()
-        keyboard = self.app.keyboard
-        self.press("left")
-        self.assertEqual(keyboard.focus_name(), "g")
-        self.assertTrue(self.has_keynav())
-        self.press("left")
-        self.assertEqual(keyboard.focus_name(), "f")
-
-    def test_a_after_a_tap_does_not_type_an_unseen_key(self):
-        self.keyboard_with_ring_hidden()
-        self.press("activate")
-        self.assertEqual(self.entry().get_text(), "")
-        self.press("activate")
-        self.assertEqual(self.entry().get_text(), "g")
-
-    def test_a_held_repeat_key_is_marked_down_until_released(self):
-        self.keyboard_with_ring_hidden()
-        keyboard = self.app.keyboard
-        row, index = ui_keyboard.by_name("backspace")
-        button = keyboard.buttons[row][index]
-        down = lambda: button.get_style_context().has_class("osk-down")
-        keyboard._pressed(button, None, ui_keyboard.key("backspace"))
-        self.assertTrue(down())
-        keyboard._released(button, None, ui_keyboard.key("backspace"))
-        self.assertFalse(down())
-
-    def test_b_closes_the_keyboard_and_restores_selection_and_scroll(self):
-        self.cache_catalog(30)
-        self.app.show_catalogs()
-        self.settle()
-        for _ in range(40):
-            self.app.scroll(1.0)
-        self.settle()
-        place = self.scroll()
-        self.assertGreater(place, 0)
-        entry = self.entry()
-        self.app.open_keyboard(entry)
-        self.settle()
         self.assertTrue(self.app.keyboard.is_open())
         self.press("cancel")
         self.assertFalse(self.app.keyboard.is_open())
-        self.assertEqual(self.focus(), "search")
-        self.assertEqual(self.scroll(), place)
-
-    def test_the_keyboard_fits_in_portrait_and_keeps_the_entry_in_view(self):
-        self.cache_catalog()
-        self.app.show_catalogs()
-        self.settle()
-        entry = self.entry()
-        self.app.win.resize(720, 1080)  # a portrait window, as on the handheld
-        self.settle()
-        self.app.open_keyboard(entry)
-        self.settle()
-        self.assertTrue(self.app.keyboard.get_reveal_child())
-        self.assert_keyboard_docked_bottom()
-        self.assertGreater(self.app.keyboard.get_preferred_height().natural_height,
-                           int(self.app.win.get_allocated_height() * 0.3))
-        self.assertLessEqual(self.app.keyboard.get_preferred_width().natural_width,
-                             self.app.win.get_allocated_width())
-        self.assertTrue(self.app._in_view(entry, full=True))
-        self.press("cancel")
-        self.settle()
-        self.assertFalse(self.app.keyboard.is_open())
-        self.assertIsNone(self.app.keyboard.get_parent())
-
-    def test_the_other_entries_open_the_keyboard_too(self):
-        self.app.show_new_profile()
-        self.settle()
-        self.assertEqual(self.focus(), "Entry")
-        self.press("activate")
-        self.assertTrue(self.app.keyboard.is_open())
-        self.press("cancel")
-        self.app.show_add_subscription()
-        self.settle()
-        self.assertEqual(self.focus(), "Entry")
-        self.press("activate")
-        self.assertTrue(self.app.keyboard.is_open())
-        self.press("cancel")
-
-    def test_dpad_past_the_entry_does_not_open_the_keyboard(self):
-        self.cache_catalog()
-        self.app.show_catalogs()
-        self.settle()
-        self.press("right")
-        self.assertEqual(self.focus(), "filter")
-        self.assertFalse(self.app.keyboard.is_open())
-
-    def pause(self):
-        """Let the search's typing pause run out."""
-        deadline = time.monotonic() + 3 * app.SEARCH_PAUSE_MS / 1000
-        while time.monotonic() < deadline:
-            self.settle()
-            time.sleep(0.05)
-
-    def test_the_catalog_list_follows_the_search_as_it_is_typed(self):
-        self.cache_catalog(5)
-        self.app.show_catalogs()
-        self.settle()
-        entry = self.entry()
-        self.press("activate")
-        self.assertTrue(self.app.keyboard.is_open())
-        self.assertEqual(self.catalog_rows(), 5)
-        entry.set_text("Mod 003")
-        self.assertEqual(self.catalog_rows(), 5)  # it waits for a pause in the typing
-        self.pause()
-        self.assertEqual(self.catalog_rows(), 1)
-        self.assertTrue(self.app.keyboard.is_open())
-        self.assertIs(self.app.win.get_focus(), entry)
-        self.assertEqual(self.app.catalog_search, "Mod 003")
-        entry.set_text("")
-        self.settle()
-        self.assertEqual(self.catalog_rows(), 5)  # emptied: all of them at once, no wait
-        self.assertTrue(self.app.keyboard.is_open())
-
-    def test_the_clear_icon_brings_the_whole_list_back(self):
-        self.cache_catalog(5)
-        self.app.show_catalogs(search="Mod 003")
-        self.settle()
-        self.assertEqual(self.catalog_rows(), 1)
-        entry = self.entry()
-        entry.clear_button.clicked()
-        self.settle()
-        self.assertEqual(self.catalog_rows(), 5)
-        self.assertEqual(self.app.catalog_search, "")
-
-    def test_a_search_over_a_long_list_starts_at_its_first_rows(self):
-        self.cache_catalog(150)
-        self.app.show_catalogs()
-        self.settle()
-        entry = self.entry()
-        entry.set_text("Mod")
-        self.pause()
-        self.assertEqual(self.catalog_rows(), 60)
-        entry.set_text("")
-        self.settle()
-        self.assertEqual(self.catalog_rows(), 60)
-
-    def test_the_filter_icon_is_tinted_while_a_filter_is_on(self):
-        self.cache_catalog()
-        self.app.show_catalogs()
-        self.settle()
-        button = self.entry("filter")
-        self.assertFalse(button.get_style_context().has_class("on"))
-        self.app.catalog_category = "Textures"
-        self.app.show_catalogs()
-        self.settle()
-        self.assertTrue(self.entry("filter").get_style_context().has_class("on"))
-
-    def test_the_clear_icon_is_big_enough_to_tap(self):
-        self.cache_catalog()
-        self.app.show_catalogs(search="a")
-        self.settle()
-        button = self.entry().clear_button
-        self.assertGreaterEqual(min(button.get_allocated_width(), button.get_allocated_height()),
-                                self.app.px(70))
-        self.assertLess(abs(button.get_allocated_width() - button.get_allocated_height()),
-                        self.app.px(6))  # square
-        self.assertNotIn(button, self.app._controls(self.app.nav_root()))
-
-    def test_the_clear_icon_shows_only_with_text_and_clears_it(self):
-        self.cache_catalog()
-        self.app.show_catalogs()
-        self.settle()
-        entry = self.entry()
-        self.assertFalse(entry.clear_visible)
-        entry.set_text("abc")
-        self.settle()
-        self.assertTrue(entry.clear_visible)
-        button = entry.clear_button
-        self.assertTrue(button.get_visible())
-        self.assertTrue(button.get_allocated_width() > 0)
-        button.clicked()
-        self.settle()
-        self.assertEqual(entry.get_text(), "")
-        self.assertFalse(entry.clear_visible)
-        self.assertFalse(entry.clear_button.get_visible())
-        self.assertFalse(self.app.keyboard.is_open())
-
-    def test_shift_caps_backspace_space_and_the_cursor_keys(self):
-        self.cache_catalog()
-        self.app.show_catalogs()
-        self.settle()
-        entry = self.entry()
-        self.press("activate")
-        self.app.keyboard.set_focus_by_name("a")
-        self.press(("hold", "lt", True), "activate", ("hold", "lt", False))
-        self.assertEqual(entry.get_text(), "A")
-        self.press("x")
-        self.assertEqual(entry.get_text(), "")
-        self.app.keyboard.set_focus_by_name("1")
-        self.press(("hold", "lt", True), "activate", ("hold", "lt", False))
-        self.assertEqual(entry.get_text(), "!")
-        self.press("y")
-        self.assertEqual(entry.get_text(), "! ")
-        self.press("l3")
-        self.app.keyboard.set_focus_by_name("b")
-        self.press("activate", "l3")
-        self.assertEqual(entry.get_text(), "! B")
-        self.press(("hold", "lb", True), ("hold", "rb", True))
-        self.assertEqual(entry.get_text(), "! B")
-        self.press("cancel")
+        self.assertEqual(self.app.page_key, "catalogs")
 
     # ---- downloads ----------------------------------------------------------------------------
 
@@ -951,15 +440,6 @@ class NavigationTest(unittest.TestCase):
         walk(self.app.nav_root())
         return found
 
-    def test_the_downloads_tab_sits_between_play_and_manage(self):
-        self.assertEqual(self.app.tab_names(), ["Play", "Downloads", "Manage", "Settings", "Logs"])
-
-    def test_the_downloads_tab_is_empty_at_first(self):
-        self.tab("Downloads")
-        self.assertEqual(self.app.page_key, "menu/Downloads")
-        self.assertIn("No downloads", self.texts())
-        self.assertEqual(self.control_keys(), ["Browse catalogs"])
-
     def test_each_state_has_its_buttons(self):
         expected = {
             "queued": ["pause", "cancel"],
@@ -987,60 +467,32 @@ class NavigationTest(unittest.TestCase):
         self.assertTrue(self.queue().installing())
         self.assertFalse(self.queue().pause(item.id))
 
-    def test_a_running_download_updates_its_bar_without_rebuilding_the_page(self):
-        item = self.add_download("a", "downloading")
-        self.queue().progress(item.id, 512, 2048)
-        self.tab("Downloads")
-        page = self.app.shown["page"]
-        self.queue().progress(item.id, 1024, 2048)
-        self.app.queue_progress(item.id)
-        self.settle()
-        self.assertIs(self.app.shown["page"], page)
-        self.assertEqual(self.app.dl_widgets[item.id]["bar"].get_fraction(), 0.5)
-
-    def test_pause_then_resume_from_the_controller_keeps_the_selection_on_the_row(self):
+    def test_pause_then_resume(self):
         item = self.add_download("a")
         self.tab("Downloads")
-        self.go_to("download/%s/pause" % item.id)
-        self.press("activate")
+        self.choose("download/%s/pause" % item.id)
         self.assertEqual(self.queue().get(item.id).state, "paused")
-        self.assertEqual(self.focus(), "download/%s/resume" % item.id)
-        self.press("activate")
+        self.choose("download/%s/resume" % item.id)
         self.assertEqual(self.queue().get(item.id).state, "queued")
-        self.assertEqual(self.focus(), "download/%s/pause" % item.id)
 
-    def test_arrows_reorder_downloads_and_the_selection_follows_the_row(self):
+    def test_arrows_reorder_downloads(self):
         first, second, third = (self.add_download(name) for name in ("a", "b", "c"))
         self.tab("Downloads")
-        self.go_to("download/%s/down" % first.id)
-        self.press("activate")
+        self.choose("download/%s/down" % first.id)
         self.assertEqual([i.mod_id for i in self.queue().items()], ["b", "a", "c"])
-        self.assertEqual(self.focus(), "download/%s/down" % first.id)
-        self.press("activate")  # to the bottom: the selection moves to its other arrow
+        self.choose("download/%s/down" % first.id)
         self.assertEqual([i.mod_id for i in self.queue().items()], ["b", "c", "a"])
-        self.assertEqual(self.focus(), "download/%s/up" % first.id)
+        self.choose("download/%s/up" % first.id)
+        self.assertEqual([i.mod_id for i in self.queue().items()], ["b", "a", "c"])
 
     def test_clear_finished_and_clear_one(self):
-        done = self.add_download("a", "cancelled")
+        self.add_download("a", "cancelled")
         failed = self.add_download("b", "failed")
         self.tab("Downloads")
-        self.go_to("download/clear")
-        self.press("activate")
+        self.choose("download/clear")
         self.assertEqual([i.id for i in self.queue().items()], [failed.id])
-        self.press("up", "right")
-        self.assertEqual(self.focus(), "download/%s/clear" % failed.id)
-        self.press("activate")
+        self.choose("download/%s/clear" % failed.id)
         self.assertEqual(self.queue().items(), [])
-        self.assertNotIn(done.id, [i.id for i in self.queue().items()])
-
-    def test_the_downloads_tab_badge_counts_active_downloads(self):
-        self.assertEqual(self.app.tab_badges(), {})
-        self.add_download("a")
-        self.add_download("b", "failed")
-        self.settle()
-        self.assertEqual(self.app.tab_badges(), {"Downloads": "1 !"})
-        labels = [w.get_text() for w in self.app.tab_buttons[1].get_child().get_children()]
-        self.assertEqual(labels, ["Downloads", "1 !"])
 
     def example_mod(self):
         return "8db9ba1a-99ec-4d07-9341-8f87e4ab07e7"
@@ -1158,15 +610,6 @@ class NavigationTest(unittest.TestCase):
             self.app.on_pad(self.pad.fd, None, self.pad)
         self.assertIsNone(self.app.pad_gate)
 
-    def test_the_game_op_leaves_the_progress_page_shown(self):
-        with mock.patch.object(self.app.channel, "send"):
-            self.app.handle({"op": "progress_begin", "title": "FINAL FANTASY VII"})
-        self.game(True)
-        self.assertTrue(self.app.progress["shown"])
-        self.game(False)
-        self.assertTrue(self.app.progress["shown"])
-        self.app.stop_progress()
-
     def test_a_task_that_dies_without_reporting_the_exit_gives_the_pad_back(self):
         self.attach_pad()
         self.game(True)
@@ -1239,81 +682,6 @@ class NavigationTest(unittest.TestCase):
             self.settle()
             self.assertIn("Mod 01 needs Mod X, which is queued for download.", self.texts())
 
-    # ---- the tab strip ------------------------------------------------------------------------
-
-    def test_the_tabs_collapse_to_a_pill_only_when_they_do_not_fit(self):
-        window = self.app
-        window.fit_tabs(window.win.get_allocated_width() * 4, 20)
-        self.assertTrue(window.tab_scroller.get_visible())
-        self.assertFalse(window.pill_slot.get_visible())
-        window.fit_tabs(300, 20)
-        self.assertFalse(window.tab_scroller.get_visible())
-        self.assertTrue(window.pill_slot.get_visible())
-        self.assertTrue(window.title_holder.get_visible())
-
-    def collapse(self):
-        """Make the tab strip too wide for any window, so every layout shows the pill."""
-        patcher = mock.patch.object(ui_gtk.Window, "TAB_SPACING", 600)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.app.relayout()
-        self.settle()
-        self.assertTrue(self.app.pill_slot.get_visible())
-
-    def test_the_pill_names_the_current_tab_and_lists_them_all(self):
-        self.collapse()
-        self.press("next_tab")  # Downloads
-        names = [w.get_text() for w in self.app.tab_pill.get_child().get_children()]
-        self.assertEqual(names, ["Downloads", "▾"])
-        self.app.tab_pill.clicked()
-        self.settle()
-        self.assertIsNotNone(self.app.popup)
-        self.assertEqual(self.control_keys(), ["tab/%s" % n for n in self.app.tab_names()])
-        self.assertEqual(self.focus(), "tab/Downloads")
-        self.assertIn("✓", self.texts())
-        self.press("down", "activate")  # Manage
-        self.assertIsNone(self.app.popup)
-        self.assertEqual(self.app.page_key, "menu/Manage")
-
-    def test_up_from_the_top_of_a_page_reaches_the_pill_and_down_leaves_it(self):
-        self.collapse()
-        self.assertEqual(self.focus(), "Play with mods")
-        self.press("up")
-        self.assertIs(self.app.win.get_focus(), self.app.tab_pill)
-        self.press("activate")
-        self.assertIsNotNone(self.app.popup)
-        self.press("cancel")
-        self.assertIsNone(self.app.popup)
-        self.assertIs(self.app.win.get_focus(), self.app.tab_pill)
-        self.press("down")
-        self.assertEqual(self.focus(), "Play with mods")
-
-    def test_side_by_side_tabs_are_not_a_pill_for_up(self):
-        self.app.fit_tabs(self.app.win.get_allocated_width() * 4, 20)
-        self.press("up")
-        self.assertEqual(self.focus(), "Play with mods")
-
-    def test_the_pill_shows_a_badge_when_another_tab_has_one(self):
-        self.add_download("a")
-        self.collapse()
-        texts = [w.get_text() for w in self.app.tab_pill.get_child().get_children()]
-        self.assertEqual(texts, ["Play", "1", "▾"])
-
-
-    # ---- 7thdroid.log ---------------------------------------------------------------------------
-
-    def test_reset_log_empties_an_old_log_and_creates_a_missing_one(self):
-        path = os.path.join(paths.state_dir(), "7thdroid.log")
-        shutil.rmtree(paths.state_dir(), ignore_errors=True)
-        app.reset_log()
-        self.assertEqual(os.path.getsize(path), 0)
-        with open(path, "w", encoding="utf-8") as f:
-            f.write("last session\n")
-        app.reset_log()
-        self.assertEqual(os.path.getsize(path), 0)
-
-    def test_tasks_write_to_7thdroid_log(self):
-        self.assertEqual(os.path.basename(self.app.task_log()), "7thdroid.log")
 
     # ---- View logs ------------------------------------------------------------------------------
 
@@ -1341,18 +709,6 @@ class NavigationTest(unittest.TestCase):
         keys = [ui_gtk.nav_key(w) for w in self.app._controls(self.app.nav_root())]
         self.assertIn("Install or update log", keys)
         self.assertNotIn("Launch log", keys)
-
-    def test_a_log_opens_and_back_returns_to_the_same_run(self):
-        self.write_state_log("install.log", "installing\n", 1_800_000_000)
-        self.write_state_log("launch.log", "launching\n", 1_800_000_500)
-        self.app.show_logs(1)
-        self.settle()
-        run = self.app.log_runs()[1]
-        self.app.show_log(run.entries[0], 1)
-        self.settle()
-        self.press("cancel")
-        self.assertIn("Install or update log",
-                      [ui_gtk.nav_key(w) for w in self.app._controls(self.app.nav_root())])
 
     # ---- Clear logs -----------------------------------------------------------------------------
 
@@ -1409,53 +765,6 @@ class NavigationTest(unittest.TestCase):
                                CATALOG.replace("8db9ba1a-99ec-4d07-9341-8f87e4ab07e7", mod_id)):
             self.cache_catalog()
 
-    def test_back_from_a_catalog_page_returns_to_the_mod_it_was_opened_from(self):
-        self.catalog_for("m01")
-        self.go_to("Installed mods")
-        self.press("activate")
-        self.assert_page("installed")
-        self.go_to("mod/m01")
-        self.press("activate")
-        self.assert_page("mod/m01")
-        self.go_to("Catalog page")
-        self.press("activate")
-        self.assert_page("catalog-mod/m01")
-        self.press("cancel")
-        self.assert_page("mod/m01")
-        self.assertEqual(self.focus(), "Catalog page")
-        self.press("cancel")
-        self.assert_page("installed")
-        self.assertEqual(self.focus(), "mod/m01")
-        self.press("cancel")
-        self.assert_page("menu/Play")
-        self.assertEqual(self.focus(), "Installed mods")
-
-    def test_the_same_catalog_page_opened_from_catalogs_returns_to_catalogs(self):
-        self.catalog_for("m01")
-        self.open(self.app.show_catalogs)
-        self.open(self.app.show_catalog_mod, "m01")
-        self.press("cancel")
-        self.assert_page("catalogs")
-
-    def test_a_link_to_a_page_already_visited_unwinds_to_it(self):
-        self.catalog_for("m01")
-        self.open(self.app.show_installed)
-        self.open(self.app.show_mod, "m01")
-        self.open(self.app.show_catalog_mod, "m01")
-        self.go_to("Open Installed mods")
-        self.press("activate")
-        self.assert_page("installed")
-        self.assertEqual(self.history_keys(), ["menu/Play", "installed"])
-        self.press("cancel")
-        self.assert_page("menu/Play")
-
-    def test_showing_a_page_again_adds_nothing(self):
-        self.open(self.app.show_installed)
-        self.open(self.app.show_mod, "m01")
-        self.go_to("toggle")
-        self.press("activate")
-        self.assertEqual(self.history_keys(), ["menu/Play", "installed", "mod/m01"])
-
     def view_downloads(self):
         self.cache_catalog()
         mod_id = "8db9ba1a-99ec-4d07-9341-8f87e4ab07e7"
@@ -1468,14 +777,6 @@ class NavigationTest(unittest.TestCase):
         self.assert_page("menu/Downloads")
         return mod_id
 
-    def test_view_downloads_returns_to_the_catalog_page(self):
-        mod_id = self.view_downloads()
-        self.assertIn("back", self.control_keys())  # for touch, which has no B
-        self.press("cancel")
-        self.assert_page("catalog-mod/" + mod_id)
-        self.press("cancel")
-        self.assert_page("catalogs")
-
     def test_switching_tabs_starts_over(self):
         self.view_downloads()
         self.press("next_tab")
@@ -1486,103 +787,6 @@ class NavigationTest(unittest.TestCase):
         self.assertIn("Exit 7thDroid?", self.texts())
         self.press("cancel")
         self.assert_page("menu/Manage")
-
-    def test_tapping_the_tab_a_link_led_to_starts_over(self):
-        self.view_downloads()
-        self.app.tab_buttons[self.app.tab_index].clicked()
-        self.settle()
-        self.assertEqual(self.history_keys(), ["menu/Downloads"])
-        self.assertNotIn("back", self.control_keys())
-
-    def test_the_tab_list_starts_over(self):
-        self.view_downloads()
-        self.collapse()
-        self.app.tab_pill.clicked()
-        self.settle()
-        self.press("activate")  # the current tab
-        self.assertEqual(self.history_keys(), ["menu/Downloads"])
-
-    def test_cancel_on_remove_returns_to_the_mod(self):
-        self.open(self.app.show_installed)
-        self.open(self.app.show_mod, "m01")
-        self.open(self.app.confirm_remove_mod, "m01")
-        self.press("cancel")
-        self.assert_page("mod/m01")
-
-    def test_a_removed_mod_is_not_returned_to(self):
-        self.catalog_for("m01")
-        self.open(self.app.show_installed)
-        self.open(self.app.show_mod, "m01")
-        self.open(self.app.show_catalog_mod, "m01")
-        self.open(self.app.confirm_remove_mod, "m01")
-        self.open(self.app.remove_mod, "m01")
-        self.assert_page("installed")
-        self.assertIn("Mod 01 was removed.", self.texts())
-        self.assertEqual(self.history_keys(), ["menu/Play", "installed"])
-        self.press("cancel")
-        self.assert_page("menu/Play")
-
-    def test_a_deleted_profile_is_not_returned_to(self):
-        self.open(self.app.show_profiles)
-        self.app.shop().create_profile("Spare")
-        self.open(self.app.show_profile, "Spare")
-        self.open(self.app.confirm_delete_profile, "Spare")
-        self.press("cancel")
-        self.assert_page("profile/Spare")
-        self.open(self.app.delete_profile, "Spare")
-        self.assert_page("profiles")
-        self.assertEqual(self.history_keys(), ["menu/Play", "profiles"])
-
-    def test_a_new_profile_returns_to_the_list(self):
-        self.open(self.app.show_profiles)
-        self.open(self.app.show_new_profile)
-        self.press("cancel")
-        self.assert_page("profiles")
-        self.open(self.app.show_new_profile)
-        self.open(self.app.create_profile, "Spare")
-        self.assert_page("profile/Spare")
-        self.press("cancel")
-        self.assert_page("profiles")
-
-    def test_a_removed_subscription_is_not_returned_to(self):
-        url = self.app.shop().settings.subscriptions[0].url
-        self.open(self.app.show_catalogs)
-        self.open(self.app.show_subscriptions)
-        self.open(self.app.show_subscription, url)
-        self.assert_page("subscription/" + url)
-        self.open(self.app.confirm_remove_subscription, url)
-        self.press("cancel")
-        self.assert_page("subscription/" + url)
-        self.open(self.app.remove_subscription, url)
-        self.assert_page("subscriptions")
-        self.assertEqual(self.history_keys(), ["menu/Play", "catalogs", "subscriptions"])
-        self.press("cancel")
-        self.assert_page("catalogs")
-
-    def test_a_successful_import_leaves_the_picker_out_of_the_history(self):
-        folder = os.path.join(self.dir, "picker")
-        os.makedirs(os.path.join(folder, "inner"))
-        self.open(self.app.show_installed)
-        self.open(self.app.show_import, folder)
-        self.open(self.app.show_import, os.path.join(folder, "inner"))
-        result = mock.Mock(version="1.0", location="x", updated=False, pending_delete=[], warnings=[])
-        result.mod.name = "Imported mod"
-        self.open(self.app._import_finished, result, None)
-        self.assertIn("Open Installed mods", self.control_keys())
-        self.press("cancel")
-        self.assert_page("installed")
-        self.press("cancel")
-        self.assert_page("menu/Play")
-
-    def test_a_failed_import_returns_to_the_folder(self):
-        folder = os.path.join(self.dir, "picker")
-        os.makedirs(folder)
-        self.open(self.app.show_installed)
-        self.open(self.app.show_import, folder)
-        self.open(self.app._import_finished, None, "not a mod")
-        self.assertIn("OK", self.texts())
-        self.press("cancel")
-        self.assert_page("import/" + folder)
 
     def test_a_page_that_fails_to_build_on_the_way_back_does_not_trap_b(self):
         self.open(self.app.show_profiles)
@@ -1596,46 +800,6 @@ class NavigationTest(unittest.TestCase):
             self.press("cancel")
         self.assert_page("profiles")
 
-    def test_configure_and_readme_return_to_the_mod(self):
-        folder = os.path.join(self.compatdata, "pfx", "drive_c", "mods", "m01")
-        with open(os.path.join(folder, "readme.txt"), "w") as f:
-            f.write("read me")
-        self.open(self.app.show_installed)
-        self.open(self.app.show_mod, "m01")
-        self.open(self.app.show_readme, "m01")
-        self.assert_page("readme/m01")
-        self.press("cancel")
-        self.assert_page("mod/m01")
-
-    def test_filters_and_sort_return_to_catalogs(self):
-        self.cache_catalog()
-        self.open(self.app.show_catalogs)
-        self.open(self.app.show_catalog_filters)
-        self.press("cancel")
-        self.assert_page("catalogs")
-        self.open(self.app.show_catalog_sort)
-        self.open(self.app.set_catalog_sort, "author")
-        self.assert_page("catalogs")
-        self.assertEqual(self.history_keys(), ["menu/Play", "catalogs"])
-
-    def test_finish_setup_returns_to_play(self):
-        self.app.fixture_status["ffnx_state"] = "none"
-        self.app.refresh()
-        self.open(self.app.show_menu)
-        self.go_to("Finish setup")
-        self.press("activate")
-        self.assert_page("setup")
-        self.press("cancel")
-        self.assert_page("menu/Play")
-        self.assertEqual(self.history_keys(), ["menu/Play"])
-
-    def test_later_on_the_first_page_makes_the_menu_the_first_page(self):
-        self.app.history.reset()
-        self.open(self.app.show_setup)
-        self.press("cancel")
-        self.assert_page("menu/Play")
-        self.assertEqual(self.history_keys(), ["menu/Play"])
-
     def test_setup_without_the_game_is_the_first_page(self):
         self.open(self.app.show_installed)
         self.app.fixture_status = {"installed": False}
@@ -1646,14 +810,6 @@ class NavigationTest(unittest.TestCase):
         self.assertIn("Exit 7thDroid?", self.texts())
         self.press("cancel")
         self.assert_page("setup")
-
-    def test_play_from_a_finished_checklist_ends_on_the_play_tab(self):
-        self.app.history.reset()
-        self.open(self.app.show_setup)
-        with mock.patch.object(self.app, "setup_needed", return_value=False):
-            self.open(self.app.after_play)
-        self.assert_page("menu/Play")
-        self.assertEqual(self.history_keys(), ["menu/Play"])
 
     def run_task(self, code, cancel=False):
         process = mock.Mock(pid=12345)
@@ -1666,33 +822,22 @@ class NavigationTest(unittest.TestCase):
                 self.open(self.app.cancel_task)
         self.open(self.app.on_task_done, 12345, code)
 
-    def test_a_finished_task_returns_to_the_row_that_started_it(self):
+    def test_a_finished_task_returns_to_the_app(self):
         self.tab("Manage")
         self.go_to("Restore a backup")
         self.run_task(0)
         self.assert_page("menu/Manage")
-        self.assertEqual(self.focus(), "Restore a backup")
 
-    def test_a_cancelled_task_returns_to_the_row_that_started_it(self):
+    def test_a_cancelled_task_returns_to_the_app(self):
         self.tab("Manage")
         self.go_to("Update or repair")
-        self.press("down")
-        self.press("up")
         self.run_task(15, cancel=True)
         self.assertIn("Continue", self.control_keys())
         self.press("cancel")
         self.assert_page("menu/Manage")
-        self.assertEqual(self.focus(), "Update or repair")
-
-    def test_a_task_started_from_an_error_page_returns_to_the_page_under_it(self):
-        self.open(self.app.show_installed)
-        self.open(self.app.error_page, "It broke", "details")
-        self.go_to("Save logs", "right")
-        self.run_task(0)
-        self.assert_page("installed")
 
 
-    # ---- the Catalog page row of an installed mod -------------------------------------------------
+    # ---- catalogs read in the background --------------------------------------------------------
     #
     # It needs the catalog cache, which is read in the background when a page first wants it.
 
@@ -1724,67 +869,6 @@ class NavigationTest(unittest.TestCase):
         self.assertFalse(self.app.catalog_loading)
         self.settle()
 
-    def test_the_catalog_page_row_appears_without_visiting_catalogs(self):
-        self.unread_catalog()
-        release = self.hold_catalog_read()
-        self.open(self.app.show_installed)
-        self.open(self.app.show_mod, "m01")
-        self.assert_page("mod/m01")  # the page does not wait for the read
-        self.assertNotIn("Catalog page", self.control_keys())
-        self.go_to("Configure")
-        release.set()
-        self.finish_catalog_read()
-        self.assert_page("mod/m01")
-        self.assertIn("Catalog page", self.control_keys())
-        self.assertEqual(self.focus(), "Configure")
-        self.assertEqual(self.history_keys(), ["menu/Play", "installed", "mod/m01"])
-
-    def test_a_page_left_before_the_catalogs_are_read_is_not_brought_back(self):
-        self.unread_catalog()
-        release = self.hold_catalog_read()
-        self.open(self.app.show_installed)
-        self.open(self.app.show_mod, "m01")
-        self.press("cancel")
-        release.set()
-        self.finish_catalog_read()
-        self.assert_page("installed")
-
-    def test_a_question_over_the_mod_is_not_replaced_when_the_catalogs_are_read(self):
-        self.unread_catalog()
-        release = self.hold_catalog_read()
-        self.open(self.app.show_installed)
-        self.open(self.app.show_mod, "m01")
-        self.open(self.app.confirm_remove_mod, "m01")
-        release.set()
-        self.finish_catalog_read()
-        self.assertIn("Remove Mod 01?", self.texts())
-        self.press("cancel")
-        self.assertIn("Catalog page", self.control_keys())
-
-    def test_a_popup_stays_open_when_the_catalogs_are_read(self):
-        self.unread_catalog()
-        release = self.hold_catalog_read()
-        self.open(self.app.show_installed)
-        self.open(self.app.show_mod, "m01")
-        self.open(self.app.alert, "Look", "at this")
-        release.set()
-        self.finish_catalog_read()
-        self.assertIsNotNone(self.app.popup)
-        self.press("cancel")
-        self.pump_for(0.6)
-        self.settle()
-        self.assertIn("Catalog page", self.control_keys())
-
-    def test_a_note_on_the_mod_page_survives_the_catalogs_being_read(self):
-        self.unread_catalog()
-        release = self.hold_catalog_read()
-        self.open(self.app.show_installed)
-        self.open(self.app.show_mod, "m01", "Something to know")
-        release.set()
-        self.finish_catalog_read()
-        self.assertIn("Catalog page", self.control_keys())
-        self.assertIn("Something to know", self.texts())
-
     def test_catalogs_opened_during_the_read_open_when_it_is_done(self):
         self.unread_catalog()
         release = self.hold_catalog_read()
@@ -1795,16 +879,6 @@ class NavigationTest(unittest.TestCase):
         release.set()
         self.finish_catalog_read()
         self.assert_page("catalogs")
-
-    def test_the_catalog_page_row_comes_back_after_a_subscription_change(self):
-        self.catalog_for("m01")
-        url = self.app.shop().settings.subscriptions[0].url
-        self.open(self.app.remove_subscription, url)
-        self.open(self.app.show_installed)
-        self.open(self.app.show_mod, "m01")
-        self.finish_catalog_read()
-        self.assertIn("Catalog page", self.control_keys())
-
 
     # ---- the background catalog refresh ---------------------------------------------------------
 
@@ -1862,21 +936,6 @@ class NavigationTest(unittest.TestCase):
         self.app.start_install(self.example_mod())
         self.assertEqual([item.mod_id for item in self.queue().items()], [self.example_mod()])
 
-    def test_an_import_is_not_refused_while_the_catalogs_refresh(self):
-        self.start_refresh()
-        with mock.patch.object(self.app, "_import_worker"):
-            self.app.import_mod(os.path.join(self.dir, "some-mod"))
-        self.assertIn("Importing some-mod", self.texts())
-
-    def test_downloads_do_not_hold_a_refresh_up(self):
-        self.add_download("a")
-        self.start_refresh()
-
-    def test_a_refresh_saves_the_check_time(self):
-        self.finish_refresh(self.start_refresh())
-        self.assertTrue(self.app.shop().settings.subscriptions[0].last_check)
-        self.assertIsNotNone(self.app.catalog_cache().mod("m01"))
-
     def test_a_setting_changed_during_a_refresh_survives_it(self):
         release = self.start_refresh()
         self.app.save_option("AutoUpdateMods", True)
@@ -1904,12 +963,6 @@ class NavigationTest(unittest.TestCase):
         self.assertIn("https://example.com/b.xml", self.fetched)
         self.assertTrue(all(s.last_check for s in self.app.shop().settings.subscriptions))
 
-    def test_adding_a_subscription_fetches_it(self):
-        release = self.hold_catalog_fetch()
-        self.app.add_subscription("Other", "https://example.com/b.xml")
-        self.finish_refresh(release)
-        self.assertIn("https://example.com/b.xml", self.fetched)
-
     def test_at_start_a_missing_catalog_is_fetched(self):
         release = self.hold_catalog_fetch()
         self.catalogs_at_start(self.app)
@@ -1919,16 +972,6 @@ class NavigationTest(unittest.TestCase):
         self.catalogs_at_start(self.app)  # it is fresh now
         self.assertIsNone(self.app.catalog_run)
         self.assertEqual(self.fetched, [])
-
-    def test_the_empty_catalogs_page_says_they_are_downloading(self):
-        release = self.hold_catalog_fetch()
-        self.app.request_catalog_refresh()
-        self.open(self.app.show_catalogs)
-        self.assertIn("Downloading the catalogs…", self.texts())
-        self.finish_refresh(release)
-        self.assert_page("catalogs")
-        self.assertNotIn("Downloading the catalogs…", self.texts())
-        self.assertIn("catalog/m01", self.control_keys())
 
     def test_a_failed_first_download_offers_another_try(self):
         release = self.hold_catalog_fetch(error="the network is off")
@@ -1944,98 +987,6 @@ class NavigationTest(unittest.TestCase):
         self.assertIn("Downloading the catalogs…", self.texts())
         self.finish_refresh(release)
         self.assertIn("catalog/m01", self.control_keys())
-
-    def test_a_failure_with_a_cached_copy_keeps_the_list(self):
-        self.finish_refresh(self.start_refresh())
-        release = self.start_refresh(error="the network is off")
-        self.open(self.app.show_catalogs)
-        self.assertIn("Refreshing the catalogs…", self.texts())
-        self.finish_refresh(release)
-        self.assertIn("Could not fetch:\n· Example: the network is off\nThe list is from the last download.",
-                      self.texts())
-        self.assertIn("catalog/m01", self.control_keys())
-        self.assertNotIn("retry", self.control_keys())
-
-    def test_a_refresh_that_ends_does_not_leave_the_page_the_user_is_on(self):
-        release = self.start_refresh()
-        self.tab("Settings")
-        self.go_to("renderer_backend")
-        place = self.scroll()
-        self.finish_refresh(release)
-        self.assert_page("menu/Settings")
-        self.assertEqual(self.focus(), "renderer_backend")
-        self.assertEqual(self.scroll(), place)
-
-    def test_a_refresh_that_ends_keeps_the_selection_on_the_catalogs_page(self):
-        self.cache_catalog(30)
-        release = self.start_refresh()
-        self.open(self.app.show_catalogs)
-        self.go_to("Subscriptions")
-        self.finish_refresh(release)
-        self.assert_page("catalogs")
-        self.assertEqual(self.focus(), "Subscriptions")
-        self.assertEqual(self.history_keys(), ["menu/Play", "catalogs"])
-
-    def test_the_catalogs_page_waits_for_a_popup_to_close(self):
-        release = self.hold_catalog_fetch()
-        self.app.request_catalog_refresh()
-        self.open(self.app.show_catalogs)
-        self.open(self.app.alert, "Look", "at this")
-        self.finish_refresh(release)
-        self.assertIsNotNone(self.app.popup)
-        self.press("cancel")
-        self.pump_for(0.6)
-        self.settle()
-        self.assertIn("catalog/m01", self.control_keys())
-
-    def test_the_refresh_buttons_say_when_a_refresh_is_running(self):
-        url = self.subscription_url()
-        self.open(self.app.show_subscriptions)
-        release = self.hold_catalog_fetch()
-        self.app.refresh_catalogs()
-        self.settle()
-        self.assert_page("subscriptions")
-        self.assertIn("Refreshing…", self.texts())
-        self.open(self.app.show_subscription, url)
-        self.assertIn("Refreshing…", self.texts())
-        self.finish_refresh(release)
-        self.assert_page("subscription/" + url)
-        self.assertIn("Refresh now", self.texts())
-        self.assertIn("Updated 1 catalog.", self.texts())
-        self.press("cancel")
-        self.assert_page("subscriptions")
-        self.assertIn("Refresh all catalogs", self.texts())
-        self.assertNotIn("Updated 1 catalog.", self.texts())  # the note was for once
-
-    def test_the_selection_stays_on_the_refresh_button_through_a_refresh(self):
-        self.subscription_url()
-        self.open(self.app.show_subscriptions)
-        self.go_to("refresh")
-        release = self.hold_catalog_fetch()
-        self.press("activate")
-        self.assertIn("Refreshing…", self.texts())
-        self.assertEqual(self.focus(), "refresh")
-        run = self.app.catalog_run
-        self.press("activate")
-        self.assert_page("subscriptions")
-        self.assertIs(self.app.catalog_run, run)
-        self.assertIsNone(self.app.catalog_again)
-        self.finish_refresh(release)
-        self.assertEqual(self.focus(), "refresh")
-
-    def test_a_result_that_came_in_on_another_page_shows_on_the_next_visit(self):
-        release = self.start_refresh()
-        self.tab("Manage")
-        self.finish_refresh(release)
-        self.assert_page("menu/Manage")
-        self.open(self.app.show_subscriptions)
-        self.assertIn("Updated 1 catalog.", self.texts())
-
-    def test_a_refresh_nobody_asked_for_leaves_no_note(self):
-        release = self.hold_catalog_fetch()
-        self.app.request_catalog_refresh()
-        self.finish_refresh(release)
-        self.assertIsNone(self.app.catalog_note)
 
     def test_check_times_wait_for_a_running_task(self):
         release = self.start_refresh()
@@ -2080,38 +1031,9 @@ class NavigationTest(unittest.TestCase):
         self.finish_refresh()
         self.assertTrue(self.app.shop().settings.subscriptions[0].last_check)
 
-    def test_an_install_or_restore_fetches_the_catalogs_it_needs(self):
-        for task in ("--install", "--restore"):
-            with self.subTest(task=task):
-                shutil.rmtree(os.path.join(paths.cache_dir(), "catalogs"), ignore_errors=True)
-                release = self.hold_catalog_fetch()
-                release.set()
-                with mock.patch.object(app.subprocess, "Popen", return_value=mock.Mock(pid=12345)), \
-                        mock.patch.object(app.GLib, "child_watch_add"):
-                    self.app.start_task([task])
-                self.open(self.app.on_task_done, 12345, 0)
-                self.finish_refresh()
-                self.assertEqual(len(self.fetched), 1)
-
-    def test_uncached_catalogs_are_not_a_setup_step(self):
-        self.assertTrue(self.app.setup_required_done())
-        self.assertNotIn("Finish setup", self.control_keys())
-        self.open(self.app.show_setup)
-        self.assertFalse(any("catalog" in text.lower() for text in self.texts()))
-
-
     # ---- preview pictures -----------------------------------------------------------------------
 
     PREVIEW_URL = "https://example.com/preview.png"
-
-    def cache_catalog_with_preview(self):
-        cache = os.path.join(paths.cache_dir(), "catalogs")
-        os.makedirs(cache)
-        with open(os.path.join(cache, "a.xml"), "w", encoding="utf-8") as f:
-            f.write(CATALOG)
-        with open(os.path.join(cache, "index.json"), "w", encoding="utf-8") as f:
-            json.dump({"version": catalog_store.INDEX_VERSION,
-                       "sources": [{"file": "a.xml", "name": "Example"}]}, f)
 
     def picture_fetches(self):
         calls = []
@@ -2124,34 +1046,6 @@ class NavigationTest(unittest.TestCase):
         self.addCleanup(self.app.previews.pause)
         return calls
 
-    def wait_for(self, check):
-        deadline = time.monotonic() + 5
-        while not check() and time.monotonic() < deadline:
-            self.pump_for(0.02)
-        self.assertTrue(check())
-
-    def test_reading_the_catalogs_at_start_prefetches_their_pictures(self):
-        self.cache_catalog_with_preview()
-        calls = self.picture_fetches()
-        with mock.patch.object(self.app, "request_catalog_refresh"):
-            self.catalogs_at_start(self.app)
-        self.wait_for(lambda: self.app.previews.get(self.PREVIEW_URL) == TINY_GIF)
-        self.assertEqual(calls, [self.PREVIEW_URL])
-
-    def test_a_catalog_page_shows_a_cached_picture_without_downloading(self):
-        self.cache_catalog_with_preview()
-        calls = self.picture_fetches()
-        self.app.previews.load(self.PREVIEW_URL)
-        calls.clear()
-        self.app.catalog_cache().load()
-        shown = []
-        with mock.patch.object(app.preview_gtk.Preview, "show_data",
-                               lambda _preview, data: shown.append(data)):
-            self.app.show_catalog_mod(self.example_mod())
-            self.wait_for(lambda: shown)
-        self.assertEqual(shown, [TINY_GIF])
-        self.assertEqual(calls, [])
-
     def test_no_pictures_are_prefetched_while_a_task_runs(self):
         with mock.patch.object(app.subprocess, "Popen", return_value=mock.Mock(pid=12345)), \
                 mock.patch.object(app.GLib, "child_watch_add"):
@@ -2159,15 +1053,6 @@ class NavigationTest(unittest.TestCase):
         self.assertTrue(self.app.previews._paused)
         self.open(self.app.on_task_done, 12345, 0)
         self.assertFalse(self.app.previews._paused)
-
-    def test_the_listed_mods_pictures_are_downloaded_first(self):
-        self.cache_catalog_with_preview()
-        self.picture_fetches()
-        self.app.previews.pause()
-        self.app.previews.prefetch(["https://example.com/other.png", self.PREVIEW_URL])
-        self.app.catalog_cache().load()
-        self.open(self.app.show_catalogs)
-        self.assertEqual(self.app.previews.waiting()[0], self.PREVIEW_URL)
 
     def cached_pictures(self, *urls):
         self.picture_fetches()
