@@ -8,19 +8,17 @@ description: Test this 7thDroid working tree on the connected DroidDeck device -
 Usage: `/device-test [status|sync|run|logs|launch] [-- <7thdroid.sh options>]`. With no action:
 **status**, then **sync**, then a **run** of `--install --dry-run --yes`.
 
-This builds on the **droiddeckctl** and **adb** skills: load them for the command details,
-safety rules and device notes. Every command below runs in Git Bash, with:
+Commands run in bash on the development machine (WSL), with `adb` on PATH and a DroidDeck checkout for
+its control tool (`CLAUDE.local.md` says where it is):
 
 ```bash
-export MSYS_NO_PATHCONV=1     # keeps /root/... and /sdcard/... from becoming Windows paths
-DD=C:/Users/coglesby/source/repos/DroidDeck
-CTL="python $DD/tools/droiddeckctl"
+CTL="python3 $HOME/dev/refs/DroidDeck/tools/droiddeckctl"
 ```
 
 `CLAUDE.local.md` (git-ignored) has this machine's device target: serial, device folder. Pass
 `--serial` / `-s` when more than one device is connected.
 
-| Where | Windows / adb | Inside the session |
+| Where | Host / adb | Inside the session |
 |---|---|---|
 | Deployed tree | `/sdcard/Download/7thDroid-dev` | `/root/Storage/Download/7thDroid-dev` |
 | Task logs (last three runs each) | | `/root/.local/state/7thdroid/<task>.log*`: `install`, `install-ffnx`, `uninstall`, `backup`, `restore`, `steam-shortcut`, `save-logs` |
@@ -52,7 +50,7 @@ CTL="python $DD/tools/droiddeckctl"
 
 ```bash
 STAGE="<session scratchpad>/7thDroid-dev"
-python .claude/skills/device-test/stage.py . "$STAGE"
+python3 .claude/skills/device-test/stage.py . "$STAGE"
 adb push "$STAGE" /sdcard/Download/
 adb shell cat /sdcard/Download/7thDroid-dev/.deployed
 ```
@@ -77,7 +75,7 @@ logs or anything else in Downloads.
 
    ```bash
    $CTL guest --timeout 300 -- bash /root/Storage/Download/7thDroid-dev/7thdroid.sh --install --dry-run --yes --version stable 2>/dev/null > "<scratchpad>/run.json"
-   python -c "import json,sys; d=json.load(open(sys.argv[1],encoding='utf-8')); print(d['exitCode'], d['timedOut']); print(d['stdout']['text'][-6000:]); print(d['stderr']['text'][-3000:])" "<scratchpad>/run.json"
+   python3 -c "import json,sys; d=json.load(open(sys.argv[1],encoding='utf-8')); print(d['exitCode'], d['timedOut']); print(d['stdout']['text'][-6000:]); print(d['stderr']['text'][-3000:])" "<scratchpad>/run.json"
    ```
 
 3. **The device is a test device: run whatever the test needs, with no permission asked.** That
@@ -166,7 +164,7 @@ library and profile (`scratch_home.py`: twelve mods, every third inactive, Mod 0
 cached catalog), push it, and point every folder the app writes to into it:
 
 ```bash
-python .claude/skills/device-test/scratch_home.py . "<scratchpad>/7thdroid-g1"   # needs GTK: run under xvfb-run
+python3 .claude/skills/device-test/scratch_home.py . "<scratchpad>/7thdroid-g1"   # needs GTK: run under xvfb-run
 adb push "<scratchpad>/7thdroid-g1" /sdcard/Download/
 G=/root/Storage/Download/7thdroid-g1
 $CTL run /usr/bin/env HOME=$G XDG_DATA_HOME=$G/data XDG_STATE_HOME=$G/state XDG_CACHE_HOME=$G/cache \
@@ -189,7 +187,7 @@ Without `SEVENTHDROID_LOGS_DIR` and `SEVENTHDROID_BACKUP_DIR`, Save logs and Bac
   expected one, before later presses can land on a real task.
 
   ```bash
-  python .claude/skills/device-test/navtest.py --serial <serial> \
+  python3 .claude/skills/device-test/navtest.py --serial <serial> \
     --trace /sdcard/Download/7thdroid-g1/trace.jsonl .claude/skills/device-test/nav-landscape.json
   adb pull /sdcard/Download/7thdroid-g1/shots "<scratchpad>"
   ```
@@ -207,6 +205,9 @@ Without `SEVENTHDROID_LOGS_DIR` and `SEVENTHDROID_BACKUP_DIR`, Save logs and Bac
 - The installed tile: `$CTL ui click rail-desktop`, then `$CTL ui click --match "7thDroid Canary AppImage"`
   (or "7thDroid AppImage"). A test AppImage is built with `packaging/build-appimage.sh` (WSL has the
   tools).
+
+- Holding a pad button across something else (a game exit, say): `$CTL input pad a --action down`, do the
+  other thing, then `$CTL input pad a --action up`. `--hold MS` is for a press of a known length.
 
 ## lock the inputs (before any driven test)
 
@@ -333,7 +334,7 @@ dialog, which needs several clicks and a file picker:
 ```bash
 $CTL stop                                   # nothing may be running from the tile
 adb -s <serial> push dist/<build>.AppImage /sdcard/Download/    # optional: keeps the file with the others
-python .claude/skills/device-test/replace_tile.py --serial <serial> "7thDroid Canary" dist/<build>.AppImage
+python3 .claude/skills/device-test/replace_tile.py --serial <serial> "7thDroid Canary" dist/<build>.AppImage
 ```
 
 `replace_tile.py` finds the tile by its `name`, unpacks the AppImage on this machine (unsquashfs), pushes
@@ -343,6 +344,18 @@ id, name and icon, so open it from Desktop as before (`$CTL ui click --match "Op
 the version in the window's header confirms the build. The tile's id still carries the first build's
 file name, which does not matter. Adding a tile that does not exist yet, or removing one, still goes
 through the Desktop page (Add, or the tile's own page > Remove; never the Desktop page's Uninstall).
+
+## the same build behind the Steam entry
+
+The Steam entry does not run the tile: it runs a copy of the app in `~/.local/share/7thdroid/7thdroid`,
+so it keeps the old build after `build_tile.sh`. Refresh the copy with 7thDroid's own Add to Steam task,
+from a session where Steam is not running (the tile's, for example), then check the version in the
+window's header when the entry opens:
+
+```bash
+TILE=/opt/appimages/user/<the Canary tile's folder>
+$CTL guest --timeout 120 -- sh -c "UI_MODE=none bash $TILE/app/share/7thdroid/7thdroid.sh --yes --steam-shortcut"
+```
 
 ## Device notes
 
