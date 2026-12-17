@@ -109,6 +109,14 @@ class NavigationTest(unittest.TestCase):
         kick = mock.patch.object(dlqueue.Runner, "kick")
         kick.start()
         self.addCleanup(kick.stop)
+        # Nor may a catalog refresh: none starts with the app, and one a test starts gets no answer
+        # unless the test gives it one (see hold_catalog_fetch).
+        self.catalogs_at_start = app.App.catalogs_at_start  # for the tests of the startup refresh
+        for patcher in (mock.patch.object(app.App, "catalogs_at_start"),
+                        mock.patch.object(catalog_store, "fetch_url",
+                                          side_effect=OSError("no network in tests"))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.compatdata = build_prefix(self.dir)
         ui_gtk.Window.TRANSITION_MS = 0
         self.app = FixtureApp({"installed": True, "compatdata": self.compatdata,
@@ -1072,8 +1080,6 @@ class NavigationTest(unittest.TestCase):
         self.assertIn("Mods are being downloaded", " ".join(self.texts()))
         self.app.start_task(["--install-ffnx"])
         self.assertIsNone(self.app.task)
-        self.app.refresh_catalogs()
-        self.assertFalse(self.app.catalog_refreshing)
         self.queue().pause(item.id)
         self.assertFalse(self.app.queue_busy())
 
@@ -1553,29 +1559,6 @@ class NavigationTest(unittest.TestCase):
         self.press("cancel")
         self.assert_page("catalogs")
 
-    def refreshed(self):
-        result = mock.Mock(fetched=["one"], failed=[])
-        store = catalog_store.CatalogStore()
-        self.app._refresh_finished(store, result, None, self.app.catalog_generation)
-        self.settle()
-
-    def test_a_refresh_reports_on_the_page_it_was_started_from(self):
-        url = self.app.shop().settings.subscriptions[0].url
-        self.open(self.app.show_catalogs)
-        self.open(self.app.show_subscriptions)
-        self.open(self.app.show_loading_page, "Refreshing catalogs")
-        self.refreshed()
-        self.assert_page("subscriptions")
-        self.assertIn("Updated 1 catalog.", self.texts())
-        self.open(self.app.show_subscription, url)
-        self.open(self.app.show_loading_page, "Refreshing catalogs")
-        self.refreshed()
-        self.assert_page("subscription/" + url)
-        self.assertIn("Updated 1 catalog.", self.texts())
-        self.press("cancel")
-        self.assert_page("subscriptions")
-        self.assertNotIn("Updated 1 catalog.", self.texts())  # the note was for once
-
     def test_a_successful_import_leaves_the_picker_out_of_the_history(self):
         folder = os.path.join(self.dir, "picker")
         os.makedirs(os.path.join(folder, "inner"))
@@ -1636,7 +1619,12 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(self.history_keys(), ["menu/Play", "catalogs"])
 
     def test_finish_setup_returns_to_play(self):
-        self.open(self.app.show_setup)
+        self.app.fixture_status["ffnx_state"] = "none"
+        self.app.refresh()
+        self.open(self.app.show_menu)
+        self.go_to("Finish setup")
+        self.press("activate")
+        self.assert_page("setup")
         self.press("cancel")
         self.assert_page("menu/Play")
         self.assertEqual(self.history_keys(), ["menu/Play"])
@@ -1816,6 +1804,300 @@ class NavigationTest(unittest.TestCase):
         self.open(self.app.show_mod, "m01")
         self.finish_catalog_read()
         self.assertIn("Catalog page", self.control_keys())
+
+
+    # ---- the background catalog refresh ---------------------------------------------------------
+
+    def hold_catalog_fetch(self, error=None):
+        """Downloads of a catalog wait until the event is set, then give the example catalog (with m01
+        as its mod) or raise ERROR."""
+        release = threading.Event()
+        self.fetched = []
+
+        def fetch(url, timeout=None):
+            self.fetched.append(url)
+            release.wait(10)
+            if error:
+                raise OSError(error)
+            text = CATALOG.replace("8db9ba1a-99ec-4d07-9341-8f87e4ab07e7", "m01")
+            return text.replace("<PreviewImage>https://example.com/preview.png</PreviewImage>",
+                                "").encode()
+
+        patcher = mock.patch.object(catalog_store, "fetch_url", fetch)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(release.set)
+        return release
+
+    def finish_refresh(self, release=None):
+        if release is not None:
+            release.set()
+        deadline = time.monotonic() + 5
+        while self.app.catalog_run is not None and time.monotonic() < deadline:
+            self.pump_for(0.02)
+        self.assertIsNone(self.app.catalog_run)
+        self.settle()
+
+    def start_refresh(self, error=None):
+        release = self.hold_catalog_fetch(error)
+        self.app.refresh_catalogs()
+        self.settle()
+        self.assertIsNotNone(self.app.catalog_run)
+        return release
+
+    def subscription_url(self):
+        return self.app.shop().settings.subscriptions[0].url
+
+    def test_play_works_while_the_catalogs_refresh(self):
+        self.start_refresh()
+        with mock.patch.object(app.subprocess, "Popen", return_value=mock.Mock(pid=12345)), \
+                mock.patch.object(app.GLib, "child_watch_add"):
+            self.app.start_play(vanilla=True)
+        self.assertEqual(self.app.task, 12345)
+        self.assertFalse(self.app.catalog_run["cancel"].cancelled)
+
+    def test_a_mod_install_works_while_the_catalogs_refresh(self):
+        self.cache_catalog()
+        self.start_refresh()
+        self.app.start_install(self.example_mod())
+        self.assertEqual([item.mod_id for item in self.queue().items()], [self.example_mod()])
+
+    def test_an_import_is_not_refused_while_the_catalogs_refresh(self):
+        self.start_refresh()
+        with mock.patch.object(self.app, "_import_worker"):
+            self.app.import_mod(os.path.join(self.dir, "some-mod"))
+        self.assertIn("Importing some-mod", self.texts())
+
+    def test_downloads_do_not_hold_a_refresh_up(self):
+        self.add_download("a")
+        self.start_refresh()
+
+    def test_a_refresh_saves_the_check_time(self):
+        self.finish_refresh(self.start_refresh())
+        self.assertTrue(self.app.shop().settings.subscriptions[0].last_check)
+        self.assertIsNotNone(self.app.catalog_cache().mod("m01"))
+
+    def test_a_setting_changed_during_a_refresh_survives_it(self):
+        release = self.start_refresh()
+        self.app.save_option("AutoUpdateMods", True)
+        self.finish_refresh(release)
+        settings = self.app.shop().settings
+        self.assertIn("AutoUpdateMods", settings.options)
+        self.assertTrue(settings.subscriptions[0].last_check)
+
+    def test_a_subscription_removed_during_a_refresh_stays_removed(self):
+        shop = self.app.shop()
+        shop.settings.add_subscription("Other", "iros://Url/https$example.com/b.xml")
+        shop.settings.save()
+        url = self.subscription_url()
+        release = self.start_refresh()
+        self.app.remove_subscription(url)
+        self.finish_refresh(release)
+        self.assertEqual([s.name for s in self.app.shop().settings.subscriptions], ["Other"])
+        self.assertEqual([e["url"] for e in catalog_store.CatalogStore().sources()],
+                         ["iros://Url/https$example.com/b.xml"])
+
+    def test_a_subscription_added_during_a_refresh_is_fetched(self):
+        release = self.start_refresh()
+        self.app.add_subscription("Other", "https://example.com/b.xml")
+        self.finish_refresh(release)
+        self.assertIn("https://example.com/b.xml", self.fetched)
+        self.assertTrue(all(s.last_check for s in self.app.shop().settings.subscriptions))
+
+    def test_adding_a_subscription_fetches_it(self):
+        release = self.hold_catalog_fetch()
+        self.app.add_subscription("Other", "https://example.com/b.xml")
+        self.finish_refresh(release)
+        self.assertIn("https://example.com/b.xml", self.fetched)
+
+    def test_at_start_a_missing_catalog_is_fetched(self):
+        release = self.hold_catalog_fetch()
+        self.catalogs_at_start(self.app)
+        self.assertIsNotNone(self.app.catalog_run)
+        self.finish_refresh(release)
+        self.fetched.clear()
+        self.catalogs_at_start(self.app)  # it is fresh now
+        self.assertIsNone(self.app.catalog_run)
+        self.assertEqual(self.fetched, [])
+
+    def test_the_empty_catalogs_page_says_they_are_downloading(self):
+        release = self.hold_catalog_fetch()
+        self.app.request_catalog_refresh()
+        self.open(self.app.show_catalogs)
+        self.assertIn("Downloading the catalogs…", self.texts())
+        self.finish_refresh(release)
+        self.assert_page("catalogs")
+        self.assertNotIn("Downloading the catalogs…", self.texts())
+        self.assertIn("catalog/m01", self.control_keys())
+
+    def test_a_failed_first_download_offers_another_try(self):
+        release = self.hold_catalog_fetch(error="the network is off")
+        self.app.request_catalog_refresh()
+        self.open(self.app.show_catalogs)
+        self.finish_refresh(release)
+        self.assert_page("catalogs")  # no message page
+        self.assertIn("Could not fetch:\n· Example: the network is off", self.texts())
+        self.assertIn("retry", self.control_keys())
+        release = self.hold_catalog_fetch()
+        self.go_to("retry")
+        self.press("activate")
+        self.assertIn("Downloading the catalogs…", self.texts())
+        self.finish_refresh(release)
+        self.assertIn("catalog/m01", self.control_keys())
+
+    def test_a_failure_with_a_cached_copy_keeps_the_list(self):
+        self.finish_refresh(self.start_refresh())
+        release = self.start_refresh(error="the network is off")
+        self.open(self.app.show_catalogs)
+        self.assertIn("Refreshing the catalogs…", self.texts())
+        self.finish_refresh(release)
+        self.assertIn("Could not fetch:\n· Example: the network is off\nThe list is from the last download.",
+                      self.texts())
+        self.assertIn("catalog/m01", self.control_keys())
+        self.assertNotIn("retry", self.control_keys())
+
+    def test_a_refresh_that_ends_does_not_leave_the_page_the_user_is_on(self):
+        release = self.start_refresh()
+        self.tab("Settings")
+        self.go_to("renderer_backend")
+        place = self.scroll()
+        self.finish_refresh(release)
+        self.assert_page("menu/Settings")
+        self.assertEqual(self.focus(), "renderer_backend")
+        self.assertEqual(self.scroll(), place)
+
+    def test_a_refresh_that_ends_keeps_the_selection_on_the_catalogs_page(self):
+        self.cache_catalog(30)
+        release = self.start_refresh()
+        self.open(self.app.show_catalogs)
+        self.go_to("Subscriptions")
+        self.finish_refresh(release)
+        self.assert_page("catalogs")
+        self.assertEqual(self.focus(), "Subscriptions")
+        self.assertEqual(self.history_keys(), ["menu/Play", "catalogs"])
+
+    def test_the_catalogs_page_waits_for_a_popup_to_close(self):
+        release = self.hold_catalog_fetch()
+        self.app.request_catalog_refresh()
+        self.open(self.app.show_catalogs)
+        self.open(self.app.alert, "Look", "at this")
+        self.finish_refresh(release)
+        self.assertIsNotNone(self.app.popup)
+        self.press("cancel")
+        self.pump_for(0.6)
+        self.settle()
+        self.assertIn("catalog/m01", self.control_keys())
+
+    def test_the_refresh_buttons_say_when_a_refresh_is_running(self):
+        url = self.subscription_url()
+        self.open(self.app.show_subscriptions)
+        release = self.hold_catalog_fetch()
+        self.app.refresh_catalogs()
+        self.settle()
+        self.assert_page("subscriptions")
+        self.assertIn("Refreshing…", self.texts())
+        self.open(self.app.show_subscription, url)
+        self.assertIn("Refreshing…", self.texts())
+        self.finish_refresh(release)
+        self.assert_page("subscription/" + url)
+        self.assertIn("Refresh now", self.texts())
+        self.assertIn("Updated 1 catalog.", self.texts())
+        self.press("cancel")
+        self.assert_page("subscriptions")
+        self.assertIn("Refresh all catalogs", self.texts())
+        self.assertNotIn("Updated 1 catalog.", self.texts())  # the note was for once
+
+    def test_the_selection_stays_on_the_refresh_button_through_a_refresh(self):
+        self.subscription_url()
+        self.open(self.app.show_subscriptions)
+        self.go_to("refresh")
+        release = self.hold_catalog_fetch()
+        self.press("activate")
+        self.assertIn("Refreshing…", self.texts())
+        self.assertEqual(self.focus(), "refresh")
+        run = self.app.catalog_run
+        self.press("activate")
+        self.assert_page("subscriptions")
+        self.assertIs(self.app.catalog_run, run)
+        self.assertIsNone(self.app.catalog_again)
+        self.finish_refresh(release)
+        self.assertEqual(self.focus(), "refresh")
+
+    def test_a_result_that_came_in_on_another_page_shows_on_the_next_visit(self):
+        release = self.start_refresh()
+        self.tab("Manage")
+        self.finish_refresh(release)
+        self.assert_page("menu/Manage")
+        self.open(self.app.show_subscriptions)
+        self.assertIn("Updated 1 catalog.", self.texts())
+
+    def test_a_refresh_nobody_asked_for_leaves_no_note(self):
+        release = self.hold_catalog_fetch()
+        self.app.request_catalog_refresh()
+        self.finish_refresh(release)
+        self.assertIsNone(self.app.catalog_note)
+
+    def test_check_times_wait_for_a_running_task(self):
+        release = self.start_refresh()
+        with mock.patch.object(app.subprocess, "Popen", return_value=mock.Mock(pid=12345)), \
+                mock.patch.object(app.GLib, "child_watch_add"):
+            self.app.start_task(["--backup"])
+        self.finish_refresh(release)
+        self.assertFalse(self.app.shop().settings.subscriptions[0].last_check)
+        self.open(self.app.on_task_done, 12345, 0)
+        self.assertTrue(self.app.shop().settings.subscriptions[0].last_check)
+
+    def test_check_times_are_dropped_when_the_install_is_gone(self):
+        release = self.start_refresh()
+        with mock.patch.object(app.subprocess, "Popen", return_value=mock.Mock(pid=12345)), \
+                mock.patch.object(app.GLib, "child_watch_add"):
+            self.app.start_task(["--backup"])
+        self.finish_refresh(release)
+        self.app.fixture_status = {"installed": False}
+        self.open(self.app.on_task_done, 12345, 0)
+        self.assertIsNone(self.app.catalog_merge)
+        self.assertFalse(workshop.Workshop(self.compatdata).load().settings.subscriptions[0].last_check)
+
+    def test_uninstall_cancels_a_running_refresh(self):
+        release = self.start_refresh()
+        with mock.patch.object(app.subprocess, "Popen", return_value=mock.Mock(pid=12345)), \
+                mock.patch.object(app.GLib, "child_watch_add"):
+            self.app.start_task(["--uninstall"])
+        self.finish_refresh(release)
+        self.assertFalse(os.path.exists(os.path.join(paths.cache_dir(), "catalogs")))
+        self.app.fixture_status = {"installed": False}
+        self.open(self.app.on_task_done, 12345, 0)
+        self.assertIsNone(self.app.catalog_run)
+        self.assertFalse(os.path.exists(os.path.join(paths.cache_dir(), "catalogs")))
+
+    def test_a_declined_uninstall_starts_the_refresh_over(self):
+        release = self.start_refresh()
+        with mock.patch.object(app.subprocess, "Popen", return_value=mock.Mock(pid=12345)), \
+                mock.patch.object(app.GLib, "child_watch_add"):
+            self.app.start_task(["--uninstall"])
+        self.finish_refresh(release)
+        self.open(self.app.on_task_done, 12345, 1 << 8)
+        self.finish_refresh()
+        self.assertTrue(self.app.shop().settings.subscriptions[0].last_check)
+
+    def test_an_install_or_restore_fetches_the_catalogs_it_needs(self):
+        for task in ("--install", "--restore"):
+            with self.subTest(task=task):
+                shutil.rmtree(os.path.join(paths.cache_dir(), "catalogs"), ignore_errors=True)
+                release = self.hold_catalog_fetch()
+                release.set()
+                with mock.patch.object(app.subprocess, "Popen", return_value=mock.Mock(pid=12345)), \
+                        mock.patch.object(app.GLib, "child_watch_add"):
+                    self.app.start_task([task])
+                self.open(self.app.on_task_done, 12345, 0)
+                self.finish_refresh()
+                self.assertEqual(len(self.fetched), 1)
+
+    def test_uncached_catalogs_are_not_a_setup_step(self):
+        self.assertTrue(self.app.setup_required_done())
+        self.assertNotIn("Finish setup", self.control_keys())
+        self.open(self.app.show_setup)
+        self.assertFalse(any("catalog" in text.lower() for text in self.texts()))
 
 
 # A 1x1 GIF.

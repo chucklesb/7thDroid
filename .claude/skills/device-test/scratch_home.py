@@ -6,7 +6,8 @@
 DEST must be a folder named 7thdroid-g1; it is emptied first. Push it with
 `adb push DEST /sdcard/Download/`. It holds a fake prefix with twelve mods (every third inactive,
 Mod 01 with a preview picture), install.env pointing at it, prefs that skip first-run setup, and a
-cached catalog with one mod. --history adds what nav-history.json walks through: Mod 01 in the
+cached catalog with one mod, dated so the app does not refresh it (rebuild a home older than a few
+hours). There is no FFNx, so Play shows the Finish setup row the scenarios pass. --history adds what nav-history.json walks through: Mod 01 in the
 catalog too, and a paused download of the catalog's example mod. A PREVIEW-FILE (an animated GIF, say) replaces Mod 01's picture. The
 window tests build the same profile (tests/test_ui_nav.py), so the two give the same pages.
 
@@ -17,6 +18,7 @@ import json
 import os
 import shutil
 import sys
+import time
 
 GUEST = "/root/Storage/Download/7thdroid-g1"
 EXAMPLE_ID = "8db9ba1a-99ec-4d07-9341-8f87e4ab07e7"
@@ -73,7 +75,12 @@ def main():
         queue.pause(item.id)
     with open(os.path.join(cache, "index.json"), "w", encoding="utf-8") as f:
         json.dump({"version": catalog_store.INDEX_VERSION,
-                   "sources": [{"file": "a.xml", "name": "Example"}]}, f)
+                   "sources": [{"file": "a.xml", "name": "Example",
+                                "url": "iros://Url/https$example.com/a.xml",
+                                # half a day back: fresh whichever time zone the device is in
+                                "last_success": time.strftime(
+                                    catalog_store.TIME_FORMAT,
+                                    time.localtime(time.time() - 12 * 3600))}]}, f)
     print(dest)
 
 

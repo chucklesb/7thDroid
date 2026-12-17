@@ -124,10 +124,12 @@ class App(ui_gtk.Window):
         self.catalog_update_filter = "all"
         self.catalog_sort = "name"
         self.catalog_sort_desc = False
-        self.catalog_refreshing = False
-        self.catalog_fetching = 0
-        self.catalog_generation = 0
-        self.catalog_next = None
+        self.catalog_run = None  # the background refresh that is running
+        self.catalog_again = None  # the refresh to start once that has ended: {"force", "manual"}
+        self.catalog_merge = None  # what a refresh learned about the subscriptions, not saved yet
+        self.catalog_result = None  # how the last refresh went, for the Catalogs page
+        self.catalog_note = None  # the result of a refresh the user asked for, until a page shows it
+        self.catalog_show_timer = None
         self.control_edit = None
         self.dlq = None  # the download queue and its runner, made when the library is known
         self.dlq_runner = None
@@ -150,6 +152,7 @@ class App(ui_gtk.Window):
         self.startup_note = self.startup_note or self.auto_import()
         self.keep_game_logs()
         self.show_start()
+        self.catalogs_at_start()
 
     def keep_game_logs(self):
         """Recover the last launch's game and DroidDeck logs, if a killed 7thDroid left them unkept
@@ -199,10 +202,6 @@ class App(ui_gtk.Window):
     def start_task(self, args, on_success=None, on_failure=None):
         if self.task is not None:
             return
-        if self.catalog_refreshing:
-            self.show_message("Busy", "Wait for the catalog refresh to finish first.",
-                              save_logs=False)
-            return
         if args and args[0] in QUEUE_GATED_TASKS and self.queue_busy():
             return
         self.drain_replies()
@@ -223,6 +222,9 @@ class App(ui_gtk.Window):
             self.show_message("Could not start 7thDroid's task", str(e))
             return
         log.close()
+        if args[:1] == ["--uninstall"] and self.catalog_run is not None:
+            # Uninstall removes the cache folder. If it is declined, the refresh starts over.
+            self.cancel_catalog_run()
         self.task = process.pid
         self.task_args = list(args)
         self.task_done = on_success
@@ -339,6 +341,7 @@ class App(ui_gtk.Window):
             GLib.source_remove(self.cancel_timer)
             self.cancel_timer = None
         self.task = None
+        GLib.idle_add(self.catalogs_after_task, list(self.task_args), code)
         self.pending = None
         self.on_cancel = None
         self.release_pad_after_game()  # a task that died during the game never reported the exit
@@ -410,23 +413,8 @@ class App(ui_gtk.Window):
 
     def setup_steps(self):
         return ui_model.setup_steps(
-            self.status, self.catalogs_done(), bool(self.status.get("steam_shortcut")),
+            self.status, bool(self.status.get("steam_shortcut")),
             prefs.Prefs().get("setup_steam_skipped"))
-
-    def catalogs_cached(self):
-        try:
-            return self.catalog_cache().has_cache()
-        except Exception:
-            return False
-
-    def catalogs_done(self):
-        """Cached catalogs, or no subscriptions at all: there is nothing to fetch."""
-        if self.catalogs_cached():
-            return True
-        try:
-            return not self.shop().settings.subscriptions
-        except (KeyError, workshop.WorkshopError, OSError):
-            return False
 
     def setup_required_done(self):
         return ui_model.setup_required_done(self.setup_steps())
@@ -466,24 +454,6 @@ class App(ui_gtk.Window):
             if self.status.get("ffnx_bundle"):
                 return "Not installed yet. " + included
             return "Not installed yet, and 7thDroid's bundled FFNx is missing."
-        if key == "catalogs":
-            if not self.status.get("installed"):
-                return "Install the game first."
-            if self.catalog_refreshing:
-                return "Fetching the catalogs…"
-            if self.catalogs_cached():
-                try:
-                    count = len(self.catalog_cache().sources())
-                    last = self.catalog_cache().last_success()
-                except Exception:
-                    count, last = 0, ""
-                detail = "%d subscribed catalog%s" % (count, "" if count == 1 else "s")
-                if last:
-                    detail += ", last fetched %s" % last.replace("T", " ")
-                return detail
-            if self.catalogs_done():
-                return "No subscriptions yet; add one under Catalogs > Subscriptions."
-            return "Download the mod catalogs so Catalogs can show mods."
         if key == "steam":
             if not self.status.get("installed"):
                 return "Install the game first."
@@ -500,8 +470,6 @@ class App(ui_gtk.Window):
             return self.setup_install_game
         if key == "ffnx":
             return self.setup_install_ffnx if self.status.get("installed") else None
-        if key == "catalogs":
-            return self.setup_fetch_catalogs if self.status.get("installed") else None
         if key == "steam":
             if (not self.status.get("installed") or step["done"]
                     or not self.status.get("shortcuts_tool")):
@@ -517,7 +485,7 @@ class App(ui_gtk.Window):
         required_done = ui_model.setup_required_done(steps)
         next_step = ui_model.setup_next(steps)
         content = [label("Set up 7thDroid", "page-title"),
-                   label("FINAL FANTASY VII, FFNx and the mod catalogs. Only the game is required.",
+                   label("FINAL FANTASY VII and FFNx. Only the game is required.",
                          "muted")]
         if self.status.get("status_error"):
             content.append(self.hero("!", "Could not read the install",
@@ -547,8 +515,6 @@ class App(ui_gtk.Window):
                         if not step["done"] and not step["optional"]), "")
             if key == "ffnx":
                 primary = self.button("Install FFNx", self.setup_install_ffnx, primary=True)
-            elif key == "catalogs":
-                primary = self.button("Fetch catalogs", self.setup_fetch_catalogs, primary=True)
             else:
                 primary = self.button("Continue setup", self.show_setup, primary=True)
             secondary = self.button("Later", self.later_setup)
@@ -614,24 +580,6 @@ class App(ui_gtk.Window):
         prefs.Prefs().set("setup_steam_skipped", True)
         self.show_setup(note="The Steam entry is optional. You can add it later from Manage > "
                              "Add to Steam.")
-
-    def setup_fetch_catalogs(self):
-        self.refresh_catalogs(next_page=self.setup_catalogs_finished, setup=True)
-
-    def setup_catalogs_finished(self, _store, result, error):
-        if error:
-            self.show_setup(note="Could not fetch the catalogs: %s. You can retry, or continue "
-                                 "and fetch them later from Catalogs > Subscriptions." % error)
-        elif result is not None and result.failed:
-            self.show_setup(note="Fetched %d catalog%s; could not fetch: %s." % (
-                len(result.fetched), "" if len(result.fetched) == 1 else "s",
-                ", ".join(name for name, _message in result.failed)))
-        elif result is not None:
-            self.show_setup(note="Fetched %d catalog%s." % (
-                len(result.fetched), "" if len(result.fetched) == 1 else "s"))
-        else:
-            self.show_setup()
-        return False
 
     # ---- menu -------------------------------------------------------------------------------
 
@@ -1811,8 +1759,8 @@ class App(ui_gtk.Window):
 
     def import_mod(self, path):
         queue = self.queue()
-        if self.catalog_refreshing or (queue is not None and queue.installing()):
-            self.show_message("Busy", "Wait for the current install or catalog refresh to finish.",
+        if queue is not None and queue.installing():
+            self.show_message("Busy", "Wait for the current install to finish.",
                               save_logs=False)
             return
         name = os.path.basename(path.rstrip("/\\")) or path
@@ -1892,7 +1840,7 @@ class App(ui_gtk.Window):
             return
         installed = {record.mod_id.strip().casefold(): record
                      for record in library.items}
-        if not self.catalog_refreshing:
+        if self.catalog_run is None:
             self.queue_auto_updates(catalog_store.auto_update_candidates(merged.mods, installed),
                                     installed)
         def fill_results(box):
@@ -1907,6 +1855,14 @@ class App(ui_gtk.Window):
             widgets = [self.section("Mods", detail="%d" % len(mods) if mods else None)]
             if not subscriptions:
                 widgets.append(label("Subscribe to a catalog to browse and install mods.", "muted"))
+            elif not merged.mods and not cached:
+                if self.catalog_run is not None:
+                    widgets.append(label("Downloading the catalogs…", "muted"))
+                else:
+                    widgets.append(self.text_card(self.catalog_problem()
+                                                  or "The catalogs have not been downloaded yet."))
+                    widgets.append(self.buttons(self.button("Try again", self.refresh_catalogs,
+                                                            primary=True, key="retry")))
             elif not mods:
                 widgets.append(label("No matching mods in the catalogs.", "muted"))
             else:
@@ -1928,6 +1884,7 @@ class App(ui_gtk.Window):
                                                on_built=self.catalog_built))
             self.swap_contents(box, widgets)
 
+        cached = store.has_cache()
         results = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=self.px(10))
         timer = {"id": None}
 
@@ -1977,6 +1934,12 @@ class App(ui_gtk.Window):
         content = [label("Catalogs", "page-title"), toolbar]
         if note:
             content.append(self.text_card(note))
+        if cached and subscriptions:
+            problem = self.catalog_problem()
+            if self.catalog_run is not None:
+                content.append(label("Refreshing the catalogs…", "muted"))
+            elif problem:
+                content.append(self.text_card(problem + "\nThe list is from the last download."))
         content += [self.row("Subscriptions", self.show_subscriptions, detail=names), results]
         self.page_with_back("Catalogs", content, key="catalogs", reopen=self.show_catalogs,
                             alive=self.is_installed)
@@ -2392,10 +2355,6 @@ class App(ui_gtk.Window):
 
     def start_install(self, mod_id, with_requirements=False):
         """Queue a catalog mod (and, when asked, the catalog mods it needs first)."""
-        if self.catalog_refreshing:
-            self.show_message("Catalogs are refreshing",
-                              "Wait for the catalog refresh to finish first.", save_logs=False)
-            return
         mod = self.catalog_cache().mod(mod_id)
         if mod is None:
             self.show_catalogs()
@@ -2602,9 +2561,10 @@ class App(ui_gtk.Window):
         except (KeyError, workshop.WorkshopError) as e:
             self.show_message("Could not read the subscriptions", str(e))
             return
+        note = note or self.take_catalog_note()
         content = [label("Catalog subscriptions", "page-title"),
-                   label("Catalogs are fetched only when you refresh them; the last good copy "
-                         "stays cached.", "muted")]
+                   label("Catalogs refresh by themselves about once a day. The last good copy "
+                         "stays when one can't be reached.", "muted")]
         if note:
             content.append(self.text_card(note))
         if not subscriptions:
@@ -2619,7 +2579,7 @@ class App(ui_gtk.Window):
                                     lambda url=subscription.url: self.show_subscription(url),
                                     detail=detail))
         content.append(self.buttons(
-            self.button("Refresh all catalogs", self.refresh_catalogs, primary=True),
+            self.refresh_button("Refresh all catalogs"),
             self.button("Add a subscription", self.show_add_subscription)))
         self.page_with_back("Subscriptions", content, key="subscriptions",
                             reopen=self.show_subscriptions, alive=self.is_installed)
@@ -2643,6 +2603,7 @@ class App(ui_gtk.Window):
         if subscription is None:
             self.show_subscriptions(note=note)
             return
+        note = note or self.take_catalog_note()
         lines = [subscription.url]
         if subscription.last_check:
             lines.append("Last successful check: %s" % subscription.last_check)
@@ -2655,7 +2616,7 @@ class App(ui_gtk.Window):
         if note:
             content.append(self.text_card(note))
         content.append(self.buttons(
-            self.button("Refresh now", self.refresh_catalogs, primary=True),
+            self.refresh_button("Refresh now"),
             self.button("Remove", lambda: self.confirm_remove_subscription(url))))
         self.page_with_back(subscription.name or "Catalog", content, key="subscription/%s" % url,
                             reopen=lambda note=None: self.show_subscription(url, note),
@@ -2696,6 +2657,8 @@ class App(ui_gtk.Window):
             return
         self.history.drop(lambda key: key == "subscription/%s" % url)
         self.catalog_cache_store = None
+        if self.catalog_run is not None:  # it would write the removed catalog back into the cache
+            self.cancel_catalog_run()
         self.show_subscriptions(note="Removed %s." % (subscription.name or subscription.url))
 
     def show_add_subscription(self):
@@ -2735,109 +2698,194 @@ class App(ui_gtk.Window):
             self.show_message("Could not add the subscription", str(e))
             return
         self.catalog_cache_store = None
-        self.show_subscriptions(note="Added the subscription. Refresh the catalogs to fetch it.")
+        if self.catalog_run is not None:  # it does not know about the new catalog
+            self.cancel_catalog_run()
+        else:
+            self.request_catalog_refresh()
+        self.show_subscriptions(note="Added the subscription. Its catalog downloads in the background.")
 
-    def refresh_catalogs(self, next_page=None, setup=False):
-        if self.catalog_refreshing:
-            if setup:
-                self.show_setup(note="A catalog fetch is already running. You can skip it and "
-                                     "try again when it finishes.")
-            return
-        queue = self.queue()
-        if queue is not None and queue.active():
-            if setup:
-                self.show_setup(note=self.queue_busy_message())
-            else:
-                self.queue_busy()
-            return
+    # ---- the background catalog refresh -----------------------------------------------------
+    #
+    # One refresh runs at a time, on a thread that only writes the catalog cache. What it learns
+    # about the subscriptions is saved to settings.xml on the GTK thread, while no task is running.
+
+    def catalogs_at_start(self):
+        self.request_catalog_refresh()
+
+    def refresh_catalogs(self):
+        """Refresh all catalogs, Refresh now and Try again: fetch whether or not it is due."""
         self.refresh()
         if not self.status.get("installed"):
-            if setup:
-                self.show_setup(note=NOT_SET_UP)
-            else:
-                self.show_message("Catalogs", NOT_SET_UP)
+            self.show_message("Catalogs", NOT_SET_UP)
             return
         try:
             subscriptions = self.shop().settings.subscriptions
         except (KeyError, workshop.WorkshopError) as e:
-            if setup:
-                self.show_setup(note="Could not read the subscriptions: %s" % e)
-            else:
-                self.show_message("Could not read the subscriptions", str(e))
+            self.show_message("Could not read the subscriptions", str(e))
             return
         if not subscriptions:
-            if setup:
-                self.show_setup(note="No catalogs are subscribed. Add one under Catalogs > "
-                                     "Subscriptions.")
-            else:
-                self.show_subscriptions(note="Add a subscription first.")
+            self.show_subscriptions(note="Add a subscription first.")
             return
-        self.catalog_refreshing = True
-        self.catalog_fetching += 1
-        generation = self.catalog_fetching
-        self.catalog_generation = generation
-        self.catalog_next = next_page
-        if setup:
-            self.show_catalog_wait_page()
-        else:
-            self.show_loading_page("Refreshing catalogs",
-                                   "Each subscription is fetched once. The big catalogs can take a "
-                                   "minute; the last good copy is kept when a fetch fails.")
-        threading.Thread(target=self._refresh_worker, args=(generation,), daemon=True).start()
+        self.catalog_note = None
+        self.request_catalog_refresh(force=True, manual=True)
+        self.show_catalog_change()
 
-    def show_catalog_wait_page(self):
-        content = [
-            label("Fetching the catalogs", "page-title"),
-            label("Each subscription is fetched once. The big catalogs can take a minute.",
-                  "muted"),
-            self.text_card("You can skip this and fetch them later from Catalogs > Subscriptions."),
-            self.buttons(self.button("Skip for now", self.skip_catalog_fetch)),
-        ]
-        self.show(self.column(*content), title=APP_NAME, activity=True)
-        self.on_cancel = self.skip_catalog_fetch
-
-    def skip_catalog_fetch(self):
-        self.catalog_generation += 1
-        self.catalog_next = None
-        self.show_setup(note="Catalog fetch skipped. You can fetch them later from "
-                                 "Catalogs > Subscriptions.")
-
-    def _refresh_worker(self, generation):
+    def request_catalog_refresh(self, force=False, manual=False):
+        """Start a refresh, if one is due or FORCE is set. While another is running, or an uninstall
+        is, it waits for that to end."""
+        compatdata = self.status.get("compatdata")
+        if not self.status.get("installed") or not compatdata:
+            return
+        uninstalling = self.task is not None and self.task_args[:1] == ["--uninstall"]
+        if self.catalog_run is not None or uninstalling:
+            waiting = self.catalog_again or {"force": False, "manual": False}
+            self.catalog_again = {"force": waiting["force"] or force,
+                                  "manual": waiting["manual"] or manual}
+            return
+        store = catalog_store.CatalogStore()
         try:
-            w = workshop.Workshop(self.status["compatdata"]).load()
-            store = catalog_store.CatalogStore()
-            result = store.refresh(w.settings.subscriptions)
-            w.settings.set_subscriptions(result.subscriptions)
-            w.settings.save()
-        except Exception as e:
-            GLib.idle_add(self._refresh_finished, None, None, str(e), generation)
-        else:
-            GLib.idle_add(self._refresh_finished, store, result, None, generation)
+            subscriptions = self.shop().settings.subscriptions
+            if not subscriptions or not (force or store.refresh_due(subscriptions, time.time())):
+                return
+        except Exception as e:  # unreadable settings or index: the Catalogs pages say so
+            print("catalog refresh not started: %s" % e, file=sys.stderr)
+            return
+        run = {"store": store, "subscriptions": subscriptions, "compatdata": compatdata,
+               "force": force, "manual": manual, "cancel": catalog_store.Cancel()}
+        self.catalog_run = run
+        threading.Thread(target=self._refresh_worker, args=(run,), name="catalog-refresh",
+                         daemon=True).start()
 
-    def _refresh_finished(self, store, result, error, generation):
-        if generation == self.catalog_fetching:
-            self.catalog_refreshing = False
-        if generation != self.catalog_generation:
+    def cancel_catalog_run(self):
+        """Stop the running refresh before it writes anything more, and start over afterwards."""
+        run = self.catalog_run
+        run["cancel"].set()
+        waiting = self.catalog_again or {"force": False, "manual": False}
+        self.catalog_again = {"force": waiting["force"] or run["force"],
+                              "manual": waiting["manual"] or run["manual"]}
+
+    def _refresh_worker(self, run):
+        result, error = None, None
+        try:
+            result = run["store"].refresh(run["subscriptions"], fetcher=catalog_store.fetch_url,
+                                          cancel=run["cancel"])
+        except catalog_store.RefreshCancelled:
+            pass
+        except Exception as e:
+            error = str(e) or type(e).__name__
+        GLib.idle_add(self._refresh_finished, run, result, error)
+
+    def _refresh_finished(self, run, result, error):
+        self.catalog_run = None
+        current = (not run["cancel"].cancelled and self.status.get("installed")
+                   and self.status.get("compatdata") == run["compatdata"])
+        if current:
+            self.catalog_result = {"fetched": len(result.fetched) if result else 0,
+                                   "failed": list(result.failed) if result else [],
+                                   "error": error}
+            if result is not None:
+                self.catalog_cache_store = run["store"]
+                self.catalog_merge = (run["compatdata"], result.subscriptions)
+                self.apply_catalog_merge()
+            if run["manual"]:
+                fetched = self.catalog_result["fetched"]
+                lines = [] if error else ["Updated %d catalog%s." % (fetched, "" if fetched == 1 else "s")]
+                lines += [self.catalog_problem()] if self.catalog_problem() else []
+                self.catalog_note = "\n".join(lines)
+        again, self.catalog_again = self.catalog_again, None
+        if again:
+            self.request_catalog_refresh(**again)
+        self.show_catalog_change()
+        return False
+
+    def apply_catalog_merge(self):
+        """Save each subscription's last check and failure count from the last refresh into the
+        settings as they are now. A task may be rewriting or removing settings.xml, so this waits
+        for it to end. True when something was saved."""
+        if self.catalog_merge is None or self.task is not None:
             return False
-        callback, self.catalog_next = self.catalog_next, None
-        if error:
-            if callback is not None:
-                callback(None, None, error)
-            else:
-                self.show_message("Could not refresh the catalogs", error)
+        (compatdata, fetched), self.catalog_merge = self.catalog_merge, None
+        if not self.status.get("installed") or self.status.get("compatdata") != compatdata:
             return False
-        self.catalog_cache_store = store
-        if callback is not None:
-            callback(store, result, None)
+        learned = {item.url.strip().casefold(): item for item in fetched}
+        try:
+            settings = self.shop().settings
+            subscriptions = settings.subscriptions
+            for subscription in subscriptions:
+                found = learned.get(subscription.url.strip().casefold())
+                if found is not None:
+                    subscription.last_check = found.last_check
+                    subscription.failures = found.failures
+            settings.set_subscriptions(subscriptions)
+            settings.save()
+        except Exception as e:
+            print("could not save the catalog check times: %s" % e, file=sys.stderr)
             return False
-        if store is not None:
-            lines = ["Updated %d catalog%s." % (len(result.fetched),
-                                                "" if len(result.fetched) == 1 else "s")]
-            if result.failed:
-                lines.append("Could not fetch:")
-                lines += ["· %s: %s" % (name, message) for name, message in result.failed]
-            # On the page the refresh was started from: each one that offers it takes a note.
-            self.resume_page(note="\n".join(lines))
+        return True
+
+    def catalogs_after_task(self, args, code):
+        """A task has ended: save what a refresh learned while it ran, and fetch the catalogs a new
+        or restored install needs."""
+        if self.task is not None:
+            return False
+        if args[:1] == ["--uninstall"] and not self.status.get("installed"):
+            self.catalog_cache_store = None
+            self.catalog_result = self.catalog_note = self.catalog_again = None
+        saved = self.apply_catalog_merge()
+        if self.catalog_run is None:
+            again, self.catalog_again = self.catalog_again, None
+            if again:
+                self.request_catalog_refresh(**again)
+            elif code == 0 and args[:1] in (["--install"], ["--restore"]):
+                self.request_catalog_refresh()
+        if saved or self.catalog_run is not None:
+            self.show_catalog_change()
+        return False
+
+    def catalog_problem(self):
+        """What went wrong in the last refresh, or an empty string."""
+        result = self.catalog_result
+        if not result:
+            return ""
+        if result["error"]:
+            return "Could not refresh the catalogs: %s" % result["error"]
+        if result["failed"]:
+            return "\n".join(["Could not fetch:"] + ["· %s: %s" % (name, message)
+                                                     for name, message in result["failed"]])
+        return ""
+
+    def take_catalog_note(self):
+        note, self.catalog_note = self.catalog_note, None
+        return note or None
+
+    def refresh_button(self, text):
+        running = self.catalog_run is not None
+        # It stays selectable while it does nothing: a disabled button would hand the selection
+        # to its neighbour, and the next press with it.
+        return self.button("Refreshing…" if running else text,
+                           (lambda: None) if running else self.refresh_catalogs,
+                           primary=True, key="refresh")
+
+    def show_catalog_change(self):
+        """Build the page on screen again if it shows the catalogs or their refresh, with its
+        selection and scroll kept. A popup or the keyboard is waited for; any other page is left
+        alone and is up to date when it is next opened."""
+        if self.catalog_show_timer is None:
+            self._show_catalog_change()
+
+    def _show_catalog_change(self):
+        self.catalog_show_timer = None
+        key = self.page_key or ""
+        shows = key in ("catalogs", "subscriptions", "menu/Play", "menu/Downloads") \
+            or key.startswith("subscription/")
+        if not shows or not self.on_entry or self.task is not None or not self.status.get("installed"):
+            return False
+        if self.popup is not None or self.keyboard.is_open():
+            self.catalog_show_timer = GLib.timeout_add(300, self._show_catalog_change)
+            return False
+        entry = self.history.top()
+        if entry is not None and entry.key == key and entry.alive():
+            entry.reopen()
         return False
 
     # ---- launch -----------------------------------------------------------------------------

@@ -36,8 +36,8 @@ is a separate program written for DroidDeck and shares no code with it.
 
 1. In DroidDeck, open **Desktop > Add an app > GitHub** and enter `chucklesb/7thDroid`. DroidDeck adds a
    **7thDroid** tile to the Desktop page.
-2. Open the tile. The first-run setup asks for your copy of FF7, installs FFNx and fetches the mod
-   catalogs.
+2. Open the tile. The first-run setup asks for your copy of FF7 and installs it with FFNx. The mod
+   catalogs download by themselves.
 3. Install mods from **Play > Catalogs**, then choose **Play with mods**.
 
 To update, update the tile from the Desktop page when a new release is out; your install is kept.

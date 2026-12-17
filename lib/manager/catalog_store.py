@@ -1,15 +1,17 @@
 """7th Heaven's subscribed catalogs: fetch, cache and search.
 
 A subscription URL is an `iros://Url/...` link; the cached copy is the catalog XML as it was
-fetched, one file per subscription, with an index that records the source URL, its name, the last
-successful check and the failure count. The merged catalog is what the app shows; opening the
-catalogs page never touches the network.
+fetched, one file per subscription, with an index that records the source URL, its name and the last
+successful check. The merged catalog is what the app shows; reading it never touches the network,
+and `refresh_due` says when the app should fetch the catalogs again.
 """
 
+import contextlib
 import hashlib
 import json
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -20,10 +22,36 @@ from . import catalog, paths
 USER_AGENT = "7thDroid/1.0 (+https://github.com/Droid-Deck/7thDroid)"
 INDEX_VERSION = 1
 TIMEOUT = 45
+# How old the last successful fetch of a catalog may get before it is fetched again.
+MAX_AGE = 24 * 60 * 60
 
 
 class CatalogStoreError(Exception):
     pass
+
+
+class RefreshCancelled(Exception):
+    pass
+
+
+class Cancel:
+    """Stops a refresh from another thread. Once set() has returned, the refresh writes nothing
+    more, so whoever cancelled it can remove or replace the cache folder."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.cancelled = False
+
+    def set(self):
+        with self._lock:
+            self.cancelled = True
+
+    @contextlib.contextmanager
+    def writing(self):
+        with self._lock:
+            if self.cancelled:
+                raise RefreshCancelled()
+            yield
 
 
 def fetch_url(url, timeout=TIMEOUT):
@@ -36,8 +64,19 @@ def _key(url):
     return hashlib.sha256(url.encode("utf-8")).hexdigest()[:32]
 
 
+TIME_FORMAT = "%Y-%m-%dT%H:%M:%S"
+
+
 def now_text():
-    return time.strftime("%Y-%m-%dT%H:%M:%S")
+    return time.strftime(TIME_FORMAT)
+
+
+def parse_time(text):
+    """A time written by now_text() as seconds since the epoch, or None."""
+    try:
+        return time.mktime(time.strptime(str(text or ""), TIME_FORMAT))
+    except (ValueError, OverflowError):
+        return None
 
 
 def languages(mod):
@@ -202,6 +241,25 @@ class CatalogStore:
         """The newest LastSuccessfulCheck in the index, or an empty string."""
         return max((entry.get("last_success", "") for entry in self.sources()), default="")
 
+    def refresh_due(self, subscriptions, now):
+        """Whether SUBSCRIPTIONS should be fetched at NOW (seconds since the epoch): one has no
+        cached copy, failed its last attempt, or last succeeded over MAX_AGE ago. A success in the
+        future is due too, so a clock that was wrong once does not stop the refreshes. Reads only."""
+        cached = {entry.get("url", ""): entry for entry in self.sources()}
+        for subscription in subscriptions:
+            entry = cached.get(subscription.url)
+            if entry is None or subscription.failures:
+                return True
+            try:
+                if os.path.getsize(self._source_file(entry)) <= 0:
+                    return True
+            except OSError:
+                return True
+            succeeded = parse_time(entry.get("last_success"))
+            if succeeded is None or not 0 <= now - succeeded <= MAX_AGE:
+                return True
+        return False
+
     def _source_file(self, entry):
         return os.path.join(self.folder, entry.get("file", ""))
 
@@ -240,14 +298,20 @@ class CatalogStore:
 
     # -- refreshing -------------------------------------------------------------------------
 
-    def refresh(self, subscriptions, fetcher=fetch_url, timeout=TIMEOUT):
-        """Fetch every subscription, keeping the last good copy of any that fail."""
+    def refresh(self, subscriptions, fetcher=fetch_url, timeout=TIMEOUT, cancel=None):
+        """Fetch every subscription, keeping the last good copy of any that fail.
+
+        Updates last_check and failures on SUBSCRIPTIONS and saves nothing but the cache. Raises
+        RefreshCancelled once CANCEL (a Cancel) is set."""
+        cancel = cancel or Cancel()
         index = self._read_index()
         old = {entry.get("url", ""): entry for entry in index["sources"]}
         sources = []
         catalogs = []
         result = RefreshResult(subscriptions=[])
         for subscription in subscriptions:
+            if cancel.cancelled:
+                raise RefreshCancelled()
             url = catalog.http_url(subscription.url)
             entry = dict(old.get(subscription.url, {}))
             entry["url"] = subscription.url
@@ -273,12 +337,13 @@ class CatalogStore:
                     if stale is not None:
                         catalogs.append(stale)
                 else:
-                    os.makedirs(self.folder, exist_ok=True)
-                    target = os.path.join(self.folder, entry["file"])
-                    temporary = target + ".tmp"
-                    with open(temporary, "wb") as f:
-                        f.write(data)
-                    os.replace(temporary, target)
+                    with cancel.writing():
+                        os.makedirs(self.folder, exist_ok=True)
+                        target = os.path.join(self.folder, entry["file"])
+                        temporary = target + ".tmp"
+                        with open(temporary, "wb") as f:
+                            f.write(data)
+                        os.replace(temporary, target)
                     entry["fetched"] = now_text()
                     entry["last_success"] = entry["fetched"]
                     subscription.last_check = entry["fetched"]
@@ -288,7 +353,8 @@ class CatalogStore:
                     result.fetched.append(subscription.name or subscription.url)
             result.subscriptions.append(subscription)
         index = {"version": INDEX_VERSION, "sources": sources}
-        self._write_index(index)
+        with cancel.writing():
+            self._write_index(index)
         merged = catalog.merge(catalogs)
         if not merged.name:
             merged.name = "Catalogs"

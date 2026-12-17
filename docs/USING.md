@@ -121,17 +121,18 @@ D-pad never opens the keyboard, so moving past a field leaves it as it is.
 
 ## First run
 
-The first time 7thDroid opens it shows **Set up 7thDroid**, a four-step checklist:
+The first time 7thDroid opens it shows **Set up 7thDroid**, a three-step checklist:
 
 1. **FINAL FANTASY VII** — choose your copy or the 1998 discs. This is the only step that blocks
    everything else.
 2. **FFNx** — installed with the game, from the copy bundled in the AppImage, so this step is normally
    done already. It has a button only when FFNx is missing or couldn't be installed. The page names
    the bundled version.
-3. **Mod catalogs** — fetches the subscribed catalogs once. If the network is off, use **Retry** or
-   continue; **Catalogs > Subscriptions > Refresh all catalogs** does it later.
-4. **Steam shortcut** — optional. It adds 7thDroid to Steam's library; **Not now** skips it and can
+3. **Steam shortcut** — optional. It adds 7thDroid to Steam's library; **Not now** skips it and can
    be undone with **Manage > Add to Steam**.
+
+The mod catalogs are not a step: they download by themselves once the game is installed (see
+[Catalogs](#catalogs)), so setup finishes with the network off.
 
 The page resumes at the first unfinished step after the app is closed. **Later** leaves setup without
 blocking Play and puts a **Finish setup** row on the Play tab. The game and FFNx steps can be
@@ -223,9 +224,15 @@ and delete a profile. Play loads the current one. The current profile can't be d
 ### Catalogs
 
 **Catalogs** starts with the search field, with a funnel (**Filter**) and a sort button beside it, then
-**Subscriptions**, which adds and removes catalogs and has **Refresh all catalogs**: a refresh fetches
-each catalog once and keeps the last good copy when one fails. Then comes the list of mods, which shows the first sixty and adds more as you scroll toward its
-end, so a long catalog needs no button.
+**Subscriptions**, which adds and removes catalogs and has **Refresh all catalogs**. Then comes the
+list of mods, which shows the first sixty and adds more as you scroll toward its end, so a long catalog
+needs no button.
+
+The catalogs refresh in the background: when 7thDroid opens, if they were last fetched over a day ago
+or the last try failed, after an install or a restore, and when you add a catalog. You can keep using
+7thDroid and play while they do. A catalog that can't be reached keeps its last good copy, and the
+Catalogs page says which one failed. With nothing downloaded yet, the page offers **Try again**.
+
 The list follows the search as you type, after a short pause; the ✕ in the field clears it and shows
 every mod again. Search matches names, authors, tags, categories and languages. The funnel opens
 **Filter**, which narrows by category, game language, installed state or update available, and turns
@@ -262,8 +269,7 @@ back, and queued items carry on. Quitting pauses the running download and contin
 
 Mods are checked for missing requirements when they are installed and when you press **Play with
 mods**, never when you reorder the queue. While mods are queued, downloading or installing, the
-catalogs cannot be refreshed and the installer, **Restore a backup** and
-**Uninstall** wait; paused, failed and finished items do not hold anything up. Importing a mod waits
+installer, **Restore a backup** and **Uninstall** wait; paused, failed and finished items do not hold anything up. Importing a mod waits
 only while a mod is being installed.
 
 Mods that are still downloading do not stop you from playing. **Play with mods** asks first when

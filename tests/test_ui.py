@@ -87,19 +87,19 @@ class ModelTest(unittest.TestCase):
 
     def test_setup_steps(self):
         no_game = {"installed": False, "ffnx_state": ""}
-        steps = ui_model.setup_steps(no_game, False, False, False)
+        steps = ui_model.setup_steps(no_game, False, False)
         self.assertEqual([step["key"] for step in steps],
-                         ["game", "ffnx", "catalogs", "steam"])
+                         ["game", "ffnx", "steam"])
         self.assertFalse(ui_model.setup_required_done(steps))
         self.assertEqual(ui_model.setup_next(steps)["key"], "game")
 
         installed = {"installed": True, "ffnx_state": "current"}
-        steps = ui_model.setup_steps(installed, True, False, False)
+        steps = ui_model.setup_steps(installed, False, False)
         self.assertTrue(ui_model.setup_required_done(steps))
         self.assertEqual(ui_model.setup_next(steps)["key"], "steam")
         self.assertTrue(steps[-1]["optional"])
 
-        steps = ui_model.setup_steps(installed, True, False, True)
+        steps = ui_model.setup_steps(installed, False, True)
         self.assertTrue(ui_model.setup_required_done(steps))
         self.assertIsNone(ui_model.setup_next(steps))
 

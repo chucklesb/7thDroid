@@ -52,15 +52,13 @@ def cancel_words(args):
     return "", ""
 
 
-def setup_steps(status, catalogs_cached, steam_shortcut, steam_skipped):
-    """The four first-run steps as dictionaries; only steam is optional."""
+def setup_steps(status, steam_shortcut, steam_skipped):
+    """The first-run steps as dictionaries; only steam is optional."""
     return [
         {"key": "game", "title": "FINAL FANTASY VII",
          "done": bool(status.get("installed")), "optional": False},
         {"key": "ffnx", "title": "FFNx",
          "done": status.get("ffnx_state") == "current", "optional": False},
-        {"key": "catalogs", "title": "Mod catalogs",
-         "done": bool(catalogs_cached), "optional": False},
         {"key": "steam", "title": "Steam shortcut",
          "done": bool(steam_shortcut or steam_skipped), "optional": True},
     ]

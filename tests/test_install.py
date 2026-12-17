@@ -220,6 +220,65 @@ class CatalogStoreTest(unittest.TestCase):
         self.assertEqual(again.subscriptions[0].failures, 2)
         self.assertIn("offline", again.failed[0][1])
 
+    def due_after(self, seconds, failures=0):
+        self.store.refresh([self.subscription()], fetcher=self.fetcher)
+        succeeded = catalog_store.parse_time(self.store.sources()[0]["last_success"])
+        subscription = self.subscription()
+        subscription.failures = failures
+        return self.store.refresh_due([subscription], succeeded + seconds)
+
+    def test_refresh_is_due_without_a_cached_copy(self):
+        self.assertTrue(self.store.refresh_due([self.subscription()], time.time()))
+
+    def test_refresh_is_due_when_the_cached_file_is_gone_or_empty(self):
+        self.store.refresh([self.subscription()], fetcher=self.fetcher)
+        path = self.store._source_file(self.store.sources()[0])
+        open(path, "w").close()
+        self.assertTrue(self.store.refresh_due([self.subscription()], time.time()))
+        os.remove(path)
+        self.assertTrue(self.store.refresh_due([self.subscription()], time.time()))
+
+    def test_refresh_is_due_after_a_failure(self):
+        self.assertTrue(self.due_after(60, failures=1))
+
+    def test_refresh_is_not_due_within_a_day(self):
+        self.assertFalse(self.due_after(23 * 3600))
+
+    def test_refresh_is_due_after_a_day(self):
+        self.assertTrue(self.due_after(25 * 3600))
+
+    def test_refresh_is_due_when_the_last_success_is_in_the_future(self):
+        self.assertTrue(self.due_after(-3600))
+
+    def test_no_subscriptions_are_never_due(self):
+        self.assertFalse(self.store.refresh_due([], time.time()))
+
+    def test_a_subscription_added_beside_a_fresh_one_is_due(self):
+        self.store.refresh([self.subscription()], fetcher=self.fetcher)
+        other = self.subscription()
+        other.url += "-other"
+        self.assertTrue(self.store.refresh_due([self.subscription(), other], time.time()))
+
+    def test_a_refresh_cancelled_during_a_fetch_writes_nothing(self):
+        cancel = catalog_store.Cancel()
+
+        def fetcher(url):
+            cancel.set()  # as an uninstall does while the download runs
+            return self.fetcher(url)
+
+        with self.assertRaises(catalog_store.RefreshCancelled):
+            self.store.refresh([self.subscription()], fetcher=fetcher, cancel=cancel)
+        self.assertFalse(os.path.exists(self.store.folder))
+
+    def test_a_refresh_cancelled_before_it_starts_fetches_nothing(self):
+        cancel = catalog_store.Cancel()
+        cancel.set()
+        called = []
+        with self.assertRaises(catalog_store.RefreshCancelled):
+            self.store.refresh([self.subscription()], fetcher=called.append, cancel=cancel)
+        self.assertEqual(called, [])
+        self.assertFalse(os.path.exists(self.store.folder))
+
     def test_json_cache_corruption_is_tolerated(self):
         os.makedirs(os.path.join(self.dir.name, "catalogs"))
         with open(os.path.join(self.dir.name, "catalogs", "index.json"), "w") as f:
