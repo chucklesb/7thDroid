@@ -9,6 +9,17 @@
       pkgs = nixpkgs.legacyPackages.${system};
       llvm = pkgs.llvmPackages_20;
       mingw = pkgs.pkgsCross.mingw32.windows.mingw_w64;
+      # What `make dll` reads: nothing outside loader/. The DLL is not rebuilt when app code,
+      # tests or assets change.
+      dllSource = pkgs.lib.cleanSourceWith {
+        src = ./.;
+        filter = path: type:
+          let rel = pkgs.lib.removePrefix (toString ./. + "/") (toString path);
+          in (rel == "loader" || pkgs.lib.hasPrefix "loader/" rel)
+             # See loaderSource: host binaries left by a `make` run must stay out.
+             && rel != "loader/build" && !(pkgs.lib.hasPrefix "loader/build/" rel);
+      };
+      # The host tests also need lib/ (the .iro reader in lib/manager/iro.py), tests/ and assets/.
       loaderSource = pkgs.lib.cleanSourceWith {
         src = ./.;
         filter = path: type:
@@ -40,7 +51,7 @@
         dinput = pkgs.stdenvNoCC.mkDerivation {
           pname = "7thdroid-dinput";
           version = "0";
-          src = loaderSource;
+          src = dllSource;
           sourceRoot = "source/loader";
           nativeBuildInputs = [ pkgs.gnumake llvm.llvm ];
           dontConfigure = true;

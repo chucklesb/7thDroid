@@ -120,7 +120,16 @@ chmod 755 "$APPDIR/AppRun" "$APPDIR/share/7thdroid/7thdroid.sh"
 # them to apps) and programs of our own (the bundled zenity's glibc was killed by Android's seccomp).
 links=$(find "$APPDIR" -type f -links +1)
 [ -z "$links" ] || { printf 'Hard links in the AppDir:\n%s\n' "$links" >&2; exit 1; }
-elves=$(find "$APPDIR" -type f -exec sh -c 'head -c 4 "$1" | grep -q "ELF" && echo "$1"' _ {} \;)
+# One Python process reads every file's first bytes; a shell per file took seconds on WSL.
+elves=$(python3 -c 'import os, sys
+for folder, _, names in os.walk(sys.argv[1]):
+    for name in names:
+        path = os.path.join(folder, name)
+        if os.path.islink(path):
+            continue
+        with open(path, "rb") as f:
+            if f.read(4) == b"\x7fELF":
+                print(path)' "$APPDIR")
 [ -z "$elves" ] || { printf 'Programs in the AppDir:\n%s\n' "$elves" >&2; exit 1; }
 
 # The image: fixed owner and times, so the same sources give the same bytes.
