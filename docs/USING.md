@@ -55,8 +55,8 @@ preset is left unchanged, and it still applies when you play.
 ### Updating and uninstalling
 
 To update 7thDroid itself, update the tile from the Desktop page when a new release is out; your
-install is kept. Then run **Manage > Update or repair** once, which also updates the copy that Steam's
-entry runs.
+install is kept. Then run **Manage > Update or repair** once. Steam's **7thDroid** entry needs no
+update of its own: it opens the tile.
 
 - An install from before the workshop folder was renamed from `C:\7th Heaven` to `C:\7thDroid` is
   moved when 7thDroid next opens.
@@ -186,6 +186,9 @@ Compatibility is turned on and FF7's Steam app (39140 or 3837340) is passed to t
 overlay and achievements work, and the game's window comes to the front of 7thDroid's by itself. The
 7thDroid tile on DroidDeck's Desktop page is outside Steam, so games started from it have neither.
 Steam Cloud doesn't sync these saves, because they're kept in 7thDroid's prefix.
+
+The entry opens the 7thDroid tile you opened most recently, which matters only with more than one (a
+release and a Canary, say). If that tile has been removed, it opens another one.
 
 ### Installed mods
 

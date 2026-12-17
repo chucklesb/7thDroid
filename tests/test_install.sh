@@ -291,8 +291,8 @@ check "no Start Menu shortcuts to 7th Heaven" test ! -e "$CD/pfx/drive_c/users/s
 check "7th Heaven's own programs are removed" test ! -e "$CD/pfx/drive_c/7thDroid/7th Heaven.exe" -a ! -e "$CD/pfx/drive_c/7thDroid/7th Heaven.dll" -a ! -e "$CD/pfx/drive_c/7thDroid/TurBoLog.exe" -a -d "$CD/pfx/drive_c/7thDroid/Resources"
 check "no app tile or KDE entry" test ! -e "$T/opt/droiddeck-apps/7thheaven" -a ! -e "$T/.local/share/applications/7th-heaven.desktop"
 check "Steam launcher written" test -x "$APP"
-check "it runs the copied tree" grep -qF "tree=$T/.local/share/7thdroid/7thdroid" "$APP"
-check "the launcher tree is a full copy" test -f "$T/.local/share/7thdroid/7thdroid/7thdroid.sh" -a -f "$T/.local/share/7thdroid/7thdroid/lib/launch.py" -a -f "$T/.local/share/7thdroid/7thdroid/VERSION"
+check "it opens the 7thDroid that installed it" test "$(cat "$T/.local/share/7thdroid/steam-target")" = "$REPO"
+check "no copy of 7thDroid is made" test ! -e "$T/.local/share/7thdroid/7thdroid"
 check "no 7th Heaven launchers" test ! -e "$T/.local/share/7thdroid/7th Heaven.sh" -a ! -e "$T/.local/share/7thdroid/7th Heaven.play.sh"
 check "one Steam entry, for 7thDroid" test "$(shortcuts)" = "$(printf '7thDroid\t%s' "$APP")"
 # a second run refreshes the bundled files without asking about 7th Heaven's installer
@@ -916,7 +916,125 @@ check "play without Steam" play
 check "the earlier launch's game log is kept before the game starts" bash -c "grep -q 'an earlier launch' '$T'/.local/state/7thdroid/game-logs/*/game/FFNx.log"
 check "the earlier launch's details rotated with its log" test -s "$T/.local/state/7thdroid/launch-info.json.1"
 check "Steam Compatibility off without Steam" grep -qx 'enable_steam_achievements = false' "$GAME/FFNx.toml"
-check "the copied launcher runs tasks too (dry run)" bash -c "bash '$APP' --play --dry-run --yes > '$T/play.log' 2>&1 && grep -q 'FINAL FANTASY VII was not started' '$T/play.log'"
+check "the Steam launcher passes tasks on (dry run)" bash -c "bash '$APP' --play --dry-run --yes > '$T/play.log' 2>&1 && grep -q 'FINAL FANTASY VII was not started' '$T/play.log'"
+cleanup
+
+echo "The Steam entry opens the 7thDroid tile opened last"
+fixture
+steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
+check "installer succeeds" installer
+# spaces in every path: the tiles folder and a tile's id
+export SEVENTHDROID_TILES_DIR="$T/app images"
+DATA=$T/.local/share/7thdroid
+APP=$DATA/7thDroid.sh
+VDF=$STEAM_ROOT/userdata/12345/config/shortcuts.vdf
+tree_of() { printf '%s/%s/app/share/7thdroid\n' "$SEVENTHDROID_TILES_DIR" "$1"; }
+# make_tree DIR VERSION - a copy of this working tree
+make_tree() {
+  mkdir -p "$1"
+  [ -e "$1/7thdroid.sh" ] || cp -a "$REPO/7thdroid.sh" "$REPO/lib" "$REPO/assets" "$1/"
+  printf '%s\n' "$2" > "$1/VERSION"
+}
+# make_tile ID VERSION BUILD - a tile whose AppRun records how it was called, then exits
+make_tile() {
+  local tree app
+  tree=$(tree_of "$1") app=$SEVENTHDROID_TILES_DIR/$1/app
+  make_tree "$tree" "$2"
+  # shellcheck disable=SC2016 # $APPDIR and $* are for the AppRun to expand
+  printf '#!/bin/bash\nprintf "%%s|%%s|%%s\\n" %q "$APPDIR" "$*" > %q\n' "$3" "$T/ran" > "$app/AppRun"
+}
+# Opening 7thDroid with no task, with a python3 that stands in for GTK and the window.
+mkdir -p "$T/pyshim"
+printf '#!/bin/sh\ncase "$*" in *app.py*) echo opened > "%s" ;; esac\nexit 0\n' "$T/opened" > "$T/pyshim/python3"
+chmod +x "$T/pyshim/python3"
+open_tree() { rm -f "$T/opened"; PATH=$T/pyshim:$PATH DISPLAY=:99 bash "$1/7thdroid.sh" > "$T/open.log" 2>&1 && test -e "$T/opened"; }
+entry_runs() { rm -f "$T/ran"; bash "$APP" "$@" > "$T/entry.log" 2>&1 && cat "$T/ran"; }
+target() { cat "$DATA/steam-target"; }
+
+STABLE=$(tree_of "7thdroid stable") CANARY=$(tree_of "7thdroid-canary")
+make_tile "7thdroid stable" 9.0.0 stable
+make_tile "7thdroid-canary" 9.1.0-beta.1 canary
+check "Add to Steam from a tile" bash -c "bash '$STABLE/7thdroid.sh' --yes --steam-shortcut > '$T/out.log' 2>&1"
+check "records the tile" test "$(target)" = "$STABLE"
+check "and makes no copy" test ! -e "$DATA/7thdroid"
+check "the recorded tile runs" test "$(entry_runs)" = "stable|$SEVENTHDROID_TILES_DIR/7thdroid stable/app|"
+check "an inherited APPDIR is not trusted" test "$(APPDIR=/somewhere/else entry_runs)" = "stable|$SEVENTHDROID_TILES_DIR/7thdroid stable/app|"
+check "arguments pass through" test "$(entry_runs --play --dry-run)" = "stable|$SEVENTHDROID_TILES_DIR/7thdroid stable/app|--play --dry-run"
+make_tile "7thdroid stable" 9.0.1 updated
+check "a tile updated in place runs the new build" test "$(entry_runs)" = "updated|$SEVENTHDROID_TILES_DIR/7thdroid stable/app|"
+
+check "opening stable" open_tree "$STABLE"
+check "keeps stable as the target" test "$(target)" = "$STABLE"
+check "opening Canary" open_tree "$CANARY"
+check "makes Canary the target" test "$(target)" = "$CANARY"
+check "the entry runs Canary" test "$(entry_runs)" = "canary|$SEVENTHDROID_TILES_DIR/7thdroid-canary/app|"
+make_tree "$T/other tree" 9.9.9
+check "opening a tree that is not a tile" open_tree "$T/other tree"
+check "leaves the target alone" test "$(target)" = "$CANARY"
+
+rm -f "$DATA/steam-target"
+check "no target file: stable before Canary" test "$(entry_runs)" = "updated|$SEVENTHDROID_TILES_DIR/7thdroid stable/app|"
+: > "$DATA/steam-target"
+check "an empty target file: stable" test "$(entry_runs)" = "updated|$SEVENTHDROID_TILES_DIR/7thdroid stable/app|"
+printf '%s\n' "$T/gone/app/share/7thdroid" > "$DATA/steam-target"
+check "a stale target: stable" test "$(entry_runs)" = "updated|$SEVENTHDROID_TILES_DIR/7thdroid stable/app|"
+check "which does not rewrite the target" test "$(target)" = "$T/gone/app/share/7thdroid"
+# shellcheck disable=SC2016 # the command substitution must reach the file as text
+printf '$(touch %s)\n' "$T/sourced" > "$DATA/steam-target"
+entry_runs > /dev/null
+check "the target file is read as data" test ! -e "$T/sourced"
+mv "$SEVENTHDROID_TILES_DIR/7thdroid stable" "$T/stable aside"
+check "no stable tile: Canary" test "$(entry_runs)" = "canary|$SEVENTHDROID_TILES_DIR/7thdroid-canary/app|"
+mv "$SEVENTHDROID_TILES_DIR/7thdroid-canary" "$T/canary aside"
+entry_status=0
+bash "$APP" > "$T/entry.out" 2> "$T/entry.err" || entry_status=$?
+check "no tiles: the entry fails" test "$entry_status" = 1
+check "and says why on stderr" grep -qF "7thDroid isn't installed any more" "$T/entry.err"
+mv "$T/stable aside" "$SEVENTHDROID_TILES_DIR/7thdroid stable"
+mv "$T/canary aside" "$SEVENTHDROID_TILES_DIR/7thdroid-canary"
+
+check "Add to Steam from a checkout" bash -c "bash '$T/other tree/7thdroid.sh' --yes --steam-shortcut > '$T/out.log' 2>&1"
+check "records the checkout" test "$(target)" = "$T/other tree"
+check "and makes no copy either" test ! -e "$DATA/7thdroid"
+check "the entry runs the checkout" bash -c "bash '$APP' --status | grep -q '\"version\": *\"9.9.9\"'"
+
+# An entry from an earlier version: its launcher, and the copy it runs.
+old_entry() {
+  rm -f "$DATA/steam-target"
+  make_tree "$DATA/7thdroid" 0.1.0
+  printf '#!/bin/bash\nexec bash %q "$@"\n' "$DATA/7thdroid/7thdroid.sh" > "$APP"
+  cp "$APP" "$T/old-launcher"
+}
+old_entry
+vdf_before=$(md5sum < "$VDF")
+check "opening a tile with an old entry" open_tree "$CANARY"
+check "replaces the launcher" bash -c "! cmp -s '$APP' '$T/old-launcher'"
+check "which is executable" test -x "$APP"
+check "records the tile it came from" test "$(target)" = "$CANARY"
+check "deletes the copy" test ! -e "$DATA/7thdroid"
+check "leaves shortcuts.vdf byte-identical" test "$(md5sum < "$VDF")" = "$vdf_before"
+check "and the entry runs the tile" test "$(entry_runs)" = "canary|$SEVENTHDROID_TILES_DIR/7thdroid-canary/app|"
+touch -d 2001-01-01 "$APP"
+cp "$APP" "$T/new-launcher"
+check "opening it again" open_tree "$CANARY"
+check "changes nothing in the launcher" bash -c "cmp -s '$APP' '$T/new-launcher' && test \$(date -r '$APP' +%Y) = 2001"
+check "leaves no temporary files" test -z "$(find "$DATA" -maxdepth 1 \( -name '7thDroid.sh.*' -o -name 'steam-target.*' \))"
+
+old_entry
+# shellcheck disable=SC2016 # $last and $@ are for the stub to expand
+printf '#!/bin/sh\nfor last; do :; done\ncase $last in */7thDroid.sh) exit 1 ;; esac\nexec %q "$@"\n' "$(command -v mv)" > "$T/pyshim/mv"
+chmod +x "$T/pyshim/mv"
+check "the app still opens when the launcher can't be written" open_tree "$CANARY"
+check "the old launcher is left in place" cmp -s "$APP" "$T/old-launcher"
+check "and so is its copy" test -f "$DATA/7thdroid/7thdroid.sh"
+check "no temporary launcher is left" test -z "$(find "$DATA" -maxdepth 1 -name '7thDroid.sh.*')"
+rm -f "$T/pyshim/mv"
+
+rm -f "$APP" "$DATA/steam-target"
+check "opening a tile without a Steam launcher" open_tree "$CANARY"
+check "creates no launcher" test ! -e "$APP"
+check "and no target" test ! -e "$DATA/steam-target"
+unset SEVENTHDROID_TILES_DIR
 cleanup
 
 echo "Steam running: the Steam entry waits, without a question"
@@ -1101,7 +1219,6 @@ check "the bundle's API is installed" grep -qx 'bundled api' "$GAME/FFNx_steam_a
 check "the bundle's subfolders are unpacked" test -f "$GAME/shaders/a.bin"
 check "the bundle's PDB is skipped" test ! -e "$GAME/FFNx.pdb"
 check "status reports the bundled tag and a current FFNx" bash -c "bash '$REPO/7thdroid.sh' --status | python3 -c 'import json, sys; d = json.load(sys.stdin); assert d[\"ffnx_bundle_tag\"] == \"1.25.2\", d; assert d[\"ffnx_state\"] == \"current\", d; assert d[\"ffnx_installed\"], d'"
-check "the Steam launcher copy has no FFNx bundle" bash -c "bash '$REPO/7thdroid.sh' --steam-shortcut --yes > '$T/out.log' 2>&1 && test ! -e '$T/.local/share/7thdroid/7thdroid/assets/ffnx'"
 
 echo "An FFNx that is not the bundled build is replaced"
 other_ffnx() { printf 'upstream steam driver\n' > "$GAME/AF3DN.P"; }

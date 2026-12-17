@@ -4,7 +4,6 @@
 # Run it as: bash 7thdroid.sh   (Android shared storage is mounted noexec)
 
 ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-SELF=$ROOT_DIR/7thdroid.sh
 LIB_DIR=$ROOT_DIR/lib
 ASSETS_DIR=$ROOT_DIR/assets
 
@@ -99,6 +98,7 @@ if [ -z "$TASK" ]; then
     printf '%s needs a display and GTK 3 for Python, which DroidDeck 0.6.9 and newer provide. Start it from DroidDeck.\n' "$APP_NAME" >&2
     exit 1
   fi
+  refresh_steam_launcher
   exec python3 -I "$LIB_DIR/app.py"
 fi
 
