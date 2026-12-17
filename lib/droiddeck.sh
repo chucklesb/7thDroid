@@ -277,7 +277,9 @@ prefix_busy() {
 wait_prefix_idle() {
   local compatdata=$1 limit=${2:-3600} waited=0
   [ "$DRY_RUN" = 1 ] && return 0
-  sleep 2
+  # A Wine program this run started may not have a wineserver yet. Without one, a wineserver that
+  # matters is already running.
+  [ "${WINE_STARTED:-0}" = 1 ] && sleep 2
   while prefix_busy "$compatdata"; do
     if [ $waited -eq 0 ]; then info "Waiting for Windows programs in the prefix to finish..."; fi
     sleep 3

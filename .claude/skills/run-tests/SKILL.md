@@ -13,16 +13,18 @@ everything through `nix develop path:.` (`path:` reads the working tree, untrack
 nix develop path:. -c sh -c 'DROIDDECK_SRC=/home/user/dev/refs/DroidDeck xvfb-run -a python3 -m unittest discover -s tests'
 # one module
 nix develop path:. -c sh -c 'xvfb-run -a python3 -m unittest tests.test_ui_nav'
-# the end-to-end shell suite (about 3 minutes: start it in the background)
+# the end-to-end shell suite, sections in parallel (about 40 seconds); --serial for debugging,
+# --list and title patterns to run only some sections (see docs/BUILDING.md)
 DROIDDECK_SRC=/home/user/dev/refs/DroidDeck bash tests/test_install.sh
 # lint, as the release workflow does
-nix develop path:. -c shellcheck -x 7thdroid.sh lib/*.sh tests/test_install.sh
+nix develop path:. -c shellcheck -x 7thdroid.sh lib/*.sh tests/test_install.sh tests/install/*.sh
 ```
 
 Notes:
 
 - Plain `python3 -m unittest discover -s tests` works without Nix; only the window tests skip.
-- `tests/test_install.sh` needs `DROIDDECK_SRC` (the refs checkout), or it stops at once.
+- `tests/test_install.sh` needs `DROIDDECK_SRC` (the refs checkout), or it stops at once. It refuses to
+  start while another run is going (a section starts a fake `steam` process).
 - WSLg provides a real desktop, and GTK 3 connects to it even under `xvfb-run` unless
   `GDK_BACKEND=x11` is set. `tests/xvfb.py` handles this for the window tests; set it yourself when
   running any other GTK code here.

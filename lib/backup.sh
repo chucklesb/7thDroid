@@ -128,8 +128,13 @@ make_backup() {
     mods_kb=$(mods_kb)
     [ -n "$mods_kb" ] && { specs+=("mods=$lib!temp"); parts+=(mods); what="your saves, settings, profiles, controls and mods"; }
   fi
-  stamp=$(date +%Y-%m-%d_%H%M%S)
-  file="$dir/$APP_NAME-$stamp.tar"
+  # The name is to the second, and a backup from this same second must not be overwritten.
+  while :; do
+    stamp=$(date +%Y-%m-%d_%H%M%S)
+    file="$dir/$APP_NAME-$stamp.tar"
+    [ -e "$file" ] || break
+    sleep 1
+  done
   if [ "$DRY_RUN" = 1 ]; then
     info "Would save $what to $file"
     return 0

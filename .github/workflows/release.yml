@@ -33,7 +33,7 @@ jobs:
           path: droiddeck
           sparse-checkout: tools/linuxfs/overlay/usr/local/bin
       - name: Lint
-        run: shellcheck -x 7thdroid.sh packaging/AppRun tests/test_install.sh tests/stubs/droiddeck-proton-run tests/stubs/innoextract && shellcheck -s sh packaging/build-appimage.sh
+        run: shellcheck -x 7thdroid.sh packaging/AppRun tests/test_install.sh tests/install/*.sh tests/stubs/droiddeck-proton-run tests/stubs/innoextract && shellcheck -s sh packaging/build-appimage.sh
       # GTK 3 for Python and a virtual display, so the window's own tests run too.
       - name: Install GTK 3 for Python
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-3.0 xvfb

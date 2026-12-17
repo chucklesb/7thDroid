@@ -54,14 +54,27 @@ logs and background catalog refreshes. Selection placement, scrolling and layout
 device. It takes about 15 seconds.
 
 `tests/test_install.sh` is the end-to-end suite: it runs the installer, Play, backups, restores,
-Steam entries, GOG paths and the 1998 assembly against fixture trees. The Python suites cover the
-manager core, catalogs, downloads, the loader's profile, FFNx, the 1998 installer and its binary diffs, LGP
-archives and disc readers.
+Steam entries, GOG paths and the 1998 assembly against fixture trees. Its sections are in
+`tests/install/`, each with a fixture home of its own, so they run in parallel (about 40 seconds on
+16 cores). Run one at a time, or only some:
+
+```bash
+bash tests/test_install.sh --serial          # in order, output as it happens: for debugging
+bash tests/test_install.sh --list            # the sections
+bash tests/test_install.sh backup 'cancel'   # sections whose title matches
+bash tests/test_install.sh -j 4              # four at a time
+```
+
+Run one suite at a time on a machine: a section starts a process named `steam`, which a second run
+would see. The runner refuses to start while another is going.
+
+The Python suites cover the manager core, catalogs, downloads, the loader's profile, FFNx, the 1998
+installer and its binary diffs, LGP archives and disc readers.
 
 The release workflow also lints the shell scripts (`shellcheck` is in the same Nix shell):
 
 ```bash
-shellcheck -x 7thdroid.sh packaging/AppRun tests/test_install.sh tests/stubs/droiddeck-proton-run tests/stubs/innoextract
+shellcheck -x 7thdroid.sh packaging/AppRun tests/test_install.sh tests/install/*.sh tests/stubs/droiddeck-proton-run tests/stubs/innoextract
 shellcheck -s sh packaging/build-appimage.sh
 ```
 
