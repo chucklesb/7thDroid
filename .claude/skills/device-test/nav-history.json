@@ -1,0 +1,200 @@
+[
+[
+"down",
+{
+"focus": "Finish setup"
+}
+],
+[
+"down",
+{
+"focus": "Installed mods"
+}
+],
+[
+"down",
+{
+"focus": "Profiles"
+}
+],
+[
+"down",
+{
+"focus": "Catalogs"
+}
+],
+[
+"a"
+],
+[
+"wait:4000",
+{
+"page": "catalogs"
+}
+],
+[
+"b",
+{
+"page": "menu/Play",
+"focus": "Catalogs"
+}
+],
+[
+"up",
+{
+"focus": "Profiles"
+}
+],
+[
+"up",
+{
+"focus": "Installed mods"
+}
+],
+[
+"a",
+{
+"page": "installed",
+"focus": "mod/m01"
+}
+],
+[
+"a",
+{
+"page": "mod/m01",
+"focus": "toggle"
+}
+],
+[
+"down",
+{
+"focus": "Configure"
+}
+],
+[
+"a",
+{
+"page": "configure/m01"
+}
+],
+[
+"b",
+{
+"page": "mod/m01",
+"focus": "Configure"
+}
+],
+[
+"down",
+{
+"focus": "Catalog page"
+}
+],
+[
+"a",
+{
+"page": "catalog-mod/m01"
+}
+],
+[
+"shot:01-catalog-page-of-mod"
+],
+[
+"b",
+{
+"page": "mod/m01",
+"focus": "Catalog page"
+}
+],
+[
+"b",
+{
+"page": "installed",
+"focus": "mod/m01"
+}
+],
+[
+"b",
+{
+"page": "menu/Play",
+"focus": "Installed mods"
+}
+],
+[
+"down",
+{
+"focus": "Profiles"
+}
+],
+[
+"down",
+{
+"focus": "Catalogs"
+}
+],
+[
+"a",
+{
+"page": "catalogs"
+}
+],
+[
+"down",
+{
+"focus": "Subscriptions"
+}
+],
+[
+"down",
+{
+"focus": "catalog/8db9ba1a-99ec-4d07-9341-8f87e4ab07e7"
+}
+],
+[
+"a",
+{
+"page": "catalog-mod/8db9ba1a-99ec-4d07-9341-8f87e4ab07e7",
+"focus": "install"
+}
+],
+[
+"a",
+{
+"page": "menu/Downloads"
+}
+],
+[
+"shot:02-downloads-with-back"
+],
+[
+"b",
+{
+"page": "catalog-mod/8db9ba1a-99ec-4d07-9341-8f87e4ab07e7",
+"focus": "install"
+}
+],
+[
+"a",
+{
+"page": "menu/Downloads"
+}
+],
+[
+"rb",
+{
+"page": "menu/Manage"
+}
+],
+[
+"b"
+],
+[
+"shot:03-quit-question"
+],
+[
+"b",
+{
+"page": "menu/Manage"
+}
+]
+]

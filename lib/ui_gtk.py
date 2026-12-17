@@ -57,6 +57,7 @@ from gi.repository import Gdk, GdkPixbuf, GLib, GObject, Gtk, Pango  # noqa: E40
 
 import build_info  # noqa: E402
 import ui_gamepad  # noqa: E402
+import ui_history  # noqa: E402
 import ui_icons  # noqa: E402
 import ui_keyboard  # noqa: E402
 import ui_scroll  # noqa: E402
@@ -443,6 +444,8 @@ class Window:
         # page on screen, the control last selected or pressed on it, and the column kept through
         # up/down moves.
         self.memory = {}
+        self.history = ui_history.History()
+        self.on_entry = False  # the page on screen is the history's top entry
         self.page_key = None
         self.shown = {"page": None, "scroller": None}
         self.nav_last = None
@@ -1378,7 +1381,7 @@ class Window:
             popup["on_close"]()
 
     def show(self, page, tabs=None, tab_index=0, on_tab=None, title=None, focus=None,
-             activity=False, key=None, badges=None):
+             activity=False, key=None, badges=None, reopen=None, alive=None):
         """Replace the page; TABS are names in the header, ON_TAB(index) switches them.
 
         TITLE only names the window in the task switcher; the header keeps the app name.
@@ -1387,7 +1390,13 @@ class Window:
         KEY names the page for the memory: coming back to it selects the same control at the same
         scroll position. FOCUS selects a control explicitly; otherwise a page seen for the first
         time starts on its first control, scrolled to the top.
+        REOPEN shows the page again and makes it an entry of the history under KEY; ALIVE says
+        whether it still can (see go_back). A page without REOPEN lies on top of the entry it was
+        opened from.
         """
+        self.on_entry = bool(key and reopen)
+        if self.on_entry:
+            self.history.visit(key, reopen, alive)
         self.close_keyboard()
         self.close_popup(restore=False)
         self._remember()
@@ -1423,6 +1432,26 @@ class Window:
         self.settling = page
         self._after_layout(page, lambda: self._settle(page, scroll),
                            settled=lambda: self._settled(page, scroll))
+
+    def go_back(self):
+        """Show the previous page: the one under the page on screen, or the start when none is left."""
+        self._reopen(self.history.back(self.on_entry))
+
+    def resume_page(self, **kwargs):
+        """Show the page an action was started from, or the nearest earlier one that still exists.
+        KWARGS go to the page's reopen (a note with the result)."""
+        self._reopen(self.history.back(False), **kwargs)
+
+    def _reopen(self, entry, **kwargs):
+        if entry is None:
+            self.go_root()
+            return
+        entry.reopen(**kwargs)
+        if not self.on_entry:  # the page could not be built: the next Back goes further
+            self.history.drop(lambda key: key == entry.key)
+
+    def go_root(self):
+        """Show the first page; the history has nothing to return to."""
 
     def forget(self, key):
         """Start the page KEY afresh next time (its list changed: a new search, filter or sort)."""
@@ -1905,7 +1934,8 @@ class Window:
         if not self.tabs or self.on_tab is None or self.popup is not None:
             return
         position %= len(self.tabs)
-        if position != self.tab_index:
+        # The current tab again matters only when a link led to it: that starts over too.
+        if position != self.tab_index or (self.on_entry and self.history.depth > 1):
             self.on_tab(position)
 
     # ---- input --------------------------------------------------------------------------------

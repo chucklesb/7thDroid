@@ -211,7 +211,7 @@ class NavigationTest(unittest.TestCase):
 
     def tab(self, name):
         names = self.app.tab_names()
-        self.app.show_menu(names.index(name))
+        self.app.open_tab(names.index(name))  # as from the header
         self.settle()
 
     def cache_catalog(self, count=1):
@@ -1379,6 +1379,328 @@ class NavigationTest(unittest.TestCase):
         keys = [ui_gtk.nav_key(w) for w in self.app._controls(self.app.nav_root())]
         self.assertNotIn("Clear logs", keys)  # nothing left to clear
         self.assertNotIn("View logs", keys)
+
+
+    # ---- Back ---------------------------------------------------------------------------------
+    #
+    # B and the Back button return to the page the user came from (lib/ui_history.py).
+
+    def open(self, show, *args):
+        show(*args)
+        self.settle()
+
+    def assert_page(self, key):
+        self.assertTrue(self.app.on_entry, "a page that is not an entry is on screen: %s" % self.texts())
+        self.assertEqual(self.app.page_key, key)
+
+    def history_keys(self):
+        return [entry.key for entry in self.app.history.entries]
+
+    def catalog_for(self, mod_id):
+        """A cached catalog whose one mod has MOD_ID."""
+        with mock.patch.object(sys.modules[__name__], "CATALOG",
+                               CATALOG.replace("8db9ba1a-99ec-4d07-9341-8f87e4ab07e7", mod_id)):
+            self.cache_catalog()
+
+    def test_back_from_a_catalog_page_returns_to_the_mod_it_was_opened_from(self):
+        self.catalog_for("m01")
+        self.go_to("Installed mods")
+        self.press("activate")
+        self.assert_page("installed")
+        self.go_to("mod/m01")
+        self.press("activate")
+        self.assert_page("mod/m01")
+        self.go_to("Catalog page")
+        self.press("activate")
+        self.assert_page("catalog-mod/m01")
+        self.press("cancel")
+        self.assert_page("mod/m01")
+        self.assertEqual(self.focus(), "Catalog page")
+        self.press("cancel")
+        self.assert_page("installed")
+        self.assertEqual(self.focus(), "mod/m01")
+        self.press("cancel")
+        self.assert_page("menu/Play")
+        self.assertEqual(self.focus(), "Installed mods")
+
+    def test_the_same_catalog_page_opened_from_catalogs_returns_to_catalogs(self):
+        self.catalog_for("m01")
+        self.open(self.app.show_catalogs)
+        self.open(self.app.show_catalog_mod, "m01")
+        self.press("cancel")
+        self.assert_page("catalogs")
+
+    def test_a_link_to_a_page_already_visited_unwinds_to_it(self):
+        self.catalog_for("m01")
+        self.open(self.app.show_installed)
+        self.open(self.app.show_mod, "m01")
+        self.open(self.app.show_catalog_mod, "m01")
+        self.go_to("Open Installed mods")
+        self.press("activate")
+        self.assert_page("installed")
+        self.assertEqual(self.history_keys(), ["menu/Play", "installed"])
+        self.press("cancel")
+        self.assert_page("menu/Play")
+
+    def test_showing_a_page_again_adds_nothing(self):
+        self.open(self.app.show_installed)
+        self.open(self.app.show_mod, "m01")
+        self.go_to("toggle")
+        self.press("activate")
+        self.assertEqual(self.history_keys(), ["menu/Play", "installed", "mod/m01"])
+
+    def view_downloads(self):
+        self.cache_catalog()
+        mod_id = "8db9ba1a-99ec-4d07-9341-8f87e4ab07e7"
+        self.app.queue().add(mod_id, "Example Mod", "1", "full", "example.iro")
+        self.settle()
+        self.open(self.app.show_catalogs)
+        self.open(self.app.show_catalog_mod, mod_id)
+        self.go_to("install")
+        self.press("activate")
+        self.assert_page("menu/Downloads")
+        return mod_id
+
+    def test_view_downloads_returns_to_the_catalog_page(self):
+        mod_id = self.view_downloads()
+        self.assertIn("back", self.control_keys())  # for touch, which has no B
+        self.press("cancel")
+        self.assert_page("catalog-mod/" + mod_id)
+        self.press("cancel")
+        self.assert_page("catalogs")
+
+    def test_switching_tabs_starts_over(self):
+        self.view_downloads()
+        self.press("next_tab")
+        self.assert_page("menu/Manage")
+        self.assertEqual(self.history_keys(), ["menu/Manage"])
+        self.assertNotIn("back", self.control_keys())
+        self.press("cancel")
+        self.assertIn("Exit 7thDroid?", self.texts())
+        self.press("cancel")
+        self.assert_page("menu/Manage")
+
+    def test_tapping_the_tab_a_link_led_to_starts_over(self):
+        self.view_downloads()
+        self.app.tab_buttons[self.app.tab_index].clicked()
+        self.settle()
+        self.assertEqual(self.history_keys(), ["menu/Downloads"])
+        self.assertNotIn("back", self.control_keys())
+
+    def test_the_tab_list_starts_over(self):
+        self.view_downloads()
+        self.collapse()
+        self.app.tab_pill.clicked()
+        self.settle()
+        self.press("activate")  # the current tab
+        self.assertEqual(self.history_keys(), ["menu/Downloads"])
+
+    def test_cancel_on_remove_returns_to_the_mod(self):
+        self.open(self.app.show_installed)
+        self.open(self.app.show_mod, "m01")
+        self.open(self.app.confirm_remove_mod, "m01")
+        self.press("cancel")
+        self.assert_page("mod/m01")
+
+    def test_a_removed_mod_is_not_returned_to(self):
+        self.catalog_for("m01")
+        self.open(self.app.show_installed)
+        self.open(self.app.show_mod, "m01")
+        self.open(self.app.show_catalog_mod, "m01")
+        self.open(self.app.confirm_remove_mod, "m01")
+        self.open(self.app.remove_mod, "m01")
+        self.assert_page("installed")
+        self.assertIn("Mod 01 was removed.", self.texts())
+        self.assertEqual(self.history_keys(), ["menu/Play", "installed"])
+        self.press("cancel")
+        self.assert_page("menu/Play")
+
+    def test_a_deleted_profile_is_not_returned_to(self):
+        self.open(self.app.show_profiles)
+        self.app.shop().create_profile("Spare")
+        self.open(self.app.show_profile, "Spare")
+        self.open(self.app.confirm_delete_profile, "Spare")
+        self.press("cancel")
+        self.assert_page("profile/Spare")
+        self.open(self.app.delete_profile, "Spare")
+        self.assert_page("profiles")
+        self.assertEqual(self.history_keys(), ["menu/Play", "profiles"])
+
+    def test_a_new_profile_returns_to_the_list(self):
+        self.open(self.app.show_profiles)
+        self.open(self.app.show_new_profile)
+        self.press("cancel")
+        self.assert_page("profiles")
+        self.open(self.app.show_new_profile)
+        self.open(self.app.create_profile, "Spare")
+        self.assert_page("profile/Spare")
+        self.press("cancel")
+        self.assert_page("profiles")
+
+    def test_a_removed_subscription_is_not_returned_to(self):
+        url = self.app.shop().settings.subscriptions[0].url
+        self.open(self.app.show_catalogs)
+        self.open(self.app.show_subscriptions)
+        self.open(self.app.show_subscription, url)
+        self.assert_page("subscription/" + url)
+        self.open(self.app.confirm_remove_subscription, url)
+        self.press("cancel")
+        self.assert_page("subscription/" + url)
+        self.open(self.app.remove_subscription, url)
+        self.assert_page("subscriptions")
+        self.assertEqual(self.history_keys(), ["menu/Play", "catalogs", "subscriptions"])
+        self.press("cancel")
+        self.assert_page("catalogs")
+
+    def refreshed(self):
+        result = mock.Mock(fetched=["one"], failed=[])
+        store = catalog_store.CatalogStore()
+        self.app._refresh_finished(store, result, None, self.app.catalog_generation)
+        self.settle()
+
+    def test_a_refresh_reports_on_the_page_it_was_started_from(self):
+        url = self.app.shop().settings.subscriptions[0].url
+        self.open(self.app.show_catalogs)
+        self.open(self.app.show_subscriptions)
+        self.open(self.app.show_loading_page, "Refreshing catalogs")
+        self.refreshed()
+        self.assert_page("subscriptions")
+        self.assertIn("Updated 1 catalog.", self.texts())
+        self.open(self.app.show_subscription, url)
+        self.open(self.app.show_loading_page, "Refreshing catalogs")
+        self.refreshed()
+        self.assert_page("subscription/" + url)
+        self.assertIn("Updated 1 catalog.", self.texts())
+        self.press("cancel")
+        self.assert_page("subscriptions")
+        self.assertNotIn("Updated 1 catalog.", self.texts())  # the note was for once
+
+    def test_a_successful_import_leaves_the_picker_out_of_the_history(self):
+        folder = os.path.join(self.dir, "picker")
+        os.makedirs(os.path.join(folder, "inner"))
+        self.open(self.app.show_installed)
+        self.open(self.app.show_import, folder)
+        self.open(self.app.show_import, os.path.join(folder, "inner"))
+        result = mock.Mock(version="1.0", location="x", updated=False, pending_delete=[], warnings=[])
+        result.mod.name = "Imported mod"
+        self.open(self.app._import_finished, result, None)
+        self.assertIn("Open Installed mods", self.control_keys())
+        self.press("cancel")
+        self.assert_page("installed")
+        self.press("cancel")
+        self.assert_page("menu/Play")
+
+    def test_a_failed_import_returns_to_the_folder(self):
+        folder = os.path.join(self.dir, "picker")
+        os.makedirs(folder)
+        self.open(self.app.show_installed)
+        self.open(self.app.show_import, folder)
+        self.open(self.app._import_finished, None, "not a mod")
+        self.assertIn("OK", self.texts())
+        self.press("cancel")
+        self.assert_page("import/" + folder)
+
+    def test_a_page_that_fails_to_build_on_the_way_back_does_not_trap_b(self):
+        self.open(self.app.show_profiles)
+        self.app.shop().create_profile("Spare")
+        self.open(self.app.show_profile, "Spare")
+        self.open(self.app.show_catalog_sort)  # a page above the one that will fail
+        with mock.patch.object(workshop.Workshop, "load_profile",
+                               side_effect=workshop.WorkshopError("unreadable")):
+            self.press("cancel")
+            self.assertIn("unreadable", self.texts())
+            self.press("cancel")
+        self.assert_page("profiles")
+
+    def test_configure_and_readme_return_to_the_mod(self):
+        folder = os.path.join(self.compatdata, "pfx", "drive_c", "mods", "m01")
+        with open(os.path.join(folder, "readme.txt"), "w") as f:
+            f.write("read me")
+        self.open(self.app.show_installed)
+        self.open(self.app.show_mod, "m01")
+        self.open(self.app.show_readme, "m01")
+        self.assert_page("readme/m01")
+        self.press("cancel")
+        self.assert_page("mod/m01")
+
+    def test_filters_and_sort_return_to_catalogs(self):
+        self.cache_catalog()
+        self.open(self.app.show_catalogs)
+        self.open(self.app.show_catalog_filters)
+        self.press("cancel")
+        self.assert_page("catalogs")
+        self.open(self.app.show_catalog_sort)
+        self.open(self.app.set_catalog_sort, "author")
+        self.assert_page("catalogs")
+        self.assertEqual(self.history_keys(), ["menu/Play", "catalogs"])
+
+    def test_finish_setup_returns_to_play(self):
+        self.open(self.app.show_setup)
+        self.press("cancel")
+        self.assert_page("menu/Play")
+        self.assertEqual(self.history_keys(), ["menu/Play"])
+
+    def test_later_on_the_first_page_makes_the_menu_the_first_page(self):
+        self.app.history.reset()
+        self.open(self.app.show_setup)
+        self.press("cancel")
+        self.assert_page("menu/Play")
+        self.assertEqual(self.history_keys(), ["menu/Play"])
+
+    def test_setup_without_the_game_is_the_first_page(self):
+        self.open(self.app.show_installed)
+        self.app.fixture_status = {"installed": False}
+        self.open(self.app.on_task_done, 12345, 0)
+        self.assert_page("setup")
+        self.assertEqual(self.history_keys(), ["setup"])
+        self.press("cancel")
+        self.assertIn("Exit 7thDroid?", self.texts())
+        self.press("cancel")
+        self.assert_page("setup")
+
+    def test_play_from_a_finished_checklist_ends_on_the_play_tab(self):
+        self.app.history.reset()
+        self.open(self.app.show_setup)
+        with mock.patch.object(self.app, "setup_needed", return_value=False):
+            self.open(self.app.after_play)
+        self.assert_page("menu/Play")
+        self.assertEqual(self.history_keys(), ["menu/Play"])
+
+    def run_task(self, code, cancel=False):
+        process = mock.Mock(pid=12345)
+        with mock.patch.object(app.subprocess, "Popen", return_value=process), \
+                mock.patch.object(app.GLib, "child_watch_add"):
+            self.press("activate")
+        self.assertEqual(self.app.task, 12345)
+        if cancel:
+            with mock.patch.object(app.os, "killpg"):
+                self.open(self.app.cancel_task)
+        self.open(self.app.on_task_done, 12345, code)
+
+    def test_a_finished_task_returns_to_the_row_that_started_it(self):
+        self.tab("Manage")
+        self.go_to("Restore a backup")
+        self.run_task(0)
+        self.assert_page("menu/Manage")
+        self.assertEqual(self.focus(), "Restore a backup")
+
+    def test_a_cancelled_task_returns_to_the_row_that_started_it(self):
+        self.tab("Manage")
+        self.go_to("Update or repair")
+        self.press("down")
+        self.press("up")
+        self.run_task(15, cancel=True)
+        self.assertIn("Continue", self.control_keys())
+        self.press("cancel")
+        self.assert_page("menu/Manage")
+        self.assertEqual(self.focus(), "Update or repair")
+
+    def test_a_task_started_from_an_error_page_returns_to_the_page_under_it(self):
+        self.open(self.app.show_installed)
+        self.open(self.app.error_page, "It broke", "details")
+        self.go_to("Save logs", "right")
+        self.run_task(0)
+        self.assert_page("installed")
 
 
 # A 1x1 GIF.

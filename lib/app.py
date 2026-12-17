@@ -269,7 +269,7 @@ class App(ui_gtk.Window):
     def resume_task(self):
         """Back from the cancel question, to wherever the task was showing."""
         if self.task is None:
-            self.show_menu(self.menu_tab)
+            self.resume_page()
         elif self.progress is not None:
             self.render_progress(self.progress["tab"])
         else:
@@ -312,11 +312,8 @@ class App(ui_gtk.Window):
         self.on_cancel = self.after_cancel
 
     def after_cancel(self):
-        """A cancelled setup step goes back to the checklist; others return to the menu."""
-        if self.setup_needed():
-            self.show_setup()
-        else:
-            self.show_menu(self.menu_tab)
+        """Back to the page the cancelled task was started from: the checklist for a setup step."""
+        self.resume_page()
 
     def drain_replies(self):
         """Drop replies a previous task died before reading, so the next one isn't confused."""
@@ -363,7 +360,7 @@ class App(ui_gtk.Window):
                 import traceback
                 traceback.print_exc()
                 self.refresh()
-                self.show_menu(self.menu_tab)
+                self.resume_page()
             return
         if code != 0 and failure is not None:
             self.refresh()
@@ -372,10 +369,10 @@ class App(ui_gtk.Window):
             except Exception:
                 import traceback
                 traceback.print_exc()
-                self.show_menu(self.menu_tab)
+                self.resume_page()
             return
         self.refresh()
-        self.show_menu(self.menu_tab)
+        self.resume_page()
 
     def quit(self):
         if self.dlq_runner is not None:
@@ -386,7 +383,7 @@ class App(ui_gtk.Window):
 
     def confirm_quit(self):
         leave = self.button("Exit 7thDroid", self.quit, primary=True)
-        stay = self.button("Stay", lambda: self.show_menu(self.menu_tab or 0))
+        stay = self.button("Stay", self.go_back)
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         lines = [label("Exit 7thDroid?", "page-title"),
                  label("Saves and mods are kept; only the window closes.", "muted")]
@@ -396,11 +393,15 @@ class App(ui_gtk.Window):
         page.pack_start(self.column(*lines), True, True, 0)
         page.pack_start(self.column(self.buttons(leave, stay), scroll=False), False, False, 0)
         self.show(page, title=APP_NAME, focus=stay)
-        self.on_cancel = lambda: self.show_menu(self.menu_tab or 0)
+        self.on_cancel = self.go_back
 
     # ---- first-run setup --------------------------------------------------------------------
 
+    def go_root(self):
+        self.show_start()
+
     def show_start(self):
+        self.history.reset()
         if self.setup_needed():
             self.show_setup()
         else:
@@ -509,6 +510,8 @@ class App(ui_gtk.Window):
 
     def show_setup(self, note=None):
         self.refresh()
+        if not self.status.get("installed"):
+            self.history.reset()  # nothing to go back to until the game is installed
         steps = self.setup_steps()
         required_done = ui_model.setup_required_done(steps)
         next_step = ui_model.setup_next(steps)
@@ -555,22 +558,33 @@ class App(ui_gtk.Window):
             content.append(self.buttons(primary, secondary))
         else:
             primary = self.button("Play with mods", self.play, primary=True)
-            secondary = self.button("Go to 7thDroid", lambda: self.show_menu(0))
+            secondary = self.button("Go to 7thDroid", self.go_to_menu)
             content.append(self.buttons(primary, secondary))
         if self.log_runs():
             content.append(self.row("Save logs", self.save_logs,
                                     detail="A redacted bundle in Documents/7thDroid Logs"))
-        self.show(self.column(*content), title=APP_NAME, focus=primary, key="setup")
+        self.show(self.column(*content), title=APP_NAME, focus=primary, key="setup",
+                  reopen=self.show_setup)
         self.on_cancel = self.setup_cancel
 
     def setup_cancel(self):
-        if self.status.get("installed"):
+        if self.history.depth > 1:  # opened from Play's "Finish setup"
+            self.go_back()
+        elif self.status.get("installed"):
             self.later_setup()
         else:
             self.confirm_quit()
 
     def later_setup(self):
         prefs.Prefs().set("setup_later", True)
+        if self.history.depth > 1:
+            self.show_menu(0)
+        else:
+            self.go_to_menu()
+
+    def go_to_menu(self):
+        """Leave the checklist for the menu, which becomes the first page."""
+        self.history.reset()
         self.show_menu(0)
 
     def setup_finished(self):
@@ -643,10 +657,37 @@ class App(ui_gtk.Window):
             return widget
 
         content = getattr(self, "tab_" + name.lower())(keep)
-        self.show(self.column(*content), tabs=names, tab_index=index, on_tab=self.show_menu,
-                  title=APP_NAME, key="menu/" + name, badges=self.tab_badges(),
-                  focus=self.find_control(content, focus_key))
-        self.on_cancel = self.confirm_quit
+        key = "menu/" + name
+        page = self.column(*content)
+        if self.history.depth_of(key) > 1:  # a link led here: touch needs a way back too
+            column = page
+            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            page.pack_start(column, True, True, 0)
+            page.pack_start(self.column(self.buttons(self.button("← Back", self.go_back, key="back")),
+                                        scroll=False), False, False, 0)
+        self.show(page, tabs=names, tab_index=index, on_tab=self.open_tab,
+                  title=APP_NAME, key=key, badges=self.tab_badges(),
+                  focus=self.find_control(content, focus_key),
+                  reopen=lambda: self.show_tab(name), alive=self.is_installed)
+        self.on_cancel = self.tab_cancel
+
+    def open_tab(self, index):
+        """A tab chosen in the header (LB/RB, a tap, the tab list): the history starts over there."""
+        self.history.reset()
+        self.show_menu(index)
+
+    def show_tab(self, name):
+        names = self.tab_names()
+        self.show_menu(names.index(name) if name in names else None)
+
+    def tab_cancel(self):
+        if self.history.depth > 1:
+            self.go_back()
+        else:
+            self.confirm_quit()
+
+    def is_installed(self):
+        return bool(self.status.get("installed"))
 
     def menu_row(self, keep, text, callback, detail=None):
         return keep(text, self.row(text, callback, detail=detail))
@@ -745,14 +786,14 @@ class App(ui_gtk.Window):
         text = ("This removes 7thDroid's own logs, %s in all:\n\n%s\n\nThe game's own logs, DroidDeck's logs "
                 "and the bundles you saved in Documents are not touched. Save logs first if you want to keep "
                 "these." % (ui_model.human_size(sum(g.size for g in groups)), "\n".join(lines)))
-        self.confirm("Clear the logs?", text, "Clear logs", self.clear_logs, self.show_menu)
+        self.confirm("Clear the logs?", text, "Clear logs", self.clear_logs)
 
     def clear_logs(self):
         cleared, freed, errors = log_index.clear(self.status.get("state_dir") or paths.state_dir())
         text = "Removed %d log%s, %s." % (cleared, "" if cleared == 1 else "s", ui_model.human_size(freed))
         if errors:
             self.error_page("Some logs could not be removed",
-                            "%s\n\n%s" % (text, "\n".join(errors[:5])), back=self.show_menu)
+                            "%s\n\n%s" % (text, "\n".join(errors[:5])))
             return
         self.show_message("Logs cleared", text, save_logs=False)
 
@@ -927,7 +968,7 @@ class App(ui_gtk.Window):
         return True
 
     def settings_error(self, title, message):
-        self.error_page(title, message, back=self.show_menu)
+        self.error_page(title, message)
 
     def set_game_language(self, code):
         try:
@@ -957,7 +998,8 @@ class App(ui_gtk.Window):
                          "Changing a built-in preset saves the change as a Custom one.", "muted")]
         if not presets:
             content.append(label("No .cfg presets were found in 7thDroid/Resources/Controls.", "muted"))
-            self.page_with_back("Key bindings", content, back_text="← Back to settings", key="bindings")
+            self.page_with_back("Key bindings", content, key="bindings", reopen=self.show_bindings,
+                                alive=self.is_installed)
             return
         preset_row = self.choice_row("Preset", [(file, display) for display, file in presets], current,
                                      self.set_input_config)
@@ -983,8 +1025,8 @@ class App(ui_gtk.Window):
                 if action == focus_action:
                     focus = row
                 content.append(row)
-        self.page_with_back("Key bindings", content, back_text="← Back to settings", focus=focus,
-                            footer=note, key="bindings")
+        self.page_with_back("Key bindings", content, focus=focus, footer=note, key="bindings",
+                            reopen=self.show_bindings, alive=self.is_installed)
 
     def set_input_config(self, filename):
         try:
@@ -1005,8 +1047,7 @@ class App(ui_gtk.Window):
             self.show_bindings()
 
         self.confirm("Delete the preset \"%s\"?" % os.path.splitext(filename)[0],
-                     "Its bindings are lost. The built-in presets stay.", "Delete preset", delete,
-                     self.show_bindings)
+                     "Its bindings are lost. The built-in presets stay.", "Delete preset", delete)
 
     CAPTURE_SECONDS = 12
 
@@ -1080,32 +1121,28 @@ class App(ui_gtk.Window):
 
     # ---- installed mods ---------------------------------------------------------------------
 
-    def back_button(self):
-        return self.button("← Back to the menu", self.show_menu)
-
-    def confirm(self, title, text, action_text, action, back):
+    def confirm(self, title, text, action_text, action):
         """A yes/no page for something that can't be undone; the safe button has the focus."""
         go = self.button(action_text, action, primary=True)
-        cancel = self.button("Cancel", back)
+        cancel = self.button("Cancel", self.go_back)
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.column(label(title, "page-title"), self.text_card(text)), True, True, 0)
         page.pack_start(self.column(self.buttons(go, cancel), scroll=False), False, False, 0)
         self.show(page, title=action_text, focus=cancel)
-        self.on_cancel = back
+        self.on_cancel = self.go_back
 
-    def page_with_back(self, title, content, back_text=None, back=None, extra=None, focus=None,
-                       footer=None, key=None):
+    def page_with_back(self, title, content, back_text="← Back", extra=None, focus=None,
+                       footer=None, key=None, reopen=None, alive=None):
         """CONTENT in a scrolling column over a bar with the way back. KEY names the page for the
-        selection memory (see ui_gtk.Window.show)."""
-        on_back = back or self.show_menu
-        widget = self.button(back_text or "← Back to the menu", on_back, key="back")
+        selection memory; REOPEN and ALIVE make it an entry of the history (see ui_gtk.Window.show)."""
+        widget = self.button(back_text, self.go_back, key="back")
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.column(*content), True, True, 0)
         note = label(footer, "muted") if footer else None  # stays in view however far down the page is
         page.pack_start(self.column(note, self.buttons(widget, *(extra or [])), scroll=False),
                         False, False, 0)
-        self.show(page, title=title, focus=focus, key=key)
-        self.on_cancel = on_back
+        self.show(page, title=title, focus=focus, key=key, reopen=reopen, alive=alive)
+        self.on_cancel = self.go_back
         return page
 
     def auto_import(self):
@@ -1170,7 +1207,8 @@ class App(ui_gtk.Window):
         content += [self.section("Tools"),
                     self.buttons(self.button("Import a mod", self.show_import), sort)]
         self.page_with_back("Installed mods", content, key="installed",
-                            focus=self.find_control(content, focus_key))
+                            focus=self.find_control(content, focus_key),
+                            reopen=self.show_installed, alive=self.is_installed)
 
     @staticmethod
     def find_control(content, key):
@@ -1321,9 +1359,18 @@ class App(ui_gtk.Window):
                 content.append(self.row("Remove", lambda: self.confirm_remove_mod(mod.id),
                                         chevron=False,
                                         detail="From the profile, and its files from the library"))
-        self.page_with_back(mod.name, content, back_text="← Back to installed mods",
-                            back=self.show_installed, key="mod/%s" % mod.id)
-        self.on_cancel = self.show_installed
+        self.page_with_back(mod.name, content, key="mod/%s" % mod.id,
+                            reopen=lambda: self.show_mod(mod.id),
+                            alive=lambda: self.mod_page(mod.id) is not None)
+
+    def mod_has(self, mod_id, read):
+        """Whether READ(workshop, mod_id) finds something: the mod's options or its readme."""
+        if self.mod_page(mod_id) is None:
+            return False
+        try:
+            return bool(read(self.shop(), mod_id))
+        except (KeyError, workshop.WorkshopError):
+            return False
 
     def _catalog_entry(self, mod_id):
         """The catalog's entry for MOD_ID when the catalogs are already read, else None (reading
@@ -1359,10 +1406,6 @@ class App(ui_gtk.Window):
             self._load_preview(url, preview)
         return preview
 
-    def mod_error(self, mod_id, title, message):
-        back = (lambda: self.show_mod(mod_id)) if self.mod_page(mod_id) else self.show_installed
-        self.error_page(title, message, back=back)
-
     def toggle_mod(self, mod_id):
         mod = self.mod_page(mod_id)
         if mod is None:
@@ -1384,7 +1427,7 @@ class App(ui_gtk.Window):
         try:
             warnings = self.shop().set_mod_active(mod_id, active)
         except (KeyError, workshop.WorkshopError) as e:
-            self.mod_error(mod_id, "Could not change the mod", str(e))
+            self.error_page("Could not change the mod", str(e))
             return
         note = "\n".join(warnings) if warnings else None
         self.show_mod(mod_id, note=note)
@@ -1394,7 +1437,7 @@ class App(ui_gtk.Window):
         name = mod.name if mod else mod_id
         enable = self.button("Enable anyway", lambda: self.enable_mod(mod_id, True),
                              primary=True)
-        cancel = self.button("Cancel", lambda: self.show_mod(mod_id))
+        cancel = self.button("Cancel", self.go_back)
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.column(
             label("Enable %s?" % name, "page-title"),
@@ -1402,28 +1445,30 @@ class App(ui_gtk.Window):
                            "its author." % "\n".join(code))), True, True, 0)
         page.pack_start(self.column(self.buttons(enable, cancel), scroll=False), False, False, 0)
         self.show(page, title="Code mod", focus=cancel)
-        self.on_cancel = lambda: self.show_mod(mod_id)
+        self.on_cancel = self.go_back
 
     def show_readme(self, mod_id):
         try:
             readme = self.shop().read_readme(mod_id)
         except (KeyError, workshop.WorkshopError) as e:
-            self.mod_error(mod_id, "Could not read the readme", str(e))
+            self.error_page("Could not read the readme", str(e))
             return
         if readme is None:
-            self.mod_error(mod_id, "No readme", "This mod has no readme.md, readme.txt or "
+            self.error_page("No readme", "This mod has no readme.md, readme.txt or "
                                                 "readme.html.")
             return
         name, text = readme
         view, scroller, box = self.text_view(text)
-        back = self.button("← Back to the mod", lambda: self.show_mod(mod_id))
+        back = self.button("← Back", self.go_back)
         body = self.column(label(name, "page-title"), box, scroll=False,
                            expand_last=True)
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(body, True, True, 0)
         page.pack_start(self.column(self.buttons(back), scroll=False), False, False, 0)
-        self.show(page, title="Readme", key="readme/%s" % mod_id)
-        self.on_cancel = lambda: self.show_mod(mod_id)
+        self.show(page, title="Readme", key="readme/%s" % mod_id,
+                  reopen=lambda: self.show_readme(mod_id),
+                  alive=lambda: self.mod_has(mod_id, lambda w, m: w.read_readme(m) is not None))
+        self.on_cancel = self.go_back
 
     def sort_mods(self):
         try:
@@ -1440,12 +1485,12 @@ class App(ui_gtk.Window):
         try:
             options = self.shop().mod_options(mod_id)
         except (KeyError, workshop.WorkshopError) as e:
-            self.mod_error(mod_id, "Could not read the mod's options", str(e))
+            self.error_page("Could not read the mod's options", str(e))
             return
         mod = self.mod_page(mod_id)
         name = mod.name if mod else "Configure"
         if not options:
-            self.mod_error(mod_id, "No options", "This mod has no options to configure.")
+            self.error_page("No options", "This mod has no options to configure.")
             return
         content = [label(name, "page-title"),
                    label("Settings are saved in the current profile and applied when you play.", "muted")]
@@ -1455,9 +1500,9 @@ class App(ui_gtk.Window):
                 content.append(self.section(heading or "Options"))
             else:
                 content.append(self.option_row(mod_id, entry))
-        self.page_with_back(name, content, back_text="← Back to the mod",
-                            back=lambda: self.show_mod(mod_id), key="configure/%s" % mod_id)
-        self.on_cancel = lambda: self.show_mod(mod_id)
+        self.page_with_back(name, content, key="configure/%s" % mod_id,
+                            reopen=lambda: self.show_configure(mod_id),
+                            alive=lambda: self.mod_has(mod_id, lambda w, m: w.mod_options(m)))
 
     def option_row(self, mod_id, entry):
         option = entry.option
@@ -1482,7 +1527,7 @@ class App(ui_gtk.Window):
             current[option_id] = value
             w.set_mod_settings(mod_id, current)
         except (KeyError, workshop.WorkshopError) as e:
-            self.mod_error(mod_id, "Could not save the option", str(e))
+            self.error_page("Could not save the option", str(e))
             return False
         return True
 
@@ -1497,13 +1542,13 @@ class App(ui_gtk.Window):
                     "library? This can't be undone. Files the game or another program is using "
                     "are queued and retried later." % name)
         remove = self.button("Remove", lambda: self.remove_mod(mod_id), primary=True)
-        cancel = self.button("Cancel", lambda: self.show_mod(mod_id))
+        cancel = self.button("Cancel", self.go_back)
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.column(label("Remove %s?" % name, "page-title"),
                                     self.text_card(text)), True, True, 0)
         page.pack_start(self.column(self.buttons(remove, cancel), scroll=False), False, False, 0)
         self.show(page, title="Remove mod", focus=cancel)
-        self.on_cancel = lambda: self.show_mod(mod_id)
+        self.on_cancel = self.go_back
 
     def remove_mod(self, mod_id):
         mod = self.mod_page(mod_id)
@@ -1511,8 +1556,11 @@ class App(ui_gtk.Window):
         try:
             result = self.shop().remove_mod(mod_id)
         except (KeyError, workshop.WorkshopError) as e:
-            self.mod_error(mod_id, "Could not remove the mod", str(e))
+            self.error_page("Could not remove the mod", str(e))
             return
+        gone = {"%s/%s" % (kind, str(mod_id).strip().casefold())
+                for kind in ("mod", "configure", "readme")}
+        self.history.drop(lambda key: key.strip().casefold() in gone)
         note = "%s was removed." % name
         if result.pending_delete:
             note += ("\n\nStill in use, so %s will be deleted later: %s." % (
@@ -1552,7 +1600,8 @@ class App(ui_gtk.Window):
                 detail = "current · " + detail
             content.append(self.row(name, lambda n=name: self.show_profile(n), detail=detail))
         content.append(self.button("Create a new profile", self.show_new_profile))
-        self.page_with_back("Profiles", content, key="profiles")
+        self.page_with_back("Profiles", content, key="profiles", reopen=self.show_profiles,
+                            alive=self.is_installed)
 
     def show_profile(self, name):
         try:
@@ -1572,17 +1621,21 @@ class App(ui_gtk.Window):
                                        lambda: self.select_profile(name), primary=True))
             content.append(self.button("Delete this profile",
                                        lambda: self.confirm_delete_profile(name)))
-        self.page_with_back(name, content, back_text="← Back to profiles", back=self.show_profiles,
-                            key="profile/%s" % name)
+        self.page_with_back(name, content, key="profile/%s" % name,
+                            reopen=lambda: self.show_profile(name),
+                            alive=lambda: self.profile_exists(name))
 
-    def profile_error(self, title, message):
-        self.error_page(title, message, back=self.show_profiles)
+    def profile_exists(self, name):
+        try:
+            return name in self.shop().profile_names()
+        except (KeyError, workshop.WorkshopError):
+            return False
 
     def select_profile(self, name):
         try:
             self.shop().select_profile(name)
         except (KeyError, workshop.WorkshopError) as e:
-            self.profile_error("Could not select the profile", str(e))
+            self.error_page("Could not select the profile", str(e))
             return
         self.show_profiles()
 
@@ -1601,7 +1654,7 @@ class App(ui_gtk.Window):
         entry.connect("activate", lambda *_: self.create_profile(entry.get_text()))
         create = self.button("Create profile", lambda: self.create_profile(entry.get_text()),
                              primary=True)
-        cancel = self.button("Cancel", self.show_profiles)
+        cancel = self.button("Cancel", self.go_back)
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.column(label("New profile", "page-title"),
                                     label("Give the new profile a name. It starts with no mods; "
@@ -1609,7 +1662,7 @@ class App(ui_gtk.Window):
                                     entry.field), True, True, 0)
         page.pack_start(self.column(self.buttons(create, cancel), scroll=False), False, False, 0)
         self.show(page, title="New profile", focus=entry)
-        self.on_cancel = self.show_profiles
+        self.on_cancel = self.go_back
 
     def create_profile(self, name):
         try:
@@ -1617,13 +1670,13 @@ class App(ui_gtk.Window):
             name = w.create_profile(name)
             w.select_profile(name)
         except (KeyError, workshop.WorkshopError) as e:
-            self.profile_error("Could not create the profile", str(e))
+            self.error_page("Could not create the profile", str(e))
             return
         self.show_profile(name)
 
     def confirm_delete_profile(self, name):
         delete = self.button("Delete profile", lambda: self.delete_profile(name), primary=True)
-        cancel = self.button("Cancel", lambda: self.show_profile(name))
+        cancel = self.button("Cancel", self.go_back)
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.column(
             label("Delete the profile \"%s\"?" % name, "page-title"),
@@ -1632,14 +1685,15 @@ class App(ui_gtk.Window):
         ), True, True, 0)
         page.pack_start(self.column(self.buttons(delete, cancel), scroll=False), False, False, 0)
         self.show(page, title="Delete profile", focus=cancel)
-        self.on_cancel = lambda: self.show_profile(name)
+        self.on_cancel = self.go_back
 
     def delete_profile(self, name):
         try:
             self.shop().delete_profile(name)
         except (KeyError, workshop.WorkshopError) as e:
-            self.profile_error("Could not delete the profile", str(e))
+            self.error_page("Could not delete the profile", str(e))
             return
+        self.history.drop(lambda key: key == "profile/%s" % name)
         self.show_profiles()
 
     def show_logs(self, selected=0):
@@ -1659,7 +1713,8 @@ class App(ui_gtk.Window):
         for entry in runs[selected].entries:
             content.append(self.row(entry.label, lambda e=entry: self.show_log(e, selected),
                                     detail=ui_model.human_size(entry.size)))
-        self.page_with_back("Logs", content, key="logs")
+        self.page_with_back("Logs", content, key="logs", reopen=lambda: self.show_logs(selected),
+                            alive=lambda: bool(self.log_runs()))
 
     def show_log(self, entry, selected=0):
         try:
@@ -1671,7 +1726,7 @@ class App(ui_gtk.Window):
             text = "Could not read %s: %s" % (entry.path, e.strerror)
             size = 0
         view, scroller, box = self.text_view(text)
-        back = self.button("← Back to the logs", lambda: self.show_logs(selected))
+        back = self.button("← Back", self.go_back)
         note = label("Showing the last 1 MiB of %s." % ui_model.human_size(size), "muted") \
             if size > 1048576 else None
         body = self.column(label(entry.label, "page-title"), label(entry.path, "muted"), note, box,
@@ -1680,19 +1735,21 @@ class App(ui_gtk.Window):
         page.pack_start(body, True, True, 0)
         page.pack_start(self.column(self.buttons(back), scroll=False), False, False, 0)
         self.page_scroller = scroller
-        self.show(page, title=entry.label, key="log")
-        self.on_cancel = lambda: self.show_logs(selected)
+        self.show(page, title=entry.label, key="log/" + entry.path,
+                  reopen=lambda: self.show_log(entry, selected),
+                  alive=lambda: os.path.isfile(entry.path))
+        self.on_cancel = self.go_back
 
     def show_message(self, title, text, save_logs=True):
         card = self.text_card(text)
         extra = [self.button("Save logs", self.save_logs)] if save_logs else None
         self.page_with_back(title, [label(title, "page-title"), card], back_text="OK", extra=extra)
 
-    def error_page(self, title, message, back=None, back_text="OK", extra=None):
+    def error_page(self, title, message, extra=None):
         """A failure: what happened, the way back, and Save logs."""
         buttons = list(extra or []) + [self.button("Save logs", self.save_logs)]
         self.page_with_back(title, [label(title, "page-title error-title"), self.text_card(message)],
-                            back_text=back_text, back=back, extra=buttons)
+                            back_text="OK", extra=buttons)
 
     def save_logs(self):
         self.start_task(["--save-logs"])  # the task's own page names the bundle
@@ -1733,9 +1790,9 @@ class App(ui_gtk.Window):
             content.append(self.button("Import this folder", lambda: self.import_mod(folder)))
         if not folders and not files and not os.path.isfile(os.path.join(folder, "mod.xml")):
             content.append(label("Nothing here to import.", "muted"))
-        self.page_with_back("Import a mod", content, back_text="← Back to installed mods",
-                            back=self.show_installed, key="import/%s" % folder)
-        self.on_cancel = self.show_installed
+        self.page_with_back("Import a mod", content, key="import/%s" % folder,
+                            reopen=lambda: self.show_import(folder),
+                            alive=lambda: os.path.isdir(folder))
 
     def import_mod(self, path):
         queue = self.queue()
@@ -1759,11 +1816,12 @@ class App(ui_gtk.Window):
 
     def _import_finished(self, result, error):
         if error:
-            self.error_page("The mod was not imported", str(error), back=self.show_installed,
-                            back_text="Back to installed mods",
+            self.error_page("The mod was not imported", str(error),
                             extra=[self.button("Choose another", self.show_import)])
             return False
         else:
+            # The picker has done its work: Back from the result goes to Installed mods.
+            self.history.drop(lambda key: key.startswith("import/"))
             name = result.mod.name or result.mod.id
             lines = ["Imported %s v%s." % (name, result.version), "Files: %s" % result.location]
             if result.updated:
@@ -1776,7 +1834,7 @@ class App(ui_gtk.Window):
                 content.append(self.text_card("\n".join(result.warnings)))
             content.append(self.button("Open Installed mods", self.show_installed, primary=True))
         self.show(self.column(*content), title="Import a mod")
-        self.on_cancel = self.show_installed
+        self.on_cancel = self.go_back
         return False
 
     # ---- catalogs ---------------------------------------------------------------------------
@@ -1911,8 +1969,8 @@ class App(ui_gtk.Window):
         if note:
             content.append(self.text_card(note))
         content += [self.row("Subscriptions", self.show_subscriptions, detail=names), results]
-        self.page_with_back("Catalogs", content, key="catalogs")
-        self.on_cancel = self.show_menu
+        self.page_with_back("Catalogs", content, key="catalogs", reopen=self.show_catalogs,
+                            alive=self.is_installed)
 
     def catalog_built(self, count):
         """COUNT catalog rows exist now; coming back to the page builds as many."""
@@ -1979,9 +2037,8 @@ class App(ui_gtk.Window):
                                     lambda value=value: self.set_catalog_filter(
                                         "update_filter", value)))
         content.append(self.button("Clear all filters", self.clear_catalog_filters))
-        self.page_with_back("Filter catalogs", content, back_text="← Back to catalogs",
-                            back=self.show_catalogs, key="catalog-filters")
-        self.on_cancel = self.show_catalogs
+        self.page_with_back("Filter catalogs", content, key="catalog-filters",
+                            reopen=self.show_catalog_filters, alive=self.is_installed)
 
     def set_catalog_filter(self, name, value):
         attribute = {
@@ -2015,9 +2072,8 @@ class App(ui_gtk.Window):
                                 lambda: self.set_catalog_sort_direction(False)))
         content.append(self.row("✓ Descending" if self.catalog_sort_desc else "Descending",
                                 lambda: self.set_catalog_sort_direction(True)))
-        self.page_with_back("Sort catalogs", content, back_text="← Back to catalogs",
-                            back=self.show_catalogs, key="catalog-sort")
-        self.on_cancel = self.show_catalogs
+        self.page_with_back("Sort catalogs", content, key="catalog-sort",
+                            reopen=self.show_catalog_sort, alive=self.is_installed)
 
     def set_catalog_sort(self, key):
         self.catalog_sort = key
@@ -2149,9 +2205,9 @@ class App(ui_gtk.Window):
                 donation.set_tooltip_text(mod.donation_link)
                 link_buttons.append(donation)
             content.append(self.buttons(*link_buttons))
-        self.page_with_back(mod.name or mod.id, content, back_text="← Back to catalogs",
-                            back=self.show_catalogs, key="catalog-mod/%s" % mod.id)
-        self.on_cancel = self.show_catalogs
+        self.page_with_back(mod.name or mod.id, content, key="catalog-mod/%s" % mod.id,
+                            reopen=lambda: self.show_catalog_mod(mod.id),
+                            alive=lambda: self.catalog_cache().mod(mod.id) is not None)
 
     def set_update_type(self, mod_id, value):
         """Save a mod's update setting; False keeps the chip as it was."""
@@ -2529,31 +2585,40 @@ class App(ui_gtk.Window):
             content.append(self.text_card(note))
         if not subscriptions:
             content.append(label("There are no subscriptions yet.", "muted"))
-        for index, subscription in enumerate(subscriptions):
+        for subscription in subscriptions:
             detail = "last checked %s" % subscription.last_check if subscription.last_check \
                 else "never checked"
             if subscription.failures:
                 detail += " · %d failed check%s" % (
                     subscription.failures, "" if subscription.failures == 1 else "s")
             content.append(self.row(subscription.name or subscription.url,
-                                    lambda i=index: self.show_subscription(i), detail=detail))
+                                    lambda url=subscription.url: self.show_subscription(url),
+                                    detail=detail))
         content.append(self.buttons(
             self.button("Refresh all catalogs", self.refresh_catalogs, primary=True),
             self.button("Add a subscription", self.show_add_subscription)))
-        self.page_with_back("Subscriptions", content, back_text="← Back to catalogs",
-                            back=self.show_catalogs, key="subscriptions")
-        self.on_cancel = self.show_catalogs
+        self.page_with_back("Subscriptions", content, key="subscriptions",
+                            reopen=self.show_subscriptions, alive=self.is_installed)
 
-    def show_subscription(self, index):
+    def subscription(self, url):
+        """The subscription with URL, or None. Raises like shop()."""
+        return next((item for item in self.shop().settings.subscriptions if item.url == url), None)
+
+    def subscribed(self, url):
         try:
-            subscriptions = self.shop().settings.subscriptions
+            return self.subscription(url) is not None
+        except (KeyError, workshop.WorkshopError):
+            return False
+
+    def show_subscription(self, url, note=None):
+        try:
+            subscription = self.subscription(url)
         except (KeyError, workshop.WorkshopError) as e:
             self.show_message("Could not read the subscription", str(e))
             return
-        if index < 0 or index >= len(subscriptions):
-            self.show_subscriptions()
+        if subscription is None:
+            self.show_subscriptions(note=note)
             return
-        subscription = subscriptions[index]
         lines = [subscription.url]
         if subscription.last_check:
             lines.append("Last successful check: %s" % subscription.last_check)
@@ -2563,23 +2628,26 @@ class App(ui_gtk.Window):
             lines.append("Failed checks in a row: %d" % subscription.failures)
         content = [label(subscription.name or "Catalog", "page-title"),
                    label("\n".join(lines))]
+        if note:
+            content.append(self.text_card(note))
         content.append(self.buttons(
             self.button("Refresh now", self.refresh_catalogs, primary=True),
-            self.button("Remove", lambda: self.confirm_remove_subscription(index))))
-        self.page_with_back(subscription.name or "Catalog", content,
-                            back_text="← Back to subscriptions", back=self.show_subscriptions,
-                            key="subscription/%d" % index)
-        self.on_cancel = self.show_subscriptions
+            self.button("Remove", lambda: self.confirm_remove_subscription(url))))
+        self.page_with_back(subscription.name or "Catalog", content, key="subscription/%s" % url,
+                            reopen=lambda note=None: self.show_subscription(url, note),
+                            alive=lambda: self.subscribed(url))
 
-    def confirm_remove_subscription(self, index):
+    def confirm_remove_subscription(self, url):
         try:
-            subscription = self.shop().settings.subscriptions[index]
-        except (KeyError, IndexError, workshop.WorkshopError):
+            subscription = self.subscription(url)
+        except (KeyError, workshop.WorkshopError):
+            subscription = None
+        if subscription is None:
             self.show_subscriptions()
             return
         remove = self.button("Remove subscription",
-                             lambda: self.remove_subscription(index), primary=True)
-        cancel = self.button("Cancel", lambda: self.show_subscription(index))
+                             lambda: self.remove_subscription(url), primary=True)
+        cancel = self.button("Cancel", self.go_back)
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.column(
             label("Remove this subscription?", "page-title"),
@@ -2588,17 +2656,21 @@ class App(ui_gtk.Window):
             True, True, 0)
         page.pack_start(self.column(self.buttons(remove, cancel), scroll=False), False, False, 0)
         self.show(page, title="Remove subscription", focus=cancel)
-        self.on_cancel = lambda: self.show_subscription(index)
+        self.on_cancel = self.go_back
 
-    def remove_subscription(self, index):
+    def remove_subscription(self, url):
         try:
             w = self.shop()
-            subscription = w.settings.subscriptions[index]
-            w.settings.remove_subscription(subscription.url)
+            subscription = next(item for item in w.settings.subscriptions if item.url == url)
+            w.settings.remove_subscription(url)
             w.settings.save()
-        except (KeyError, IndexError, workshop.WorkshopError) as e:
+        except StopIteration:
+            self.show_subscriptions()
+            return
+        except (KeyError, workshop.WorkshopError) as e:
             self.show_message("Could not remove the subscription", str(e))
             return
+        self.history.drop(lambda key: key == "subscription/%s" % url)
         self.catalog_cache_store = None
         self.show_subscriptions(note="Removed %s." % (subscription.name or subscription.url))
 
@@ -2608,7 +2680,7 @@ class App(ui_gtk.Window):
         create = self.button("Add subscription", lambda: self.add_subscription(name.get_text(),
                                                                               url.get_text()),
                              primary=True)
-        cancel = self.button("Cancel", self.show_subscriptions)
+        cancel = self.button("Cancel", self.go_back)
         url.connect("activate", lambda *_: self.add_subscription(name.get_text(), url.get_text()))
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.column(
@@ -2618,7 +2690,7 @@ class App(ui_gtk.Window):
             label("Name"), name.field, label("Catalog URL"), url.field), True, True, 0)
         page.pack_start(self.column(self.buttons(create, cancel), scroll=False), False, False, 0)
         self.show(page, title="Add subscription", focus=name)
-        self.on_cancel = self.show_subscriptions
+        self.on_cancel = self.go_back
 
     def add_subscription(self, name, url):
         url = url.strip()
@@ -2740,7 +2812,8 @@ class App(ui_gtk.Window):
             if result.failed:
                 lines.append("Could not fetch:")
                 lines += ["· %s: %s" % (name, message) for name, message in result.failed]
-            self.show_catalogs(note="\n".join(lines))
+            # On the page the refresh was started from: each one that offers it takes a note.
+            self.resume_page(note="\n".join(lines))
         return False
 
     # ---- launch -----------------------------------------------------------------------------
@@ -2784,7 +2857,6 @@ class App(ui_gtk.Window):
 
     def show_play_check(self, downloads, problems):
         """Ask before playing while downloads are still to come or active mods have problems."""
-        back = lambda: self.show_menu(self.menu_tab or 0)  # noqa: E731
         content = [label("Play with mods?", "page-title")]
         if downloads:
             content.append(self.text_card(
@@ -2800,16 +2872,20 @@ class App(ui_gtk.Window):
                 self.queue().pause_all()
                 self.start_play(False)
             pause = self.button("Pause downloads and play", pause_and_play)
-        cancel = self.button("Cancel", back)
+        cancel = self.button("Cancel", self.go_back)
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.column(*content), True, True, 0)
         page.pack_start(self.column(self.buttons(go, pause, cancel), scroll=False), False, False, 0)
         self.show(page, title="Play", focus=go)
-        self.on_cancel = back
+        self.on_cancel = self.go_back
 
     def after_play(self):
         self.refresh()
-        self.show_menu()
+        top = self.history.top()
+        if top is not None and top.key == "setup" and not self.setup_needed():
+            self.go_to_menu()
+        else:
+            self.resume_page()
 
 
 def reset_log():

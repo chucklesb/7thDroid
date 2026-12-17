@@ -91,6 +91,10 @@ Controller navigation is the same every time:
   first or last item the selection stays put, and the page scrolls to its top or bottom.
 - A page opened for the first time selects its first control. Coming back to a page, a tab or a list
   selects the item you left, at the same scroll position, until the app closes.
+- **B** and the **← Back** button return to the page you came from: a catalog page opened from an
+  installed mod goes back to that mod, and one opened from Catalogs goes back to Catalogs. A link that
+  lands on a tab, like **View downloads**, goes back too. Switching tabs starts over at that tab, where
+  **B** asks before exiting.
 - Closing a choice list returns to the row that opened it, with the page where it was.
 - After the right stick scrolls the selection away, the next D-pad press selects the first item on
   screen going down, or the last going up, without moving the page.
