@@ -308,8 +308,8 @@ pad goes away, and a second bot's pad is never picked up: the new bot's presses 
 `~/.local/state/7thdroid` through `adb shell su -c`. Anything made again through su must be chowned to the app's
 uid (`stat -c %u:%g` of `.local/share/Steam`), or the guest cannot write to it. To seed Detailed logs, put
 `{"ffnx_debug_logging": true}` in `~/.local/share/7thdroid/prefs.json` with that owner and mode 600. Open the tile:
-setup runs from the pad (A through the disclaimer, the Steam copy, "Don't restore"), takes about ten minutes, then
-Install FFNx. The mod catalogs survive a wipe. Mods come from Downloads > Browse catalogs: in the search box
+setup runs from the pad (A through the disclaimer, the Steam copy, "Don't restore") and takes about ten minutes; FFNx
+is installed with the game. A wipe this way leaves the catalog and preview caches in `~/.cache/7thdroid`. Mods come from Downloads > Browse catalogs: in the search box
 `droiddeckctl input key A --mod CTRL` selects the text and `input text` replaces it; check the page in the trace after
 each step, because a blind key sequence drifts. A profile that lacks a mod's prerequisites shows a "Play with mods?"
 page; the bot presses "Play anyway".

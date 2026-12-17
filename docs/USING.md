@@ -228,6 +228,10 @@ and delete a profile. Play loads the current one. The current profile can't be d
 list of mods, which shows the first sixty and adds more as you scroll toward its end, so a long catalog
 needs no button.
 
+The mods' preview pictures are downloaded in the background too and kept on the device, so a mod's page
+shows its picture at once, also offline. Pictures that no catalog or installed mod uses any more are
+deleted after a refresh.
+
 The catalogs refresh in the background: when 7thDroid opens, if they were last fetched over a day ago
 or the last try failed, after an install or a restore, and when you add a catalog. You can keep using
 7thDroid and play while they do. A catalog that can't be reached keeps its last good copy, and the

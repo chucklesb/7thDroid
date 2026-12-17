@@ -33,7 +33,7 @@ import log_archive  # noqa: E402
 import log_index  # noqa: E402
 import ui_model  # noqa: E402
 from manager import (catalog, catalog_store, controls, dlqueue, install, paths, prefs,
-                     workshop)  # noqa: E402
+                     preview_cache, workshop)  # noqa: E402
 from manager.model import OptionValue  # noqa: E402
 from ui_gtk import label, styled  # noqa: E402
 import preview_gtk  # noqa: E402
@@ -130,6 +130,7 @@ class App(ui_gtk.Window):
         self.catalog_result = None  # how the last refresh went, for the Catalogs page
         self.catalog_note = None  # the result of a refresh the user asked for, until a page shows it
         self.catalog_show_timer = None
+        self.previews = preview_cache.PreviewCache()
         self.control_edit = None
         self.dlq = None  # the download queue and its runner, made when the library is known
         self.dlq_runner = None
@@ -222,9 +223,12 @@ class App(ui_gtk.Window):
             self.show_message("Could not start 7thDroid's task", str(e))
             return
         log.close()
-        if args[:1] == ["--uninstall"] and self.catalog_run is not None:
-            # Uninstall removes the cache folder. If it is declined, the refresh starts over.
-            self.cancel_catalog_run()
+        self.previews.pause()  # an install or the game gets the network and the disk to itself
+        if args[:1] == ["--uninstall"]:
+            # Uninstall removes the cache folder. If it is declined, both start over.
+            self.previews.reset()
+            if self.catalog_run is not None:
+                self.cancel_catalog_run()
         self.task = process.pid
         self.task_args = list(args)
         self.task_done = on_success
@@ -1852,6 +1856,7 @@ class App(ui_gtk.Window):
                 update_filter=self.catalog_update_filter)
             mods = catalog_store.search(mods, self.catalog_search)
             mods = catalog_store.sort_mods(mods, self.catalog_sort, self.catalog_sort_desc)
+            self.previews.prioritize([mod.latest.preview_image for mod in mods[:self.catalog_limit]])
             widgets = [self.section("Mods", detail="%d" % len(mods) if mods else None)]
             if not subscriptions:
                 widgets.append(label("Subscribe to a catalog to browse and install mods.", "muted"))
@@ -2079,6 +2084,7 @@ class App(ui_gtk.Window):
 
     def _catalog_loaded(self, error):
         self.catalog_loading = False
+        self.prefetch_previews()
         then, self.catalog_waiter = self.catalog_waiter, None
         if then is not None:
             then(error)
@@ -2227,12 +2233,27 @@ class App(ui_gtk.Window):
 
     def _load_preview(self, url, preview):
         def worker():
-            try:
-                data = catalog_store.fetch_url(url, timeout=20)
-            except Exception:
-                data = None
-            GLib.idle_add(preview.show_data, data)
+            GLib.idle_add(preview.show_data, self.previews.load(url))
         threading.Thread(target=worker, daemon=True).start()
+
+    def prefetch_previews(self):
+        """Have the pictures of the catalogs' mods downloaded in the background, once the catalogs
+        have been read."""
+        store = self.catalog_cache()
+        if self.status.get("installed") and store.loaded:
+            self.previews.prefetch([mod.latest.preview_image for mod in store.load().mods])
+
+    def prune_previews(self):
+        """Delete the cached pictures that neither a catalog nor an installed mod names any more."""
+        try:
+            library = self.shop().load_library()
+        except (KeyError, workshop.WorkshopError):
+            return  # without the installed mods' pictures there is no telling what is unused
+        keep = [mod.latest.preview_image for mod in self.catalog_cache().load().mods]
+        for item in library.items:
+            keep.append(item.mod.latest.preview_image)
+            keep += [version.details.preview_image for version in item.versions]
+        self.previews.prune(keep)
 
     # ---- downloads --------------------------------------------------------------------------
 
@@ -2710,6 +2731,9 @@ class App(ui_gtk.Window):
     # about the subscriptions is saved to settings.xml on the GTK thread, while no task is running.
 
     def catalogs_at_start(self):
+        store = self.catalog_cache()
+        if self.status.get("installed") and not store.loaded and store.sources():
+            self.read_catalogs(None)
         self.request_catalog_refresh()
 
     def refresh_catalogs(self):
@@ -2787,6 +2811,9 @@ class App(ui_gtk.Window):
                 self.catalog_cache_store = run["store"]
                 self.catalog_merge = (run["compatdata"], result.subscriptions)
                 self.apply_catalog_merge()
+                self.prefetch_previews()
+                if not result.failed and result.catalog.mods:
+                    self.prune_previews()
             if run["manual"]:
                 fetched = self.catalog_result["fetched"]
                 lines = [] if error else ["Updated %d catalog%s." % (fetched, "" if fetched == 1 else "s")]
@@ -2828,9 +2855,13 @@ class App(ui_gtk.Window):
         or restored install needs."""
         if self.task is not None:
             return False
-        if args[:1] == ["--uninstall"] and not self.status.get("installed"):
-            self.catalog_cache_store = None
-            self.catalog_result = self.catalog_note = self.catalog_again = None
+        if args[:1] == ["--uninstall"]:
+            if not self.status.get("installed"):
+                self.catalog_cache_store = None
+                self.catalog_result = self.catalog_note = self.catalog_again = None
+            else:
+                self.prefetch_previews()
+        self.previews.resume()
         saved = self.apply_catalog_merge()
         if self.catalog_run is None:
             again, self.catalog_again = self.catalog_again, None

@@ -41,7 +41,7 @@ if GTK:
     import ui_gtk  # noqa: E402
     import ui_keyboard  # noqa: E402
     from manager import dlqueue, prefs, workshop  # noqa: E402
-    from manager import catalog_store, paths  # noqa: E402
+    from manager import catalog_store, paths, preview_cache  # noqa: E402
     from test_manager import CATALOG, SETTINGS, write_test_mod  # noqa: E402
 
 # Twelve mods; every third is inactive, so the active list has gaps in the profile's order.
@@ -114,6 +114,8 @@ class NavigationTest(unittest.TestCase):
         self.catalogs_at_start = app.App.catalogs_at_start  # for the tests of the startup refresh
         for patcher in (mock.patch.object(app.App, "catalogs_at_start"),
                         mock.patch.object(catalog_store, "fetch_url",
+                                          side_effect=OSError("no network in tests")),
+                        mock.patch.object(preview_cache, "fetch",
                                           side_effect=OSError("no network in tests"))):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -2098,6 +2100,117 @@ class NavigationTest(unittest.TestCase):
         self.assertNotIn("Finish setup", self.control_keys())
         self.open(self.app.show_setup)
         self.assertFalse(any("catalog" in text.lower() for text in self.texts()))
+
+
+    # ---- preview pictures -----------------------------------------------------------------------
+
+    PREVIEW_URL = "https://example.com/preview.png"
+
+    def cache_catalog_with_preview(self):
+        cache = os.path.join(paths.cache_dir(), "catalogs")
+        os.makedirs(cache)
+        with open(os.path.join(cache, "a.xml"), "w", encoding="utf-8") as f:
+            f.write(CATALOG)
+        with open(os.path.join(cache, "index.json"), "w", encoding="utf-8") as f:
+            json.dump({"version": catalog_store.INDEX_VERSION,
+                       "sources": [{"file": "a.xml", "name": "Example"}]}, f)
+
+    def picture_fetches(self):
+        calls = []
+
+        def fetch(url):
+            calls.append(url)
+            return TINY_GIF
+
+        self.app.previews.fetcher = fetch
+        self.addCleanup(self.app.previews.pause)
+        return calls
+
+    def wait_for(self, check):
+        deadline = time.monotonic() + 5
+        while not check() and time.monotonic() < deadline:
+            self.pump_for(0.02)
+        self.assertTrue(check())
+
+    def test_reading_the_catalogs_at_start_prefetches_their_pictures(self):
+        self.cache_catalog_with_preview()
+        calls = self.picture_fetches()
+        with mock.patch.object(self.app, "request_catalog_refresh"):
+            self.catalogs_at_start(self.app)
+        self.wait_for(lambda: self.app.previews.get(self.PREVIEW_URL) == TINY_GIF)
+        self.assertEqual(calls, [self.PREVIEW_URL])
+
+    def test_a_catalog_page_shows_a_cached_picture_without_downloading(self):
+        self.cache_catalog_with_preview()
+        calls = self.picture_fetches()
+        self.app.previews.load(self.PREVIEW_URL)
+        calls.clear()
+        self.app.catalog_cache().load()
+        shown = []
+        with mock.patch.object(app.preview_gtk.Preview, "show_data",
+                               lambda _preview, data: shown.append(data)):
+            self.app.show_catalog_mod(self.example_mod())
+            self.wait_for(lambda: shown)
+        self.assertEqual(shown, [TINY_GIF])
+        self.assertEqual(calls, [])
+
+    def test_no_pictures_are_prefetched_while_a_task_runs(self):
+        with mock.patch.object(app.subprocess, "Popen", return_value=mock.Mock(pid=12345)), \
+                mock.patch.object(app.GLib, "child_watch_add"):
+            self.app.start_task(["--backup"])
+        self.assertTrue(self.app.previews._paused)
+        self.open(self.app.on_task_done, 12345, 0)
+        self.assertFalse(self.app.previews._paused)
+
+    def test_the_listed_mods_pictures_are_downloaded_first(self):
+        self.cache_catalog_with_preview()
+        self.picture_fetches()
+        self.app.previews.pause()
+        self.app.previews.prefetch(["https://example.com/other.png", self.PREVIEW_URL])
+        self.app.catalog_cache().load()
+        self.open(self.app.show_catalogs)
+        self.assertEqual(self.app.previews.waiting()[0], self.PREVIEW_URL)
+
+    def cached_pictures(self, *urls):
+        self.picture_fetches()
+        for url in urls:
+            self.app.previews.load(url)
+
+    def test_a_full_refresh_prunes_pictures_nobody_names(self):
+        installed = "https://example.com/installed.png"
+        path = os.path.join(self.compatdata, "pfx", "drive_c", "7thDroid", "7thWorkshop", "library.xml")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text.replace("<Version>1.0</Version></LatestVersion>",
+                                 "<Version>1.0</Version><PreviewImage>%s</PreviewImage></LatestVersion>"
+                                 % installed, 1))
+        self.cached_pictures(self.PREVIEW_URL, installed, "https://example.com/gone.png")
+        self.app.previews.pause()
+
+        def fetch(url, timeout=None):
+            return CATALOG.encode()
+
+        with mock.patch.object(catalog_store, "fetch_url", fetch):
+            self.app.refresh_catalogs()
+            self.finish_refresh()
+        self.assertIsNotNone(self.app.previews.get(self.PREVIEW_URL))
+        self.assertIsNotNone(self.app.previews.get(installed))
+        self.assertIsNone(self.app.previews.get("https://example.com/gone.png"))
+
+    def test_a_refresh_with_a_failure_prunes_nothing(self):
+        self.cached_pictures("https://example.com/gone.png")
+        self.app.refresh_catalogs()  # every fetch fails
+        self.finish_refresh()
+        self.assertIsNotNone(self.app.previews.get("https://example.com/gone.png"))
+
+    def test_a_refresh_that_brings_no_mods_prunes_nothing(self):
+        self.cached_pictures("https://example.com/gone.png")
+        with mock.patch.object(catalog_store, "fetch_url",
+                               lambda url, timeout=None: b'<Catalog Name="Empty"><Mods/></Catalog>'):
+            self.app.refresh_catalogs()
+            self.finish_refresh()
+        self.assertIsNotNone(self.app.previews.get("https://example.com/gone.png"))
 
 
 # A 1x1 GIF.
