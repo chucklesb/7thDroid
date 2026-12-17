@@ -287,6 +287,11 @@ variables, which `/proc/<app pid>/environ` holds. Android-side taps still need t
 
 - `stress_preview.py`: a scripted loop run in place of the app (same process, `app.App()`), opening and
   leaving mod and catalog pages with random stays; repetitive, but needs no trace and no pad.
+- `popup_stress.py`: opens choice popups with long lists in the real app window, scrolls them and closes them within
+  a random 20-600 ms, which is mid-way through GTK 3's overlay-scrollbar fade. A build that destroys a scrolled window
+  mid-fade leaves a timer behind that fires on freed memory; with `MALLOC_PERTURB_=165` the unfixed build dies within
+  about 25 cycles, and a fixed one runs 1000 (about 14 minutes). Start it with `$CTL run` in place of the app:
+  `env MALLOC_PERTURB_=165 python3 -I popup_stress.py <the tile's lib folder> --cycles 1000`, with stderr in a file.
 - `make_gif.py`: writes a synthetic animated GIF (default 1200x1200, 170 frames, 50 ms) for a scratch home;
   `scratch_home.py <repo> <dest> <file>` makes it Mod 01's preview.
 
