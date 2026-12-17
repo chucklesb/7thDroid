@@ -1,0 +1,4 @@
+== proot: /data/user/0/com.droiddeck.launcher/files/addons/proot/libproot.so (add-on pack)
+== droiddeck-session Tue Dec 15 15:02:38 MST 2026 mode=run /usr/bin/bash /root/Storage/Download/7thDroid-dev/7thdroid.sh
+== uid=0 size=1280x720 icd=/data/user/0/com.droiddeck.launcher/files/linuxfs/usr/share/vulkan/icd.d/freedreno_icd.json
+== gamescope: [gamescope] [Info]  console: gamescope version 3.16.29+ (gcc 16.1.1) at /usr/local/bin/gamescope

@@ -1,4 +1,6 @@
 *.log
+# Sample DroidDeck session logs the tests read.
+!tests/fixtures/droiddeck-session/*/session.log
 __pycache__/
 docs/internal/
 CLAUDE.local.md
