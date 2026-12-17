@@ -115,6 +115,7 @@ class App(ui_gtk.Window):
         self.startup_note = None
         self.catalog_cache_store = None
         self.catalog_loading = False
+        self.catalog_waiter = None  # what to do once the catalog cache has been read
         self.catalog_search = ""
         self.catalog_limit = CATALOG_BATCH
         self.catalog_category = ""
@@ -1362,6 +1363,20 @@ class App(ui_gtk.Window):
         self.page_with_back(mod.name, content, key="mod/%s" % mod.id,
                             reopen=lambda: self.show_mod(mod.id),
                             alive=lambda: self.mod_page(mod.id) is not None)
+        store = self.catalog_cache()
+        if listed is None and not store.loaded and store.sources():
+            self.read_catalogs(lambda error: self._mod_catalogs_read(mod.id, note, store, error))
+
+    def _mod_catalogs_read(self, mod_id, note, store, error):
+        """Show the mod's page again, with its Catalog page row and the catalog's preview, if it is
+        still on screen and the catalogs have something for it."""
+        if error or not self.on_entry or self.page_key != "mod/%s" % mod_id:
+            return False
+        if self.popup is not None:  # a new page would close it
+            GLib.timeout_add(300, self._mod_catalogs_read, mod_id, note, store, error)
+        elif store is not self.catalog_cache() or self._catalog_entry(mod_id) is not None:
+            self.show_mod(mod_id, note)
+        return False
 
     def mod_has(self, mod_id, read):
         """Whether READ(workshop, mod_id) finds something: the mod's options or its readme."""
@@ -1373,8 +1388,8 @@ class App(ui_gtk.Window):
             return False
 
     def _catalog_entry(self, mod_id):
-        """The catalog's entry for MOD_ID when the catalogs are already read, else None (reading
-        them can take seconds; the info page doesn't wait for it)."""
+        """The catalog's entry for MOD_ID when the catalogs are already read, else None. Reading
+        them can take seconds, so the info page opens without it (see _mod_catalogs_read)."""
         store = self.catalog_cache()
         if not store.loaded:
             return None
@@ -1861,17 +1876,11 @@ class App(ui_gtk.Window):
             self.catalog_limit = CATALOG_BATCH
             self.forget("catalogs")
         store = self.catalog_cache()
-        if self.catalog_loading:
+        if self.catalog_loading or (not store.loaded and store.sources()):
             self.show_loading_page("Reading the catalog cache",
                                    "The catalogs are kept in the app's cache; this only happens "
                                    "once per start.")
-            return
-        if not store.loaded and store.sources():
-            self.catalog_loading = True
-            self.show_loading_page("Reading the catalog cache",
-                                   "The catalogs are kept in the app's cache; this only happens "
-                                   "once per start.")
-            threading.Thread(target=self._load_catalog_worker, args=(store,), daemon=True).start()
+            self.read_catalogs(self._catalogs_read)
             return
         try:
             merged = store.load()
@@ -2087,6 +2096,16 @@ class App(ui_gtk.Window):
         self.forget("catalogs")
         self.show_catalogs()
 
+    def read_catalogs(self, then):
+        """Read the catalog cache off the GTK thread and call THEN(error) on it. One read runs at a
+        time, and only the page that asked last hears about it."""
+        self.catalog_waiter = then
+        if self.catalog_loading:
+            return
+        self.catalog_loading = True
+        threading.Thread(target=self._load_catalog_worker, args=(self.catalog_cache(),),
+                         daemon=True).start()
+
     def _load_catalog_worker(self, store):
         try:
             store.load()
@@ -2097,11 +2116,16 @@ class App(ui_gtk.Window):
 
     def _catalog_loaded(self, error):
         self.catalog_loading = False
+        then, self.catalog_waiter = self.catalog_waiter, None
+        if then is not None:
+            then(error)
+        return False
+
+    def _catalogs_read(self, error):
         if error:
             self.show_message("Could not read the catalog cache", error)
         else:
             self.show_catalogs()
-        return False
 
     def _installed_record(self, mod_id):
         try:

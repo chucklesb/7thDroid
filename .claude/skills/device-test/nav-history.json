@@ -12,46 +12,6 @@
 }
 ],
 [
-"down",
-{
-"focus": "Profiles"
-}
-],
-[
-"down",
-{
-"focus": "Catalogs"
-}
-],
-[
-"a"
-],
-[
-"wait:4000",
-{
-"page": "catalogs"
-}
-],
-[
-"b",
-{
-"page": "menu/Play",
-"focus": "Catalogs"
-}
-],
-[
-"up",
-{
-"focus": "Profiles"
-}
-],
-[
-"up",
-{
-"focus": "Installed mods"
-}
-],
-[
 "a",
 {
 "page": "installed",
@@ -60,6 +20,13 @@
 ],
 [
 "a",
+{
+"page": "mod/m01",
+"focus": "toggle"
+}
+],
+[
+"wait:4000",
 {
 "page": "mod/m01",
 "focus": "toggle"

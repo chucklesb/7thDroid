@@ -15,6 +15,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -1701,6 +1702,120 @@ class NavigationTest(unittest.TestCase):
         self.go_to("Save logs", "right")
         self.run_task(0)
         self.assert_page("installed")
+
+
+    # ---- the Catalog page row of an installed mod -------------------------------------------------
+    #
+    # It needs the catalog cache, which is read in the background when a page first wants it.
+
+    def unread_catalog(self):
+        """A cached catalog listing m01 that the app has not read yet, as after a start."""
+        self.catalog_for("m01")
+        self.app.catalog_cache_store = None
+
+    def hold_catalog_read(self):
+        """Keep background reads of the catalog cache from finishing until the event is set."""
+        release = threading.Event()
+        load = catalog_store.CatalogStore.load
+
+        def held(store):
+            if threading.current_thread() is not threading.main_thread():
+                release.wait(10)
+            return load(store)
+
+        patcher = mock.patch.object(catalog_store.CatalogStore, "load", held)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(release.set)
+        return release
+
+    def finish_catalog_read(self):
+        deadline = time.monotonic() + 5
+        while self.app.catalog_loading and time.monotonic() < deadline:
+            self.pump_for(0.02)
+        self.assertFalse(self.app.catalog_loading)
+        self.settle()
+
+    def test_the_catalog_page_row_appears_without_visiting_catalogs(self):
+        self.unread_catalog()
+        release = self.hold_catalog_read()
+        self.open(self.app.show_installed)
+        self.open(self.app.show_mod, "m01")
+        self.assert_page("mod/m01")  # the page does not wait for the read
+        self.assertNotIn("Catalog page", self.control_keys())
+        self.go_to("Configure")
+        release.set()
+        self.finish_catalog_read()
+        self.assert_page("mod/m01")
+        self.assertIn("Catalog page", self.control_keys())
+        self.assertEqual(self.focus(), "Configure")
+        self.assertEqual(self.history_keys(), ["menu/Play", "installed", "mod/m01"])
+
+    def test_a_page_left_before_the_catalogs_are_read_is_not_brought_back(self):
+        self.unread_catalog()
+        release = self.hold_catalog_read()
+        self.open(self.app.show_installed)
+        self.open(self.app.show_mod, "m01")
+        self.press("cancel")
+        release.set()
+        self.finish_catalog_read()
+        self.assert_page("installed")
+
+    def test_a_question_over_the_mod_is_not_replaced_when_the_catalogs_are_read(self):
+        self.unread_catalog()
+        release = self.hold_catalog_read()
+        self.open(self.app.show_installed)
+        self.open(self.app.show_mod, "m01")
+        self.open(self.app.confirm_remove_mod, "m01")
+        release.set()
+        self.finish_catalog_read()
+        self.assertIn("Remove Mod 01?", self.texts())
+        self.press("cancel")
+        self.assertIn("Catalog page", self.control_keys())
+
+    def test_a_popup_stays_open_when_the_catalogs_are_read(self):
+        self.unread_catalog()
+        release = self.hold_catalog_read()
+        self.open(self.app.show_installed)
+        self.open(self.app.show_mod, "m01")
+        self.open(self.app.alert, "Look", "at this")
+        release.set()
+        self.finish_catalog_read()
+        self.assertIsNotNone(self.app.popup)
+        self.press("cancel")
+        self.pump_for(0.6)
+        self.settle()
+        self.assertIn("Catalog page", self.control_keys())
+
+    def test_a_note_on_the_mod_page_survives_the_catalogs_being_read(self):
+        self.unread_catalog()
+        release = self.hold_catalog_read()
+        self.open(self.app.show_installed)
+        self.open(self.app.show_mod, "m01", "Something to know")
+        release.set()
+        self.finish_catalog_read()
+        self.assertIn("Catalog page", self.control_keys())
+        self.assertIn("Something to know", self.texts())
+
+    def test_catalogs_opened_during_the_read_open_when_it_is_done(self):
+        self.unread_catalog()
+        release = self.hold_catalog_read()
+        self.open(self.app.show_installed)
+        self.open(self.app.show_mod, "m01")
+        self.open(self.app.show_catalogs)
+        self.assertIn("Reading the catalog cache", self.texts())
+        release.set()
+        self.finish_catalog_read()
+        self.assert_page("catalogs")
+
+    def test_the_catalog_page_row_comes_back_after_a_subscription_change(self):
+        self.catalog_for("m01")
+        url = self.app.shop().settings.subscriptions[0].url
+        self.open(self.app.remove_subscription, url)
+        self.open(self.app.show_installed)
+        self.open(self.app.show_mod, "m01")
+        self.finish_catalog_read()
+        self.assertIn("Catalog page", self.control_keys())
 
 
 # A 1x1 GIF.
