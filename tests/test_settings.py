@@ -191,12 +191,8 @@ class GenerateTest(unittest.TestCase):
     def test_a_stale_value_is_replaced_by_the_template_value(self):
         self.put(self.default, self.TEMPLATE)
         self.put(self.toml, self.TEMPLATE.replace("ff7_fps_limiter = 1", "ff7_fps_limiter = 3"))
-        for name in ffnx.LEFTOVERS:
-            self.put(os.path.join(self.folder, name), "ff7_fps_limiter = 3\n")
         self.assertEqual(ffnx.generate(self.folder, False, "SteamReRelease"), 0)
         self.assertIn("ff7_fps_limiter = 1\r\n", self.text())
-        for name in ffnx.LEFTOVERS:
-            self.assertFalse(os.path.exists(os.path.join(self.folder, name)), name)
 
     def test_the_old_file_is_never_read(self):
         self.put(self.default, self.TEMPLATE)

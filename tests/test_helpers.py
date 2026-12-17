@@ -531,17 +531,6 @@ class BackupTest(unittest.TestCase):
         self.assertIn("<FF7InstalledVersion>SteamReRelease</FF7InstalledVersion>", text)
         self.assertIn("<LibraryLocation>C:\\7thDroid\\mods</LibraryLocation>", text)
 
-    def test_settings_point_an_old_library_at_the_new_folder(self):
-        old = os.path.join(self.root, "old.xml")
-        self.write(old, '<?xml version="1.0" encoding="utf-8"?>\n<Settings>\n'
-                        '  <LibraryLocation>C:\\7th Heaven\\mods</LibraryLocation>\n</Settings>\n')
-        self.tool("create", self.tar, self.manifest, "workshop/settings.xml=%s" % old)
-        current = os.path.join(self.root, "settings.xml")
-        self.write(current, '<?xml version="1.0" encoding="utf-8"?>\n<Settings>\n'
-                            '  <LibraryLocation>C:\\7th Heaven\\mods</LibraryLocation>\n</Settings>\n')
-        self.assertEqual(self.tool("settings", self.tar, current).returncode, 0)
-        self.assertIn("<LibraryLocation>C:\\7thDroid\\mods</LibraryLocation>", self.read(current))
-
     def test_ffnx_path(self):
         drive_c = os.path.join(self.root, "drive_c")
         settings = os.path.join(self.root, "s.xml")

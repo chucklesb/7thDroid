@@ -45,7 +45,7 @@ EOF
 }
 
 TASK=''
-SEVENTH_CHANNEL='' SOURCES=() GAME_DIR=''
+SOURCES=() GAME_DIR=''
 RUNTIME_DEBUG=${SEVENTHDROID_RUNTIME_DEBUG:-0}
 WANT_MODS='' NO_BACKUP=0 RESTORE_FILE='' VANILLA=0
 CD_DISCS=() CD_DRIVES=() CD_INSTALL='' CD_PLAY=() CD_MISSING=() ASSEMBLED_1998=''
@@ -69,7 +69,6 @@ while [ $# -gt 0 ]; do
     --mods) WANT_MODS=1 ;;
     --no-mods) WANT_MODS=0 ;;
     --no-backup) NO_BACKUP=1 ;;
-    --version) SEVENTH_CHANNEL=${2:?--version needs a value}; shift ;;
     --source) SOURCES+=("${2:?--source needs a path}"); shift ;;
     --game-dir) GAME_DIR=${2:?--game-dir needs a path}; shift ;;
     --runtime-debug) RUNTIME_DEBUG=1 ;;
@@ -80,10 +79,6 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-case $SEVENTH_CHANNEL in
-  ''|stable|latest) ;;
-  *) die "Unknown version '$SEVENTH_CHANNEL' (only stable is available)." ;;
-esac
 export SEVENTHDROID_RUNTIME_DEBUG=$RUNTIME_DEBUG
 
 # The app reads the state without starting it; a task answers for itself.
@@ -148,13 +143,11 @@ preflight
 PREFIX_ID=$(dedicated_prefix_id) || die "Could not work out 7thDroid's prefix id."
 [ "$TASK" = play ] || info "Proton for the prefix: $(chosen_proton "$PREFIX_ID" 2>/dev/null || echo unknown)"
 DEDICATED=$(compatdata_for "$PREFIX_ID")
-# Before anything can touch the prefix (the migration below included), remember what was here first,
-# so a cancelled task never rolls back an install it did not make.
+# Before anything can touch the prefix, remember what was here first, so a cancelled task never rolls
+# back an install it did not make.
 START_PREFIX_EXISTED=0 START_STATE_EXISTED=0
 [ -d "$DEDICATED" ] && START_PREFIX_EXISTED=1
 [ -f "$STATE_FILE" ] && START_STATE_EXISTED=1
-# An install from before the folder was renamed keeps its workshop at C:\7th Heaven; move it once.
-migrate_install "$DEDICATED"
 
 case $TASK in
   uninstall)
@@ -172,7 +165,6 @@ Your backup is $BACKUP_FILE. Install again to restore it.}" ;;
     write_app_launcher
     step "Adding $APP_NAME to Steam"
     add_steam_shortcut ask || exit 1
-    remove_old_entries
     ui_done "$APP_NAME is in Steam's library. Play from there for the overlay and achievements." ;;
   backup)
     load_state || die "There is no install to back up ($STATE_FILE)."

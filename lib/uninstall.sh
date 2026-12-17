@@ -1,13 +1,12 @@
 # shellcheck shell=bash
 # Removing what 7thDroid made, and nothing else: its prefix (7th Heaven's files, the mods and FF7 saves
-# made through it), its Steam entry and launcher, what earlier versions added, and its downloads. Game
-# files are never touched.
+# made through it), its Steam entry and launcher, and its downloads. Game files are never touched.
 
 # remove_tree PATH - only paths 7thDroid owns get here; refuse anything that is not one of them.
 remove_tree() {
   local path=$1
   case $path in
-    "$DATA_DIR" | "$CACHE_DIR" | "$APPS_DIR/$APP_ENTRY_ID") ;;
+    "$DATA_DIR" | "$CACHE_DIR") ;;
     "$STEAM_ROOT/steamapps/compatdata/$PREFIX_ID") check_compatdata "$path" ;;
     *) die "Internal error: refusing to remove '$path'" ;;
   esac
@@ -42,7 +41,6 @@ WARNING: THIS WILL PERMANENTLY DELETE ANY FF7 SAVES IN 7THDROID'S PREFIX." n \
       remove_steam_shortcuts || warn "Could not remove the Steam shortcut; remove it in Steam."
     fi
   fi
-  remove_old_entries
   run python "$LIB_DIR/proton_tool.py" forget "$DROIDDECK_BIN" "$PREFIX_ID" || true
   wait_prefix_idle "$prefix" 60 || die "Something is still running in 7thDroid's prefix. Close FF7 first."
   remove_tree "$prefix"

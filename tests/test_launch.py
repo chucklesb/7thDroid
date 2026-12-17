@@ -24,11 +24,10 @@ class LaunchTests(unittest.TestCase):
         self.compatdata = make_prefix(self.temporary.name, self.golden)
         self.shop = workshop.Workshop(self.compatdata).load()
         self.game = os.path.join(self.compatdata, "pfx", "drive_c", "7thdroid-m2-game")
-        # The golden's game folder holds the files an older 7thDroid copied; start from a clean one.
-        for name in launch.LOADER_FILES:
-            path = os.path.join(self.game, name)
-            if os.path.exists(path):
-                os.unlink(path)
+        # The golden's game folder already holds a loader DLL; start without one.
+        path = os.path.join(self.game, "dinput.dll")
+        if os.path.exists(path):
+            os.unlink(path)
         self.dll = os.path.join(self.temporary.name, "dinput.dll")
         with open(self.dll, "wb") as f:
             f.write(b"MZ")
@@ -46,8 +45,6 @@ class LaunchTests(unittest.TestCase):
         with open(os.path.join(folder, "dinput.dll"), "rb") as f:
             self.assertEqual(f.read(), b"MZ")
         self.assertTrue(self.exists(".7thdroid-profile"))
-        for name in launch.LEGACY_LOADER_FILES:
-            self.assertFalse(self.exists(name), name)
         reread = loader_profile.read(os.path.join(folder, ".7thdroid-profile"))
         self.assertEqual([mod.base_folder for mod in reread.mods],
                          [mod.base_folder for mod in profile.mods])
@@ -82,14 +79,11 @@ class LaunchTests(unittest.TestCase):
         self.assertFalse(self.exists("dinput.dll"))
         self.assertFalse(self.exists(".7thdroid-profile"))
 
-    def test_cleanup_removes_the_loader_profile_and_old_loader_files(self):
+    def test_cleanup_removes_the_loader_profile_and_unpacked_dlls(self):
         launch.prepare(self.shop)
-        for name in launch.LEGACY_LOADER_FILES:
-            with open(os.path.join(self.game, name), "wb"):
-                pass
         os.makedirs(os.path.join(self.game, "7thWorkshop", "LoadLibTemp"))
         launch.cleanup(self.game)
-        for name in launch.LOADER_FILES + [".7thdroid-profile"]:
+        for name in ("dinput.dll", ".7thdroid-profile"):
             self.assertFalse(self.exists(name), name)
         self.assertFalse(self.exists("7thWorkshop"))
         self.assertTrue(self.exists("ff7_en.exe"))

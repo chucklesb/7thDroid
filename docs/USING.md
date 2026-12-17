@@ -60,11 +60,6 @@ To update 7thDroid itself, update the tile from the Desktop page when a new rele
 install is kept. Then run **Manage > Update or repair** once. Steam's **7thDroid** entry needs no
 update of its own: it opens the tile.
 
-- An install from before the workshop folder was renamed from `C:\7th Heaven` to `C:\7thDroid` is
-  moved when 7thDroid next opens.
-- An install made by a 7thDroid that still used 7th Heaven's AppWrapper loader is updated by removing
-  the files it copied. The .NET runtime it unpacked stays in the prefix and is no longer used.
-
 Uninstalling removes 7thDroid's prefix (the workshop, the mods, the FF7 saves made with it, and the game
 copy), its Steam entry and its downloads. Your original FF7 game files are never touched. It offers to
 back up first, and its backups are kept.
@@ -322,7 +317,6 @@ folder outlives uninstalling 7thDroid and reinstalling DroidDeck, and you can co
   always carry over.
 - Each backup is read back right after it is saved, and again before a restore changes anything, so a
   damaged or incomplete one (from a full card, say) is caught instead of half-restored.
-- Backups from before the workshop folder was renamed to `C:\7thDroid` still restore.
 - Backups are never deleted automatically; remove old ones in Android's Documents folder.
 
 ## Settings
@@ -440,5 +434,4 @@ afterwards.
   recreates it the next time the game starts.
 - **Paths to DroidDeck's helpers changed.** Each one can be overridden: `DROIDDECK_BIN` (the folder with
   DroidDeck's helper scripts), `DROIDDECK_PROTON_RUN`, `DROIDDECK_PROTON_EXTRA`,
-  `DROIDDECK_INNOEXTRACT`, `DROIDDECK_MSITOOLS`, `DROIDDECK_STEAM_SHORTCUTS`, `DROIDDECK_APPS_DIR`
-  (where earlier versions' tiles are removed from) and `STEAM_ROOT`.
+  `DROIDDECK_INNOEXTRACT`, `DROIDDECK_MSITOOLS`, `DROIDDECK_STEAM_SHORTCUTS` and `STEAM_ROOT`.

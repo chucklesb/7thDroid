@@ -110,7 +110,7 @@ ask_backup() {
 # make_backup - backs up the install in STATE_FILE (the one there now, even mid-update) -> BACKUP_FILE.
 # The state's variables are made local, so loading it leaves the caller's alone.
 make_backup() {
-  local COMPATDATA SOURCE_KIND APPID GAME_DIR GAME_EXE GAME_COPY FF7_VERSION SEVENTH_CHANNEL SEVENTH_TAG
+  local COMPATDATA SOURCE_KIND APPID GAME_DIR GAME_EXE GAME_COPY FF7_VERSION SEVENTH_TAG
   local dir stamp file manifest workshop save game lib specs=() need free parts=(workshop saves game) mods_kb=''
   local what="your saves, settings, profiles and controls"
   BACKUP_FILE=''

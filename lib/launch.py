@@ -40,16 +40,6 @@ class LaunchError(Exception):
     pass
 
 
-# Files an earlier 7thDroid copied into the game folder for 7th Heaven's AppWrapper loader. Cleanup
-# removes them so a game folder left behind by an old version ends up clean.
-LEGACY_LOADER_FILES = [
-    "AppProxy.runtimeconfig.json", "AppProxy.dll", "SharpCompress.dll", "AppWrapper.dll",
-    "AppLoader.pdb", "nethost.dll", "System.Runtime.Serialization.Formatters.dll",
-    ".7thWrapperProfile",
-]
-LOADER_FILES = ["dinput.dll"] + LEGACY_LOADER_FILES
-
-
 def _shop(compatdata):
     return workshop.Workshop(compatdata).load()
 
@@ -424,12 +414,11 @@ def copy_native_loader(destination):
 
 
 def delete_loader_files(destination):
-    """Remove the loader, its profile and anything an older version left in the game folder."""
-    for name in LOADER_FILES:
-        try:
-            os.unlink(os.path.join(destination, name))
-        except FileNotFoundError:
-            pass
+    """Remove the loader, its profile and the DLLs it unpacked from .iro mods."""
+    try:
+        os.unlink(os.path.join(destination, "dinput.dll"))
+    except FileNotFoundError:
+        pass
     workshop = os.path.join(destination, "7thWorkshop")
     if os.path.isdir(workshop):
         shutil.rmtree(workshop, ignore_errors=True)

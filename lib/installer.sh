@@ -184,7 +184,7 @@ run_install() {
   prefix_extras "$COMPATDATA" "$APPID"
 
   step "Installing 7thDroid's files"
-  install_seventh_heaven "$COMPATDATA" "$GAME_DIR"
+  install_seventh_heaven "$COMPATDATA"
   if [ "$FF7_VERSION" = Original98 ]; then
     apply_1998_patch "$GAME_DIR" "$COMPATDATA"
   fi
@@ -197,8 +197,7 @@ run_install() {
   fi
 
   write_app_launcher
-  [ "$DRY_RUN" = 1 ] || save_state SOURCE_KIND APPID GAME_DIR GAME_EXE GAME_COPY COMPATDATA FF7_VERSION SEVENTH_CHANNEL SEVENTH_TAG
-  remove_old_entries
+  [ "$DRY_RUN" = 1 ] || save_state SOURCE_KIND APPID GAME_DIR GAME_EXE GAME_COPY COMPATDATA FF7_VERSION SEVENTH_TAG
   if [ -n "$restore_file" ]; then
     status=0
     restore_backup "$restore_file" || status=$?

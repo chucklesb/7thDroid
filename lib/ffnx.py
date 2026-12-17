@@ -42,8 +42,6 @@ LINE = re.compile(r"^(\s*)([A-Za-z0-9_]+)(\s*=\s*)([^#\r\n]*?)(\s*(?:#[^\r\n]*)?
 KEY = re.compile(r"^(\s*)([A-Za-z0-9_]+)(\s*=\s*)(.*?)(\r?\n?)$", re.S)
 STEAM_API = "FFNx_steam_api.dll"
 DEFAULT_TOML = "FFNx.toml.7thdroid-default"
-# Files earlier versions left beside FFNx.toml.
-LEFTOVERS = ("FFNx.toml.7thdroid-backup", "FFNx.toml.7thdroid-bak", "FFNx.toml.7thdroid-restore")
 
 
 def read_settings(settings, tags=("FF7Exe", "FF7InstalledVersion")):
@@ -226,11 +224,6 @@ def generate(folder, steam, version, flags_file=None, screen=None):
         with open(flags_file, encoding="utf-8") as f:
             text, _applied = set_values(text, json.load(f))
     write(os.path.join(folder, "FFNx.toml"), text)
-    for name in LEFTOVERS:
-        try:
-            os.remove(os.path.join(folder, name))
-        except FileNotFoundError:
-            pass
     return 0
 
 

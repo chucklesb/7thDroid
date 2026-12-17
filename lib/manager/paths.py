@@ -2,7 +2,7 @@
 
 Paths in the settings XML are Windows paths in the prefix (`C:\\7thDroid\\mods`, the game's
 `ff7_en.exe` on `Z:`); the manager reads and writes the same files from Linux, so it needs both
-translations. Earlier versions used `C:\\7th Heaven`; `lib/migrate.py` moves such an install.
+translations.
 """
 
 import os
@@ -10,10 +10,8 @@ import re
 
 APP_ID = "7thdroid"
 
-# The folder inside the prefix that holds the workshop, mods and resources. Earlier versions called
-# it "7th Heaven"; lib/migrate.py moves the folder and rewrites its stored paths.
+# The folder inside the prefix that holds the workshop, mods and resources.
 WORKSHOP_FOLDER = "7thDroid"
-LEGACY_WORKSHOP_FOLDER = "7th Heaven"
 
 
 def _xdg(variable, default):

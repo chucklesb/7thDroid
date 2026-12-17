@@ -4,53 +4,22 @@
 
 # The folder inside the prefix (lib/manager/paths.py has the same names for Python).
 WORKSHOP_FOLDER=7thDroid
-LEGACY_WORKSHOP_FOLDER='7th Heaven'
 SEVENTH_DIR_WIN="C:\\$WORKSHOP_FOLDER"
 # The 7th Heaven files that are bundled with 7thDroid, in assets/7th-heaven.
 SEVENTH_BUNDLED_TAG=4.6.1
 SEVENTH_BUNDLE=$ASSETS_DIR/7th-heaven
 
-# seventh_dir COMPATDATA -> the folder holding the workshop, mods and resources: the current name, or
-# the old "7th Heaven" one before a migration (a dry run, or a read from an old install).
-seventh_dir() {
-  local drive=$1/pfx/drive_c
-  if [ -d "$drive/$WORKSHOP_FOLDER" ] || [ ! -d "$drive/$LEGACY_WORKSHOP_FOLDER" ]; then
-    printf '%s\n' "$drive/$WORKSHOP_FOLDER"
-  else
-    printf '%s\n' "$drive/$LEGACY_WORKSHOP_FOLDER"
-  fi
-}
+# seventh_dir COMPATDATA -> the folder holding the workshop, mods and resources.
+seventh_dir() { printf '%s\n' "$1/pfx/drive_c/$WORKSHOP_FOLDER"; }
 
 # The file that says 7thDroid's setup is in a prefix: its settings, which every install writes
 # (the loader is copied into the game folder at each launch, so there is no file of it to look for).
 seventh_installed_marker() { printf '%s\n' "$1/pfx/drive_c/$WORKSHOP_FOLDER/7thWorkshop/settings.xml"; }
-# The same file in the old folder name, so an install that has not migrated yet still counts as one.
-seventh_legacy_marker() { printf '%s\n' "$1/pfx/drive_c/$LEGACY_WORKSHOP_FOLDER/7thWorkshop/settings.xml"; }
-
-# migrate_install COMPATDATA - rename the old folder and rewrite its stored paths, once. A dry run
-# only reports what it would do. Safe to run again after an interruption.
-migrate_install() {
-  local compatdata=$1 output
-  local args=("$compatdata" "$STATE_FILE")
-  [ -n "$compatdata" ] || return 0
-  [ -d "$compatdata/pfx/drive_c/$LEGACY_WORKSHOP_FOLDER" ] || [ -f "$STATE_FILE" ] || return 0
-  [ "$DRY_RUN" = 1 ] && args+=(--dry-run)
-  output=$(python "$LIB_DIR/migrate.py" "${args[@]}") \
-    || die "Could not rename the old $LEGACY_WORKSHOP_FOLDER folder. See $LOG_FILE."
-  while IFS= read -r line; do
-    [ -n "$line" ] && info "$line"
-  done <<< "$output"
-}
-
-# select_seventh_heaven -> SEVENTH_CHANNEL, SEVENTH_TAG. Stable, the bundled files, is the only build.
+# select_seventh_heaven -> SEVENTH_TAG, the version of the bundled files.
 select_seventh_heaven() {
   step "Choosing the bundled 7th Heaven files"
-  case ${SEVENTH_CHANNEL:-stable} in
-    stable|latest) SEVENTH_CHANNEL=stable ;;
-    *) die "Unknown version '$SEVENTH_CHANNEL' (only stable is available)." ;;
-  esac
   SEVENTH_TAG=$SEVENTH_BUNDLED_TAG
-  ok "7th Heaven $SEVENTH_TAG ($SEVENTH_CHANNEL)"
+  ok "7th Heaven $SEVENTH_TAG"
 }
 
 # 7th Heaven's own programs and the Start Menu shortcuts to them, which DroidDeck lists among the desktop's
@@ -64,11 +33,6 @@ remove_seventh_front_end() {
   run rm -rf -- "$1/pfx/drive_c/users/steamuser/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/7th Heaven"
 }
 
-# The files of 7th Heaven's AppWrapper loader chain that earlier versions of 7thDroid copied into its
-# install folder; an update removes them.
-LEGACY_LOADER_FILES=(AppProxy.runtimeconfig.json AppProxy.dll SharpCompress.dll AppWrapper.dll AppLoader.dll
-                     nethost.dll System.Runtime.Serialization.Formatters.dll)
-
 # install_seventh_resources COMPATDATA - the folders 7thDroid works in and the bundled controls presets
 # and language files, without 7th Heaven's installer.
 install_seventh_resources() {
@@ -79,38 +43,14 @@ install_seventh_resources() {
   run cp -rf -- "$source/Resources/Languages/." "$target/Resources/Languages/"
 }
 
-# remove_legacy_loader COMPATDATA [GAME_FOLDER] - an update removes the AppWrapper files an older
-# 7thDroid copied into the install folder, and any the game folder 7thDroid uses still holds. GAME_FOLDER
-# is the prefix copy: Steam's or GOG's own folder is never touched. The .NET runtime it installed stays
-# in the prefix: other programs in it may use it, and removing it gains the user little.
-remove_legacy_loader() {
-  local compatdata=$1 dir=$1/pfx/drive_c/$WORKSHOP_FOLDER name found=0 game_folder=${2:-}
-  for name in "${LEGACY_LOADER_FILES[@]}"; do
-    [ -e "$dir/$name" ] && found=1
-  done
-  if [ "$DRY_RUN" != 1 ] && [ -n "$game_folder" ] && [ -f "$game_folder/AppWrapper.dll" ]; then
-    found=1
-    python "$LIB_DIR/launch.py" cleanup "$game_folder" || warn "Could not clean $game_folder."
-  fi
-  [ "$found" = 1 ] || return 0
-  for name in "${LEGACY_LOADER_FILES[@]}"; do
-    run rm -f -- "$dir/$name"
-  done
-  info "Removed 7th Heaven's AppWrapper files, which 7thDroid's own mod loader replaces."
-  if compgen -G "$compatdata/pfx/drive_c/Program Files (x86)/dotnet/shared/Microsoft.NETCore.App/*" >/dev/null; then
-    info "The .NET runtime in the prefix is no longer used. It is left in place; its folder is C:\\Program Files (x86)\\dotnet."
-  fi
-}
-
 install_seventh_heaven() {
-  local compatdata=$1 game_folder=${2:-} what="7th Heaven's controls presets and language files"
+  local compatdata=$1 what="7th Heaven's controls presets and language files"
   if [ "$DRY_RUN" = 1 ]; then
     info "Would copy $what to $SEVENTH_DIR_WIN."
     return 0
   fi
   info "Copying $what to $SEVENTH_DIR_WIN."
   install_seventh_resources "$compatdata"
-  remove_legacy_loader "$compatdata" "$game_folder"
   remove_seventh_front_end "$compatdata"
   ok "$what installed."
 }

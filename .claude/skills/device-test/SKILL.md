@@ -71,10 +71,10 @@ logs or anything else in Downloads.
    (and `stop` it again at the end). If the user has a game or Steam session going, ask first.
 2. Run it. With a task option the script runs that task, and it opens a window for its questions
    unless it is told not to: set `UI_MODE=none` and answer every question with an option
-   (`--yes`, `--version`, `--source` ...), or it stops at the first question.
+   (`--yes`, `--source` ...), or it stops at the first question.
 
    ```bash
-   $CTL guest --timeout 300 -- bash /root/Storage/Download/7thDroid-dev/7thdroid.sh --install --dry-run --yes --version stable 2>/dev/null > "<scratchpad>/run.json"
+   $CTL guest --timeout 300 -- bash /root/Storage/Download/7thDroid-dev/7thdroid.sh --install --dry-run --yes 2>/dev/null > "<scratchpad>/run.json"
    python3 -c "import json,sys; d=json.load(open(sys.argv[1],encoding='utf-8')); print(d['exitCode'], d['timedOut']); print(d['stdout']['text'][-6000:]); print(d['stderr']['text'][-3000:])" "<scratchpad>/run.json"
    ```
 

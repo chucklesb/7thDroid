@@ -33,13 +33,12 @@ fixture() {
   export STEAM_ROOT=$T/.local/share/Steam STUB_LOG=$T/stub.log
   export DROIDDECK_PROTON_RUN=$REPO/tests/stubs/droiddeck-proton-run
   export DROIDDECK_INNOEXTRACT=$T/none DROIDDECK_MSITOOLS=$T/none
-  export DROIDDECK_APPS_DIR=$T/opt/droiddeck-apps
   export DROIDDECK_BIN=$DD_BIN DROIDDECK_PROTON_EXTRA=$REPO/tests/stubs/droiddeck-proton-extra
   # A developer's local assets/ffnx must not change what these tests exercise.
   export SEVENTHDROID_FFNX_DIR=$T/ffnx-bundle
   export SEVENTHDROID_BACKUP_DIR=$T/backups SEVENTHDROID_LOGS_DIR=$T/logs DROIDDECK_LOG_DIR=$T/ddlogs REDACT_ROOT=$T
   unset STUB_PROTON_EXTRA_FAIL DROIDDECK_STEAM_SHORTCUTS STUB_INNO_LAYOUT
-  mkdir -p "$STEAM_ROOT/steamapps" "$DROIDDECK_APPS_DIR" "$STEAM_ROOT/config" "$STEAM_ROOT/userdata/12345/config"
+  mkdir -p "$STEAM_ROOT/steamapps" "$STEAM_ROOT/config" "$STEAM_ROOT/userdata/12345/config"
   cp "$REPO/tests/fixtures/config.vdf" "$STEAM_ROOT/config/config.vdf"
   printf '"users"\n{\n\t"76561197960278073"\n\t{\n\t\t"MostRecent"\t"1"\n\t}\n}\n' > "$STEAM_ROOT/config/loginusers.vdf"
   # downloads are cached by the tests, so none touches the network
@@ -96,7 +95,7 @@ steam_game() { # LIBRARY APPID INSTALLDIR EXE
   printf '"AppState"\n{\n\t"appid"\t\t"%s"\n\t"StateFlags"\t\t"4"\n\t"installdir"\t\t"%s"\n}\n' "$2" "$3" > "$1/steamapps/appmanifest_$2.acf"
 }
 
-installer() { bash "$REPO/7thdroid.sh" --install --yes --version stable "$@" > "$T/out.log" 2>&1; }
+installer() { bash "$REPO/7thdroid.sh" --install --yes "$@" > "$T/out.log" 2>&1; }
 settings() { cat "$1/pfx/drive_c/7thDroid/7thWorkshop/settings.xml"; }
 status() { bash "$REPO/7thdroid.sh" --status; }
 field() { python3 -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1]))' "$1"; }
@@ -291,14 +290,28 @@ check "timeout.exe" test -f "$CD/pfx/drive_c/windows/system32/timeout.exe"
 APP=$T/.local/share/7thdroid/7thDroid.sh
 check "no Start Menu shortcuts to 7th Heaven" test ! -e "$CD/pfx/drive_c/users/steamuser/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/7th Heaven"
 check "7th Heaven's own programs are removed" test ! -e "$CD/pfx/drive_c/7thDroid/7th Heaven.exe" -a ! -e "$CD/pfx/drive_c/7thDroid/7th Heaven.dll" -a ! -e "$CD/pfx/drive_c/7thDroid/TurBoLog.exe" -a -d "$CD/pfx/drive_c/7thDroid/Resources"
-check "no app tile or KDE entry" test ! -e "$T/opt/droiddeck-apps/7thheaven" -a ! -e "$T/.local/share/applications/7th-heaven.desktop"
 check "Steam launcher written" test -x "$APP"
 check "it opens the 7thDroid that installed it" test "$(cat "$T/.local/share/7thdroid/steam-target")" = "$REPO"
 check "no copy of 7thDroid is made" test ! -e "$T/.local/share/7thdroid/7thdroid"
 check "no 7th Heaven launchers" test ! -e "$T/.local/share/7thdroid/7th Heaven.sh" -a ! -e "$T/.local/share/7thdroid/7th Heaven.play.sh"
 check "one Steam entry, for 7thDroid" test "$(shortcuts)" = "$(printf '7thDroid\t%s' "$APP")"
-# a second run refreshes the bundled files without asking about 7th Heaven's installer
-check "second run succeeds" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable >/dev/null 2>&1"
+# A second run refreshes the bundled files without asking about 7th Heaven's installer. Settings that
+# name Steam's own folder must not lead it there: that folder keeps what is in it, and FF7Exe goes back
+# to the copy in the prefix.
+GAME="$T/sd/steamapps/common/FINAL FANTASY VII"
+touch "$GAME/dinput.dll"
+python3 - "$CD/pfx/drive_c/7thDroid/7thWorkshop/settings.xml" "$GAME/FFVII.exe" <<'PY'
+import re, sys
+path, exe = sys.argv[1:]
+text = open(path, encoding="utf-8-sig").read()
+win = "Z:" + exe.replace("/", "\\")
+text = re.sub(r"<FF7Exe>.*?</FF7Exe>", lambda m: "<FF7Exe>%s</FF7Exe>" % win, text, count=1)
+open(path, "w", encoding="utf-8").write(text)
+PY
+check "the settings name Steam's folder" bash -c "grep -q '<FF7Exe>Z:' '$CD/pfx/drive_c/7thDroid/7thWorkshop/settings.xml'"
+check "second run succeeds" installer
+check "Steam's folder is left as it was" test "$(ls -A "$GAME")" = "$(printf 'FFVII.exe\ndinput.dll')"
+check "FF7Exe is the copy in the prefix again" grep -qF '<FF7Exe>C:\FINAL FANTASY VII\FFVII.exe</FF7Exe>' <(settings "$CD")
 check "no 7th Heaven installer on the second run either" bash -c "! grep -q 7thHeaven '$STUB_LOG'"
 check "the controls presets are still there" test -f "$CD/pfx/drive_c/7thDroid/Resources/Controls/[Default] Steam KB+PlayStation (Stock).cfg"
 cleanup
@@ -306,7 +319,7 @@ cleanup
 echo "A fresh install and a Play dry run need no .NET and no AppWrapper"
 fixture
 steam_game "$STEAM_ROOT" 3837340 "FINAL FANTASY VII" FFVII.exe
-check "installer succeeds" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable > '$T/out.log' 2>&1"
+check "installer succeeds" bash -c "bash '$REPO/7thdroid.sh' --install --yes > '$T/out.log' 2>&1"
 CD=$(own_prefix)
 check "status says installed" test "$(status | field installed)" = True
 check "settings written" test -f "$CD/pfx/drive_c/7thDroid/7thWorkshop/settings.xml"
@@ -326,90 +339,6 @@ printf 'stub' > "$RE/resources/ff7_1.02/ff7_ja"
 ffnx_bundles
 check "play: the dry run sets the dinput override" bash -c "bash '$REPO/7thdroid.sh' --play --dry-run --yes > '$T/play.log' 2>&1 && grep -q 'WINEDLLOVERRIDES=dinput=n.,b' '$T/play.log'"
 check "play: and no .NET location" bash -c "! grep -q DOTNET_ROOT '$T/play.log'"
-cleanup
-
-echo "An update removes the AppWrapper files an earlier 7thDroid installed and keeps .NET"
-fixture
-steam_game "$STEAM_ROOT" 3837340 "FINAL FANTASY VII" FFVII.exe
-check "installer succeeds" installer
-CD=$(own_prefix)
-GAME=$STEAM_ROOT/steamapps/common/FINAL\ FANTASY\ VII
-for name in AppProxy.runtimeconfig.json AppProxy.dll SharpCompress.dll AppWrapper.dll AppLoader.dll nethost.dll System.Runtime.Serialization.Formatters.dll; do
-  touch "$CD/pfx/drive_c/7thDroid/$name"
-done
-mkdir -p "$CD/pfx/drive_c/Program Files (x86)/dotnet/shared/Microsoft.NETCore.App/10.0.14"
-touch "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII/AppWrapper.dll" "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII/dinput.dll" "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII/.7thWrapperProfile"
-COPY=$CD/pfx/drive_c/FINAL\ FANTASY\ VII
-touch "$COPY/AppWrapper.dll" "$COPY/dinput.dll" "$COPY/.7thWrapperProfile"
-check "the planted old install is there" test -f "$CD/pfx/drive_c/7thDroid/AppWrapper.dll" -a -d "$CD/pfx/drive_c/Program Files (x86)/dotnet/shared"
-check "update" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable > '$T/out.log' 2>&1"
-check "AppWrapper removed from the install folder" test ! -e "$CD/pfx/drive_c/7thDroid/AppWrapper.dll" -a ! -e "$CD/pfx/drive_c/7thDroid/AppLoader.dll" -a ! -e "$CD/pfx/drive_c/7thDroid/nethost.dll" -a ! -e "$CD/pfx/drive_c/7thDroid/AppProxy.dll"
-check "and from 7thDroid's copy of the game" test ! -e "$COPY/AppWrapper.dll" -a ! -e "$COPY/dinput.dll" -a ! -e "$COPY/.7thWrapperProfile"
-check "the original game folder is left alone" test -f "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII/AppWrapper.dll" -a -f "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII/dinput.dll" -a -f "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII/.7thWrapperProfile"
-check ".NET kept" test -d "$CD/pfx/drive_c/Program Files (x86)/dotnet/shared"
-check "the output says what was removed" grep -q "Removed 7th Heaven's AppWrapper files" "$T/out.log"
-check "and that .NET stays" grep -q "left in place" "$T/out.log"
-check "controls kept" test -f "$CD/pfx/drive_c/7thDroid/Resources/Controls/[Default] Steam KB+PlayStation (Stock).cfg"
-check "status still says installed" test "$(status | field installed)" = True
-check "a second update says nothing about removing" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable > '$T/out2.log' 2>&1 && ! grep -q Removed '$T/out2.log'"
-# An install from before the copy feature has settings pointing at Steam's folder. A cleanup must not
-# follow them there.
-python3 - "$CD/pfx/drive_c/7thDroid/7thWorkshop/settings.xml" "$GAME/ff7_en.exe" <<'PY'
-import re, sys
-path, exe = sys.argv[1:]
-text = open(path, encoding="utf-8-sig").read()
-win = "Z:" + exe.replace("/", "\\")
-text = re.sub(r"<FF7Exe>.*?</FF7Exe>", lambda m: "<FF7Exe>%s</FF7Exe>" % win, text, count=1)
-open(path, "w", encoding="utf-8").write(text)
-PY
-touch "$GAME/AppWrapper.dll" "$GAME/dinput.dll"
-check "update with old settings" installer
-check "Steam's folder is still left alone" test -f "$GAME/AppWrapper.dll" -a -f "$GAME/dinput.dll"
-check "settings now point at the prefix copy" grep -qF '<FF7Exe>C:\FINAL FANTASY VII\FFVII.exe</FF7Exe>' "$CD/pfx/drive_c/7thDroid/7thWorkshop/settings.xml"
-cleanup
-
-echo "An install from before the folder rename is moved, and old backups still restore"
-fixture
-steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
-check "installer succeeds" installer
-CD=$(own_prefix)
-OLDWS="$CD/pfx/drive_c/7th Heaven/7thWorkshop"
-mv "$CD/pfx/drive_c/7thDroid" "$CD/pfx/drive_c/7th Heaven"
-python3 - "$OLDWS/settings.xml" <<'PY'
-import sys
-path = sys.argv[1]
-text = open(path, encoding="utf-8-sig").read().replace(
-    r"C:\7thDroid\mods", r"C:\7th Heaven\mods")
-open(path, "w", encoding="utf-8").write(text)
-PY
-mkdir -p "$CD/pfx/drive_c/7th Heaven/mods/Kept mod"
-echo kept > "$CD/pfx/drive_c/7th Heaven/mods/Kept mod/mod.xml"
-check "status still says installed" test "$(status | field installed)" = True
-check "status knows the folder is the old one" test "$(status | field legacy)" = True
-check "a backup moves the folder" bash -c "bash '$REPO/7thdroid.sh' --backup --yes --no-mods > '$T/out.log' 2>&1"
-check "and says so" grep -qF 'Moved the install folder from C:\7th Heaven to C:\7thDroid.' "$T/out.log"
-check "the old folder is gone" test ! -e "$CD/pfx/drive_c/7th Heaven"
-check "the workshop is in the new folder" test -f "$CD/pfx/drive_c/7thDroid/7thWorkshop/settings.xml"
-check "the library path is new" grep -qF '<LibraryLocation>C:\7thDroid\mods</LibraryLocation>' "$CD/pfx/drive_c/7thDroid/7thWorkshop/settings.xml"
-check "the mods came with it" test -f "$CD/pfx/drive_c/7thDroid/mods/Kept mod/mod.xml"
-check "status names the new folder now" test "$(status | field legacy)" = False
-check "a second backup does not move again" bash -c "bash '$REPO/7thdroid.sh' --backup --yes --no-mods > '$T/out2.log' 2>&1 && ! grep -q 'Moved the install folder' '$T/out2.log'"
-WS="$CD/pfx/drive_c/7thDroid/7thWorkshop"
-# A backup as the previous version wrote it: its settings still name the old folder and its mods
-# have no idea where they are restored to.
-mkdir -p "$T/oldbackup/7thWorkshop" "$T/oldbackup/mods/Backup mod"
-printf '<?xml version="1.0" encoding="utf-8"?>\n<Settings>\n  <AppLanguage>fr</AppLanguage>\n  <LibraryLocation>C:\\7th Heaven\\mods</LibraryLocation>\n  <FF7Exe>C:\\old\\ff7.exe</FF7Exe>\n</Settings>\n' > "$T/oldbackup/7thWorkshop/settings.xml"
-printf '<?xml version="1.0" encoding="utf-8"?>\n<Library>old</Library>\n' > "$T/oldbackup/7thWorkshop/library.xml"
-echo back > "$T/oldbackup/mods/Backup mod/mod.xml"
-printf 'BACKUP_DATE=2026-11-01 10:00\nFF7_VERSION=Steam\nPARTS=workshop mods\nMODS_KB=1\n' > "$T/manifest"
-python3 "$REPO/lib/backup.py" create "$T/backups/7thDroid-old-layout.tar" "$T/manifest" \
-  "workshop=$T/oldbackup/7thWorkshop" "mods=$T/oldbackup/mods"
-check "an old-layout backup restores" bash -c "bash '$REPO/7thdroid.sh' --restore '$T/backups/7thDroid-old-layout.tar' --yes > '$T/restore.log' 2>&1"
-check "its settings came through" grep -q '<AppLanguage>fr</AppLanguage>' "$WS/settings.xml"
-check "the library path stays current" grep -qF '<LibraryLocation>C:\7thDroid\mods</LibraryLocation>' "$WS/settings.xml"
-check "FF7Exe still this install's" grep -qF '<FF7Exe>' "$WS/settings.xml"
-check "its mods went to the new library" test -f "$CD/pfx/drive_c/7thDroid/mods/Backup mod/mod.xml"
-check "no old folder is made again" test ! -e "$CD/pfx/drive_c/7th Heaven"
 cleanup
 
 echo "Steam 2013 release"
@@ -441,7 +370,7 @@ check "play still reports app 39140" bash -c "bash '$REPO/7thdroid.sh' --play --
 check "the copy is in the saved state" grep -qx 'GAME_COPY=1' "$T/.local/share/7thdroid/install.env"
 check "original game folder unchanged" test "$(ls -A "$STEAM_ROOT/steamapps/common/FINAL FANTASY VII")" = ff7_en.exe
 touch "$COPY/modded"
-check "a re-run reuses the copy" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable >/dev/null 2>&1 && test -f '$COPY/modded' && grep -qF 'C:\\FINAL FANTASY VII' '$CD/pfx/drive_c/7thDroid/7thWorkshop/settings.xml'"
+check "a re-run reuses the copy" bash -c "bash '$REPO/7thdroid.sh' --install --yes >/dev/null 2>&1 && test -f '$COPY/modded' && grep -qF 'C:\\FINAL FANTASY VII' '$CD/pfx/drive_c/7thDroid/7thWorkshop/settings.xml'"
 cleanup
 
 echo "GOG through Heroic (Flatpak)"
@@ -629,9 +558,9 @@ cleanup
 echo "1998 CD-ROM images: one picked image finds the other discs"
 fixture
 disc_images "$T"
-check "a dry run succeeds" logged "$T/out.log" bash "$REPO/7thdroid.sh" --install --dry-run --yes --version stable --source "$T/images/FF7DISC1.iso"
+check "a dry run succeeds" logged "$T/out.log" bash "$REPO/7thdroid.sh" --install --dry-run --yes --source "$T/images/FF7DISC1.iso"
 check "the dry run wrote nothing" test ! -e "$(own_prefix)"
-ARGS=(--install --version stable --source "$T/images/FF7DISC1.iso")
+ARGS=(--install --source "$T/images/FF7DISC1.iso")
 # warning: Continue
 check "install succeeds" windowed 7thdroid.sh yes
 CD=$(own_prefix)
@@ -648,7 +577,7 @@ fixture
 disc_images "$T"
 mkdir -p "$T/other"
 mv "$T/images/FF7DISC2.iso" "$T/other/"
-ARGS=(--install --version stable --source "$T/images/FF7DISC1.iso")
+ARGS=(--install --source "$T/images/FF7DISC1.iso")
 # warning: Continue; the missing Disc 2
 check "install succeeds" windowed 7thdroid.sh yes "$T/other/FF7DISC2.iso"
 CD=$(own_prefix)
@@ -663,7 +592,7 @@ fixture
 disc_images "$T"
 mkdir -p "$T/other"
 mv "$T/images/FF7DISC2.iso" "$T/images/FF7DISC3.iso" "$T/other/"
-check "stops" bash -c "! bash '$REPO/7thdroid.sh' --install --yes --version stable --source '$T/images/FF7DISC1.iso' > '$T/out.log' 2>&1"
+check "stops" bash -c "! bash '$REPO/7thdroid.sh' --install --yes --source '$T/images/FF7DISC1.iso' > '$T/out.log' 2>&1"
 check "names Disc 2 and Disc 3" grep -qF 'Disc 2, Disc 3' "$T/out.log"
 check "no prefix made" test ! -e "$(own_prefix)"
 cleanup
@@ -703,7 +632,7 @@ EOF
 chmod +x "$T/shim/cp"
 export SLOW_COPY=1 SLOW_COPY_STARTED=$T/copy-started
 PATH=$T/shim:$PATH
-ARGS=(--install --yes --version stable)
+ARGS=(--install --yes)
 TASK_PID=$(windowed_start 7thdroid.sh)
 check "the copy starts" wait_file "$SLOW_COPY_STARTED" 20
 stop_task "$TASK_PID"
@@ -738,7 +667,7 @@ EOF
 chmod +x "$T/shim/cp"
 export SLOW_COPY=1 SLOW_COPY_STARTED=$T/copy-started
 PATH=$T/shim:$PATH
-ARGS=(--install --yes --version stable)
+ARGS=(--install --yes)
 TASK_PID=$(windowed_start 7thdroid.sh)
 check "the copy starts" wait_file "$SLOW_COPY_STARTED" 20
 stop_task "$TASK_PID"
@@ -775,7 +704,7 @@ EOF
 chmod +x "$T/shim/python3"
 export FFNX_STARTED=$T/ffnx-started FFNX_PARTIAL="$GAME/AF3DN.P.7thdroid"
 PATH=$T/shim:$PATH
-ARGS=(--install --yes --version stable --no-backup)
+ARGS=(--install --yes --no-backup)
 TASK_PID=$(windowed_start 7thdroid.sh)
 check "the FFNx step starts" wait_file "$FFNX_STARTED" 20
 stop_task "$TASK_PID"
@@ -849,19 +778,16 @@ steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
 check "installer succeeds" installer
 CD=$(own_prefix)
 APP=$T/.local/share/7thdroid/7thDroid.sh
-python3 "$REPO/lib/steam_shortcut.py" add "$DD_BIN/droiddeck-steam-shortcuts" "$STEAM_ROOT" "7th Heaven" \
-  "$T/.local/share/7thdroid/7th Heaven.play.sh" "$T" "$T/icon.png" >/dev/null
 check "--steam-shortcut succeeds" bash -c "bash '$REPO/7thdroid.sh' --yes --steam-shortcut >'$T/out.log' 2>&1"
-check "one entry again: the old ones are replaced" test "$(shortcuts)" = "$(printf '7thDroid\t%s' "$APP")"
+check "still one entry: adding again replaces it" test "$(shortcuts)" = "$(printf '7thDroid\t%s' "$APP")"
 check "the entry shows 7thDroid's icon" test "$(shortcut_icons)" = "$T/.local/share/7thdroid/7thdroid.png"
 check "the icon file is the bundled one" cmp -s "$T/.local/share/7thdroid/7thdroid.png" "$REPO/assets/7thdroid.png"
 GAME="$CD/pfx/drive_c/FINAL FANTASY VII"
 touch "$GAME/AF3DN.P" "$GAME/FFNx_steam_api.dll"
 # FFNx.toml is written from FFNx's own default file at each launch, never from the file already there:
-# a value a mod or an interrupted launch left behind, and a leftover backup, must be gone afterwards.
+# a value a mod or an interrupted launch left behind must be gone afterwards.
 printf 'renderer_backend = 0\nenable_steam_achievements = false\nshow_fps = false\nff7_fps_limiter = 1\n' > "$GAME/FFNx.toml.7thdroid-default"
 printf 'renderer_backend = 0\nenable_steam_achievements = false\nshow_fps = false\nff7_fps_limiter = 3\n' > "$GAME/FFNx.toml"
-printf 'ff7_fps_limiter = 1\n' > "$GAME/FFNx.toml.7thdroid-backup"
 printf '{"show_fps": true, "renderer_backend": 3}' > "$T/.local/share/7thdroid/prefs.json"
 : > "$STUB_LOG"
 check "play under Steam" bash -c "SteamGameId=1 bash '$REPO/7thdroid.sh' --play --yes >'$T/play.log' 2>&1"
@@ -871,7 +797,6 @@ check "Steam Compatibility on under Steam" grep -qx 'enable_steam_achievements =
 check "the app's settings are in FFNx.toml after the game" grep -qx 'show_fps = true' "$GAME/FFNx.toml"
 check "the chosen Graphics API too" grep -qx 'renderer_backend = 3' "$GAME/FFNx.toml"
 check "a stale value from the old file is gone" grep -qx 'ff7_fps_limiter = 1' "$GAME/FFNx.toml"
-check "no FFNx.toml backup left" test ! -e "$GAME/FFNx.toml.7thdroid-backup"
 # Settings > Debug > Detailed logs: the loader's log, FFNx's traces and the whole environment.
 printf 'renderer_backend = 0\nenable_steam_achievements = false\nshow_fps = false\nff7_fps_limiter = 1\ntrace_all = false\ntrace_loaders = false\ntrace_renderer = false\nvertex_log = false\n' > "$GAME/FFNx.toml.7thdroid-default"
 printf '{"ffnx_debug_logging": true}' > "$T/.local/share/7thdroid/prefs.json"
@@ -1000,20 +925,18 @@ check "records the checkout" test "$(target)" = "$T/other tree"
 check "and makes no copy either" test ! -e "$DATA/7thdroid"
 check "the entry runs the checkout" bash -c "bash '$APP' --status | grep -q '\"version\": *\"9.9.9\"'"
 
-# An entry from an earlier version: its launcher, and the copy it runs.
-old_entry() {
+# A launcher that differs from what this 7thDroid writes.
+stale_launcher() {
   rm -f "$DATA/steam-target"
-  make_tree "$DATA/7thdroid" 0.1.0
-  printf '#!/bin/bash\nexec bash %q "$@"\n' "$DATA/7thdroid/7thdroid.sh" > "$APP"
-  cp "$APP" "$T/old-launcher"
+  printf '#!/bin/bash\nexit 3\n' > "$APP"
+  cp "$APP" "$T/stale-launcher"
 }
-old_entry
+stale_launcher
 vdf_before=$(md5sum < "$VDF")
-check "opening a tile with an old entry" open_tree "$CANARY"
-check "replaces the launcher" bash -c "! cmp -s '$APP' '$T/old-launcher'"
+check "opening a tile with a stale launcher" open_tree "$CANARY"
+check "replaces the launcher" bash -c "! cmp -s '$APP' '$T/stale-launcher'"
 check "which is executable" test -x "$APP"
 check "records the tile it came from" test "$(target)" = "$CANARY"
-check "deletes the copy" test ! -e "$DATA/7thdroid"
 check "leaves shortcuts.vdf byte-identical" test "$(md5sum < "$VDF")" = "$vdf_before"
 check "and the entry runs the tile" test "$(entry_runs)" = "canary|$SEVENTHDROID_TILES_DIR/7thdroid-canary/app|"
 touch -d 2001-01-01 "$APP"
@@ -1022,13 +945,12 @@ check "opening it again" open_tree "$CANARY"
 check "changes nothing in the launcher" bash -c "cmp -s '$APP' '$T/new-launcher' && test \$(date -r '$APP' +%Y) = 2001"
 check "leaves no temporary files" test -z "$(find "$DATA" -maxdepth 1 \( -name '7thDroid.sh.*' -o -name 'steam-target.*' \))"
 
-old_entry
+stale_launcher
 # shellcheck disable=SC2016 # $last and $@ are for the stub to expand
 printf '#!/bin/sh\nfor last; do :; done\ncase $last in */7thDroid.sh) exit 1 ;; esac\nexec %q "$@"\n' "$(command -v mv)" > "$T/pyshim/mv"
 chmod +x "$T/pyshim/mv"
 check "the app still opens when the launcher can't be written" open_tree "$CANARY"
-check "the old launcher is left in place" cmp -s "$APP" "$T/old-launcher"
-check "and so is its copy" test -f "$DATA/7thdroid/7thdroid.sh"
+check "the launcher is left as it was" cmp -s "$APP" "$T/stale-launcher"
 check "no temporary launcher is left" test -z "$(find "$DATA" -maxdepth 1 -name '7thDroid.sh.*')"
 rm -f "$T/pyshim/mv"
 
@@ -1045,12 +967,10 @@ steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
 # DroidDeck only applies the prefix's Proton choice with Steam closed, so a first install comes before
 check "first install succeeds" installer
 rm -f "$STEAM_ROOT/userdata/12345/config/shortcuts.vdf"
-# an earlier version's entry, with its script
-OLD="$T/.local/share/7thdroid/7th Heaven.play.sh"
-printf '#!/bin/bash\n' > "$OLD"
-OLD_ICON="$T/.local/share/7thdroid/7th-heaven.png"
-printf 'old icon' > "$OLD_ICON"
-python3 "$REPO/lib/steam_shortcut.py" add "$DD_BIN/droiddeck-steam-shortcuts" "$STEAM_ROOT" "7th Heaven" "$OLD" "$T" "$OLD_ICON" >/dev/null
+printf 'icon' > "$T/other.png"
+python3 "$REPO/lib/steam_shortcut.py" add "$DD_BIN/droiddeck-steam-shortcuts" "$STEAM_ROOT" "Another game" "$T/other.sh" "$T" "$T/other.png" >/dev/null
+VDF=$STEAM_ROOT/userdata/12345/config/shortcuts.vdf
+vdf_before=$(md5sum < "$VDF")
 # a process named steam, as steam_running looks for
 printf '#!/bin/bash\nwhile :; do sleep 1; done\n' > "$T/steam"
 chmod +x "$T/steam"
@@ -1059,33 +979,10 @@ STEAM_PID=$!
 check "update with Steam running succeeds" installer
 kill "$STEAM_PID" 2>/dev/null; wait "$STEAM_PID" 2>/dev/null
 check "says how to add it later" grep -qF 'Add it later with Manage > Add to Steam' "$T/out.log"
-check "Steam's list is left alone" test "$(shortcuts)" = "$(printf '7th Heaven\t%s' "$OLD")"
-check "the listed old script now opens 7thDroid" grep -qF "7thDroid.sh" "$OLD"
-check "the listed old icon now shows 7thDroid's" cmp -s "$OLD_ICON" "$REPO/assets/7thdroid.png"
-check "adding it later replaces the old entry" bash -c "bash '$REPO/7thdroid.sh' --yes --steam-shortcut >'$T/out.log' 2>&1"
-check "one entry, for 7thDroid" test "$(shortcuts)" = "$(printf '7thDroid\t%s' "$T/.local/share/7thdroid/7thDroid.sh")"
-check "and the old script is gone" test ! -e "$OLD"
-check "and the old icon" test ! -e "$OLD_ICON"
-check "the new entry names the new icon" test "$(shortcut_icons)" = "$T/.local/share/7thdroid/7thdroid.png"
-cleanup
-
-echo "Update removes what earlier versions added"
-fixture
-mkdir -p "$T/FF7"
-touch "$T/FF7/FFVII.exe"
-check "installer succeeds" installer --source "$T/FF7"
-mkdir -p "$DROIDDECK_APPS_DIR/7thheaven" "$T/.local/share/applications"
-ln -s "$T/.local/share/7thdroid" "$DROIDDECK_APPS_DIR/7thheaven/files"
-echo "7th Heaven.sh" > "$DROIDDECK_APPS_DIR/7thheaven/entry"
-printf '[Desktop Entry]\nExec=bash "%s"\n' "$T/.local/share/7thdroid/7th Heaven.sh" > "$T/.local/share/applications/7th-heaven.desktop"
-mkdir -p "$DROIDDECK_APPS_DIR/someone-else"
-echo x > "$DROIDDECK_APPS_DIR/someone-else/entry"
-touch "$T/.local/share/7thdroid/7th Heaven.sh" "$T/.local/share/7thdroid/7th Heaven.play.sh"
-check "update succeeds" installer --source "$T/FF7"
-check "old launchers removed" test ! -e "$T/.local/share/7thdroid/7th Heaven.sh" -a ! -e "$T/.local/share/7thdroid/7th Heaven.play.sh"
-check "old app tile removed" test ! -e "$DROIDDECK_APPS_DIR/7thheaven"
-check "old KDE entry removed" test ! -e "$T/.local/share/applications/7th-heaven.desktop"
-check "other apps' tiles kept" test -f "$DROIDDECK_APPS_DIR/someone-else/entry"
+check "Steam's list is left alone" test "$(md5sum < "$VDF")" = "$vdf_before"
+check "it can be added later" bash -c "bash '$REPO/7thdroid.sh' --yes --steam-shortcut >'$T/out.log' 2>&1"
+check "one entry for 7thDroid, beside the other game" test "$(shortcuts)" = "$(printf 'Another game\t%s\n7thDroid\t%s' "$T/other.sh" "$T/.local/share/7thdroid/7thDroid.sh")"
+check "the new entry names 7thDroid's icon" grep -qxF "$T/.local/share/7thdroid/7thdroid.png" <(shortcut_icons)
 cleanup
 
 echo "DroidDeck-Proton missing: installed when accepted"
@@ -1101,7 +998,7 @@ echo "DroidDeck-Proton missing: install fails"
 fixture no-proton
 steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
 export STUB_PROTON_EXTRA_FAIL=1
-check "stops" bash -c "! bash '$REPO/7thdroid.sh' --install --yes --version stable >'$T/out.log' 2>&1"
+check "stops" bash -c "! bash '$REPO/7thdroid.sh' --install --yes >'$T/out.log' 2>&1"
 check "explains how to install it" grep -q 'droiddeck-proton-extra .* droiddeck' "$T/out.log"
 check "no prefix made" test ! -e "$(own_prefix)"
 cleanup
@@ -1217,7 +1114,7 @@ check "FFNx's own FFNx.toml installed" grep -q '^bundle_key = true' "$GAME/FFNx.
 check "nothing of the old FFNx.toml carried over" bash -c "! grep -q '^renderer_backend = 5' '$GAME/FFNx.toml'"
 check "its copy kept as the template" cmp -s "$GAME/FFNx.toml" "$GAME/FFNx.toml.7thdroid-default"
 check "no copy of the old FFNx.toml" test ! -e "$GAME/FFNx.toml.7thdroid-bak"
-check "a current FFNx is left alone" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable > '$T/out.log' 2>&1 && ! grep -q 'Updating FFNx' '$T/out.log'"
+check "a current FFNx is left alone" bash -c "bash '$REPO/7thdroid.sh' --install --yes > '$T/out.log' 2>&1 && ! grep -q 'Updating FFNx' '$T/out.log'"
 old_ffnx "$GAME"
 : > "$STUB_LOG"
 check "play with an old FFNx" play
@@ -1255,7 +1152,7 @@ check "status calls it stale" bash -c "bash '$REPO/7thdroid.sh' --status | pytho
 check "Update or repair replaces it" installer
 check "says it is updating to the bundled version" grep -q 'Updating FFNx to the bundled version' "$T/out.log"
 check "the bundled driver is back" grep -qx 'bundled steam driver' "$GAME/AF3DN.P"
-check "the same build is left alone" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable > '$T/out.log' 2>&1 && ! grep -q 'Updating FFNx' '$T/out.log'"
+check "the same build is left alone" bash -c "bash '$REPO/7thdroid.sh' --install --yes > '$T/out.log' 2>&1 && ! grep -q 'Updating FFNx' '$T/out.log'"
 other_ffnx
 : > "$STUB_LOG"
 check "play replaces it before the game" play
@@ -1357,7 +1254,7 @@ check "a second backup" test "$(backups | wc -l)" -eq 2
 check "the done text names it" grep -q "Your.*backup.*is.*$T/backups/7thDroid-" "$T/ui.log"
 check "prefix removed" test ! -e "$CD"
 check "backups kept" test -f "$B"
-ARGS=(--install --version stable)
+ARGS=(--install)
 # warning: Continue; the Steam copy; restore: the older backup (the list is newest first after "Don't restore")
 check "reinstall with a restore" windowed 7thdroid.sh yes 0 2
 check "the restore was offered" grep -qF "Don't restore" "$T/ui.log"
@@ -1406,7 +1303,7 @@ mkdir -p "$MODS/Mine"
 echo '<Library>mine</Library>' > "$WS/library.xml"
 check "Update or repair with --yes backs up first" installer
 check "the backup is made before anything else" bash -c "a=\$(grep -n 'Backed up to' '$T/out.log' | cut -d: -f1); b=\$(grep -n 'Choosing the Proton prefix' '$T/out.log' | cut -d: -f1); [ -n \"\$a\" ] && [ \"\$a\" -lt \"\$b\" ]"
-check "--no-backup skips it" bash -c "n=\$(find '$T/backups' -name '*.tar' | wc -l); bash '$REPO/7thdroid.sh' --install --yes --version stable --no-backup >/dev/null 2>&1 && [ \$(find '$T/backups' -name '*.tar' | wc -l) -eq \$n ]"
+check "--no-backup skips it" bash -c "n=\$(find '$T/backups' -name '*.tar' | wc -l); bash '$REPO/7thdroid.sh' --install --yes --no-backup >/dev/null 2>&1 && [ \$(find '$T/backups' -name '*.tar' | wc -l) -eq \$n ]"
 rm -f "$T/backups"/*.tar
 check "--backup --no-mods" bash -c "bash '$REPO/7thdroid.sh' --backup --yes --no-mods > '$T/out.log' 2>&1"
 B=$(backups | tail -n1)
@@ -1500,8 +1397,8 @@ check "the install log starts with the task details" grep -q 'Task details (' "$
 check "the header names the task" grep -q 'Task: *Install or update' "$T/.local/state/7thdroid/install.log"
 check "the header has the versions and the session" bash -c "grep -q '7thDroid: ' '$T/.local/state/7thdroid/install.log' && grep -q 'DroidDeck: ' '$T/.local/state/7thdroid/install.log'"
 check "the header names the prefix's Proton" grep -q 'Proton for the prefix: ' "$T/.local/state/7thdroid/install.log"
-check "a second run keeps the first run's log" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable --no-backup >/dev/null 2>&1 && test -f '$T/.local/state/7thdroid/install.log.1'"
-check "a third keeps two" bash -c "bash '$REPO/7thdroid.sh' --install --yes --version stable --no-backup >/dev/null 2>&1 && test -f '$T/.local/state/7thdroid/install.log.2' -a ! -e '$T/.local/state/7thdroid/install.log.3'"
+check "a second run keeps the first run's log" bash -c "bash '$REPO/7thdroid.sh' --install --yes --no-backup >/dev/null 2>&1 && test -f '$T/.local/state/7thdroid/install.log.1'"
+check "a third keeps two" bash -c "bash '$REPO/7thdroid.sh' --install --yes --no-backup >/dev/null 2>&1 && test -f '$T/.local/state/7thdroid/install.log.2' -a ! -e '$T/.local/state/7thdroid/install.log.3'"
 check "a backup keeps a log of its own" bash -c "bash '$REPO/7thdroid.sh' --backup --yes --dry-run >/dev/null 2>&1; grep -q 'Task: *Backup' '$T/.local/state/7thdroid/backup.log' && ! grep -q 'Task: *Backup' '$T/.local/state/7thdroid/install.log'"
 CD=$(own_prefix)
 GAME="$CD/pfx/drive_c/FINAL FANTASY VII"
@@ -1540,24 +1437,10 @@ check "binaries left out, and listed" grep -q $'droiddeck/2026-11-09-01-desktop/
 check "no token, password, account name, Steam ID or account ID left" bash -c "! grep -qE 'abcdef123456|hunter2|maskedplayer|someone 2|76561198012341234|39734273' <<< \"\$1\"" _ "$TEXT"
 check "the account ID masked in Steam's userdata paths" grep -q 'userdata/\*\*\*\*4273/config' <<< "$TEXT"
 check "redacted, not dropped" grep -q 'access_token=<redacted:token> for <redacted:account>' <<< "$TEXT"
-check "info.txt describes the install" grep -q '^7th Heaven: 4.6.1 (stable)' <<< "$TEXT"
+check "info.txt describes the install" grep -q '^7th Heaven: 4.6.1$' <<< "$TEXT"
 check "info.txt names the release" grep -q '^FF7: Steam (2013 release) \[Steam\] (steam, app 39140)' <<< "$TEXT"
 check "info.txt gives FFNx's version, not its log line" grep -q '^FFNx: 1.25.2.0 (' <<< "$TEXT"
 check "save logs keeps its own log" test -f "$T/.local/state/7thdroid/save-logs.log"
-cleanup
-
-echo "The retired canary build"
-fixture
-check "is refused" bash -c "! bash '$REPO/7thdroid.sh' --install --yes --version canary --source '$REPO/tests/fixtures/game' > '$T/out.log' 2>&1"
-check "says only stable is available" grep -q "only stable is available" "$T/out.log"
-check "no prefix made" test ! -e "$(own_prefix)"
-cleanup
-
-echo "The retired pinned build"
-fixture
-check "is refused" bash -c "! bash '$REPO/7thdroid.sh' --install --yes --version pinned --source '$REPO/tests/fixtures/game' > '$T/out.log' 2>&1"
-check "names the builds offered" grep -q "only stable is available" "$T/out.log"
-check "no prefix made" test ! -e "$(own_prefix)"
 cleanup
 
 echo "Install and play as the app runs them, with its window"
@@ -1569,7 +1452,7 @@ mkdir -p "$GAME_SRC/ff7/workingdir/data/field" "$GAME_SRC/ff7/workingdir/data/la
 touch "$GAME_SRC/ff7/workingdir/data/field/flevel.lgp"
 printf 'stub' > "$GAME_SRC/ff7/resources/ff7_1.02/ff7_en"
 printf 'stub' > "$GAME_SRC/ff7/resources/ff7_1.02/ff7_ja"
-ARGS=(--install --version stable)
+ARGS=(--install)
 # warning: Continue; the Heroic copy
 check "installer succeeds" windowed 7thdroid.sh yes 0
 CD=$(own_prefix)
@@ -1588,7 +1471,6 @@ check "play: would start FF7 in its prefix" grep -q 'droiddeck-proton-run.*--pre
 check "play: dry run starts nothing" grep -q 'Dry run: FINAL FANTASY VII was not started' "$T/play.log"
 check "every question before any work" bash -c "awk '/^progress-line Preparing the prefix/ { work = 1 } work && /^(question|choose|entry|paths) / { bad = 1 } /^done / { exit } END { exit bad || !work }' '$T/ui.log'"
 check "FF7Exe is the copy, on C:" grep -qF '<FF7Exe>C:\FINAL FANTASY VII\FFVII.exe</FF7Exe>' <(settings "$CD")
-check "no shortcuts asked or added" test ! -e "$T/opt/droiddeck-apps/7thheaven" -a ! -e "$T/.local/share/applications/7th-heaven.desktop"
 check "no Steam entry for a GOG copy" test ! -e "$STEAM_ROOT/userdata/12345/config/shortcuts.vdf"
 check "says it is done" grep -qF 'done | text: 7thDroid is set up for FINAL FANTASY VII, GOG' "$T/ui.log"
 WD="$CD/pfx/drive_c/FINAL FANTASY VII/ff7/workingdir"
@@ -1634,7 +1516,7 @@ echo "Windows: picking a GOG installer"
 fixture
 mkdir -p "$T/Download"
 echo stub > "$T/Download/setup_final_fantasy_vii_2.0_(gog).exe"
-ARGS=(--install --version stable)
+ARGS=(--install)
 check "installer succeeds" windowed 7thdroid.sh yes 1 "$T/Download/setup_final_fantasy_vii_2.0_(gog).exe" "$T/Games/FF7"
 check "file picker filtered to installers" grep -q '^paths .*filter: GOG installer' "$T/ui.log"
 check "game installed where chosen" test -f "$T/Games/FF7/FFVII.exe"
@@ -1644,7 +1526,7 @@ cleanup
 echo "Windows: Quit at the warning"
 fixture
 heroic_game
-ARGS=(--install --version stable)
+ARGS=(--install)
 windowed 7thdroid.sh cancel
 check "Quit stops the installer" test $? -eq 130
 check "no prefix made" test ! -e "$(own_prefix)"
@@ -1661,9 +1543,9 @@ cleanup
 echo "No window"
 fixture
 heroic_game
-check "refuses instead of taking defaults" bash -c "! bash '$REPO/7thdroid.sh' --version stable < /dev/null > '$T/out.log' 2>&1"
+check "refuses instead of taking defaults" bash -c "! bash '$REPO/7thdroid.sh' < /dev/null > '$T/out.log' 2>&1"
 check "says why" grep -q "needs a display and GTK 3" "$T/out.log"
-check "a task that needs an answer stops" bash -c "! bash '$REPO/7thdroid.sh' --install --version stable < /dev/null > '$T/out.log' 2>&1"
+check "a task that needs an answer stops" bash -c "! bash '$REPO/7thdroid.sh' --install < /dev/null > '$T/out.log' 2>&1"
 check "and says why" grep -q "no window to ask in" "$T/out.log"
 check "no prefix made" test ! -e "$(own_prefix)"
 cleanup
@@ -1674,7 +1556,7 @@ mkdir -p "$T/ddbin"
 cp "$DD_BIN"/* "$T/ddbin/" 2>/dev/null
 sed -i 's/^def build_key(/def _old_build_key(/' "$T/ddbin/steam-compatibility"
 export DROIDDECK_BIN=$T/ddbin DROIDDECK_PROTON_EXTRA=$T/must-not-run
-check "stops" bash -c "! bash '$REPO/7thdroid.sh' --install --yes --version stable >'$T/out.log' 2>&1"
+check "stops" bash -c "! bash '$REPO/7thdroid.sh' --install --yes >'$T/out.log' 2>&1"
 check "asks for DroidDeck 0.6.9 or newer" grep -q "needs DroidDeck 0.6.9 or newer" "$T/out.log"
 check "the missing piece is in the log" grep -q "steam-compatibility: build_key" "$T/.local/state/7thdroid/install.log"
 check "nothing downloaded or made" test ! -e "$(own_prefix)"

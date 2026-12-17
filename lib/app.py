@@ -37,7 +37,6 @@ from manager import (catalog, catalog_store, controls, dlqueue, install, paths, 
 from manager.model import OptionValue  # noqa: E402
 from ui_gtk import label, styled  # noqa: E402
 import preview_gtk  # noqa: E402
-import migrate  # noqa: E402
 
 APP_NAME = "7thDroid"
 NOT_SET_UP = "%s isn't set up yet." % APP_NAME
@@ -148,9 +147,7 @@ class App(ui_gtk.Window):
         self.win.set_title(APP_NAME)
         self.refresh()
         self.startup_note = None
-        if self.status.get("legacy"):
-            self.migrate_install()
-        self.startup_note = self.startup_note or self.auto_import()
+        self.startup_note = self.auto_import()
         self.keep_game_logs()
         self.show_start()
         self.catalogs_at_start()
@@ -171,16 +168,6 @@ class App(ui_gtk.Window):
         threading.Thread(target=work, name="keep-game-logs", daemon=True).start()
 
     # ---- status and tasks -------------------------------------------------------------------
-
-    def migrate_install(self):
-        """Move an install from the old `C:\\7th Heaven` folder once, before its pages read it."""
-        state = os.path.join(paths.data_dir(), "install.env")
-        try:
-            migrate.migrate(self.status.get("compatdata", ""), state)
-        except OSError as e:
-            self.startup_note = "Could not move the old 7th Heaven folder: %s" % e
-            return
-        self.refresh()
 
     def refresh(self):
         env = dict(os.environ)
