@@ -82,10 +82,17 @@ def _lzma(data):
         raise IroError("LZMA entry has no properties")
     props = data[8:8 + props_size]
     packed = data[8 + props_size:]
+    # A raw stream, not the .lzma container: 7th Heaven's packer writes no end marker and leaves off
+    # the encoder's last bytes, which the container decoder refuses. The decoder stops at the declared
+    # size; output that falls short means the stream really was cut.
     try:
-        return lzma.decompress(props + struct.pack("<Q", size) + packed, format=lzma.FORMAT_ALONE)
-    except lzma.LZMAError as e:
+        filters = [lzma._decode_filter_properties(lzma.FILTER_LZMA1, props)]
+        out = lzma.LZMADecompressor(format=lzma.FORMAT_RAW, filters=filters).decompress(packed, max_length=size)
+    except (lzma.LZMAError, ValueError) as e:
         raise IroError("LZMA entry does not decompress: %s" % e) from e
+    if len(out) != size:
+        raise IroError("LZMA entry ends early")
+    return out
 
 
 class IroArchive:

@@ -87,14 +87,15 @@ jobs:
           sparse-checkout: tools/linuxfs/overlay/usr/local/bin
       - run: DROIDDECK_SRC=$PWD/droiddeck bash tests/test_install.sh
 
-  # The mod loader's portable core, under the address and undefined-behaviour sanitizers.
+  # The mod loader's portable core, under the address and undefined-behaviour sanitizers, and its .iro
+  # reader compared with the manager's (lib/manager/iro.py).
   loader:
     needs: gate
     if: needs.gate.outputs.passed != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - run: make -C loader test
+      - run: make -C loader test iro-check
 
   # The one result that callers wait for. A skipped test job (the marker was found) counts as
   # passing; a failed or cancelled one, or a failed gate that was not recovered, does not.

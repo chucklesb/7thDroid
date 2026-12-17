@@ -3,6 +3,7 @@
     python3 -m unittest discover -s tests
 """
 import os
+import random
 import struct
 import subprocess
 import sys
@@ -535,6 +536,27 @@ class IroTest(unittest.TestCase):
                 self.assertEqual(arc.extract(out), 2)
             with open(os.path.join(out, "mod.xml"), "rb") as f:
                 self.assertEqual(f.read(), b"<ModInfo />")
+
+    def test_lzma_entry_without_the_encoders_last_bytes(self):
+        # 7th Heaven's packer leaves off the bytes the decoder never needs; the loader reads such
+        # entries, so the manager must too. A stream that is really cut short is still refused.
+        import lzma
+        data = bytes(random.Random(3).randrange(256) for _ in range(5000)) * 3
+        filters = [{"id": lzma.FILTER_LZMA1, "dict_size": 1 << 16, "lc": 3, "lp": 0, "pb": 2}]
+        body = lzma.compress(data, format=lzma.FORMAT_RAW, filters=filters)
+
+        def decodes(length):
+            decoder = lzma.LZMADecompressor(format=lzma.FORMAT_RAW, filters=filters)
+            return decoder.decompress(body[:length], max_length=len(data)) == data
+        tight = body
+        while decodes(len(tight) - 1):
+            tight = tight[:-1]
+        self.assertLess(len(tight), len(body))
+        props = bytes([(2 * 5 + 0) * 9 + 3]) + struct.pack("<I", 1 << 16)
+        header = struct.pack("<II", len(data), len(props)) + props
+        self.assertEqual(iro._lzma(header + tight), data)
+        with self.assertRaises(iro.IroError):
+            iro._lzma(header + tight[:len(tight) // 2])
 
     def test_apply_patch_updates_adds_and_deletes(self):
         with tempfile.TemporaryDirectory() as d:
