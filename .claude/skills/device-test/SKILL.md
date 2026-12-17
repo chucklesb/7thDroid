@@ -347,15 +347,9 @@ through the Desktop page (Add, or the tile's own page > Remove; never the Deskto
 
 ## the same build behind the Steam entry
 
-The Steam entry does not run the tile: it runs a copy of the app in `~/.local/share/7thdroid/7thdroid`,
-so it keeps the old build after `build_tile.sh`. Refresh the copy with 7thDroid's own Add to Steam task,
-from a session where Steam is not running (the tile's, for example), then check the version in the
-window's header when the entry opens:
-
-```bash
-TILE=/opt/appimages/user/<the Canary tile's folder>
-$CTL guest --timeout 120 -- sh -c "UI_MODE=none bash $TILE/app/share/7thdroid/7thdroid.sh --yes --steam-shortcut"
-```
+The Steam entry runs the tile opened most recently (`~/.local/share/7thdroid/steam-target` names it), so a
+build from `build_tile.sh` is already behind it. If another tile was opened since, open the Canary tile once.
+The version in the window's header confirms the build.
 
 ## Device notes
 
