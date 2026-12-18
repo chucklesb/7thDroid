@@ -2081,7 +2081,11 @@ class Window:
         return False
 
     def pad_action(self, action):
-        self._end_layout_watches()
+        # A shoulder button's press and release come as ("hold", ...) right after the press that
+        # switched the tab. They are no input of their own; ending the layout watch for them left a
+        # page that was not laid out yet (a remembered scroll position clamped to 0) as it was.
+        if not (isinstance(action, tuple) and action[0] == "hold"):
+            self._end_layout_watches()
         if self.keyboard.is_open():
             # The keyboard owns the pad while it is open: no page navigation, no tab switching.
             shown = self.keynav(True)
