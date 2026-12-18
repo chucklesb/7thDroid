@@ -26,7 +26,7 @@ import gi  # noqa: E402
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+from gi.repository import GLib, Gtk  # noqa: E402
 
 import ui_gtk  # noqa: E402
 import log_archive  # noqa: E402
@@ -832,10 +832,6 @@ class App(ui_gtk.Window):
 
         content.append(self.section("Graphics"))
         choice("renderer_backend", "Graphics API", "Auto uses Vulkan here")
-        display = Gdk.Display.get_default()
-        screens = display.get_n_monitors() if display else 1
-        choice("display_index", "Display", choices=[(-1, "Primary display")] +
-               [(number, "Display %d" % (number + 1)) for number in range(screens)])
         choice("internal_resolution_scale", "Internal resolution scaler")
         switch("show_fps", "Show FPS")
         choice("aspect_ratio", "Aspect ratio")

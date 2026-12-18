@@ -324,7 +324,7 @@ folder outlives uninstalling 7thDroid and reinstalling DroidDeck, and you can co
 |---|---|
 | General | Activate newly installed mods, import mods copied into the library, warn when a mod contains code, auto sort, auto update, ignore compatibility restrictions, the game language (2026 Steam, GOG and Windows Store releases), and the dark or light theme. |
 | Controls | Analogue controls, auto run, inverted camera controls, and **Key bindings**. |
-| Graphics | Graphics API, display, internal resolution, FPS counter, aspect ratio, antialiasing, vertical uncrop, anisotropic filtering, vertical sync, advanced lighting, NTSC-J gamut and field text box sizing. |
+| Graphics | Graphics API, internal resolution, FPS counter, aspect ratio, antialiasing, vertical uncrop, anisotropic filtering, vertical sync, advanced lighting, NTSC-J gamut and field text box sizing. |
 | Cheats | Speed hack step and limit. Random battles, auto-attack, skip movies and soft reset are only switched in the game; the page shows their keys. |
 | Debug | 7thDroid version in the header, debug info, driver version and graphics API overlays, and **Detailed logs** for problem reports. |
 

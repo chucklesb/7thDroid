@@ -18,7 +18,6 @@ OFF_ON = ((False, "Off"), (True, "On"))
 CHOICES = {
     "renderer_backend": (0, ((0, "Auto"), (1, "OpenGL"), (3, "DirectX 11"), (4, "DirectX 12"),
                              (5, "Vulkan"))),
-    "display_index": (-1, ((-1, "Primary display"),)),
     "internal_resolution_scale": (0, ((0, "Auto"), (1, "1×"), (2, "2×"), (4, "4×"), (6, "6×"),
                                       (8, "8×"))),
     "aspect_ratio": (0, ((0, "Native (4:3)"), (1, "Stretch to fill"), (2, "Widescreen (16:9)"),
@@ -66,8 +65,8 @@ VERBOSE_FFNX_KEYS = ("more_debug", "renderer_debug", "trace_movies", "trace_musi
 
 FFNX_SWITCHES = tuple(key for key in SWITCHES if key not in ("warn_mod_code", "dark_theme"))
 # Choices that are written to FFNx.toml under their own name.
-FFNX_CHOICES = ("renderer_backend", "display_index", "internal_resolution_scale", "aspect_ratio",
-                "enable_antialiasing", "ff7_field_autosize_text_box")
+FFNX_CHOICES = ("renderer_backend", "internal_resolution_scale", "aspect_ratio", "enable_antialiasing",
+                "ff7_field_autosize_text_box")
 
 # The step and limit FFNx ships with, used when only one of the two is switched on.
 SPEEDHACK_STEP, SPEEDHACK_MAX = 0.5, 8.0
@@ -130,8 +129,6 @@ class Prefs:
             return value if isinstance(value, bool) else APP_FLAGS[key]
         if key in SWITCHES:
             return value if isinstance(value, bool) else SWITCHES[key]
-        if key == "display_index":
-            return value if isinstance(value, int) and value >= -1 else -1
         allowed = [entry for entry, _label in CHOICES[key][1]]
         return value if value in allowed else CHOICES[key][0]
 
@@ -153,8 +150,6 @@ class Prefs:
 
     def label(self, key):
         value = self.get(key)
-        if key == "display_index":
-            return "Primary display" if value < 0 else "Display %d" % (value + 1)
         return dict(CHOICES[key][1]).get(value, str(value))
 
     def save(self):

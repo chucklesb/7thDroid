@@ -35,7 +35,6 @@ class PrefsTest(unittest.TestCase):
         self.assertTrue(stored.get("dark_theme"))
         self.assertTrue(stored.get("warn_mod_code"))
         self.assertEqual(stored.label("internal_resolution_scale"), "Auto")
-        self.assertEqual(stored.label("display_index"), "Primary display")
 
     def test_set_is_saved_and_bad_values_fall_back(self):
         prefs.Prefs(self.path).set("enable_vsync", True)
@@ -57,6 +56,14 @@ class PrefsTest(unittest.TestCase):
         self.assertEqual(stored.get("speedhack_step"), 0.0)
         stored.set("speedhack_max", 4.0)
         self.assertEqual(stored.get("speedhack_step"), prefs.SPEEDHACK_STEP)
+
+    def test_a_saved_display_choice_is_ignored(self):
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write('{"display_index": 2, "enable_vsync": true}')
+        stored = prefs.Prefs(self.path)
+        self.assertTrue(stored.get("enable_vsync"))
+        self.assertNotIn("display_index", stored.ffnx_values())
 
     def test_app_flags_stay_out_of_ffnx_values(self):
         stored = prefs.Prefs(self.path)
