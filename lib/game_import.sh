@@ -80,7 +80,7 @@ assemble_1998() {
   local target=$1 args result resources disc
   step "Assembling FINAL FANTASY VII (1998)"
   info "Installing from the four PC discs into $target."
-  resources="$(seventh_dir "${COMPATDATA:-$DEDICATED}")/Resources/Languages"
+  resources=$ASSETS_DIR/game-data
   if [ "$DRY_RUN" = 1 ]; then
     info "Would assemble the 1998 game from $CD_INSTALL and ${#CD_PLAY[@]} play disc(s)."
     GAME_DIR=$target GAME_EXE=$target/ff7.exe SOURCE_KIND=folder FF7_VERSION=Original98
@@ -112,14 +112,14 @@ print("Stock executables: " + r["backup"])'
   ok "FINAL FANTASY VII (1998) assembled."
 }
 
-# apply_1998_patch GAME COMPATDATA - the 1.02 English executables from the diffs in assets/patches. A
+# apply_1998_patch GAME - the 1.02 English executables from the diffs in assets/patches. A
 # game assembled from discs has them already; a 1998 folder that was installed some other way gets
 # them here. The originals go to 7H2.0-BACKUP.
 apply_1998_patch() {
-  local game=$1 compat=$2 resources result
+  local game=$1 resources result
   [ "$DRY_RUN" != 1 ] || return 0
-  # The discs were assembled before 7th Heaven's translated Fort Condor graphics were there.
-  resources="$(seventh_dir "$compat")/Resources/Languages"
+  # The discs were assembled without the English Fort Condor graphics.
+  resources=$ASSETS_DIR/game-data
   if [ -n "${CD_INSTALL:-}" ] && [ -d "$resources" ]; then
     python "$LIB_DIR/manager/game_install.py" condor --target "$game" --resources "$resources" >/dev/null \
       || warn "Could not add the English Fort Condor graphics."

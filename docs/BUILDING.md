@@ -3,8 +3,8 @@
 7thDroid is a set of Bash and Python files, and the release artifact is an AppImage that runs on
 DroidDeck's own Python 3 and GTK 3. It bundles no Linux interpreter, libraries or programs. The only
 binaries are the small `assets/timeout.exe` and the mod loader, which is built with Nix (see below) and
-is not committed. `assets/7th-heaven/` holds 7th Heaven's controls presets, language files and variable
-table (MS-PL; see the license there).
+is not committed. `assets/controls/`, `assets/game-data/Condor_Tran/` and `assets/variables/` hold files from 7th Heaven
+and other sources (MS-PL; see `assets/README.md` and `assets/LICENSE-7TH-HEAVEN.txt`).
 
 ## Requirements
 

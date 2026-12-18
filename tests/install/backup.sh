@@ -237,7 +237,7 @@ for s in 2026-11-09-03-7thdroid-canary 2026-11-08-04-steam 2026-11-08-03-desktop
 done
 echo "not a session" > "$T/ddlogs/not-a-session/x.log"
 printf '"users" { "76561198000000001" { "AccountName" "maskedplayer" } }' > "$T/root/.local/share/Steam/config/loginusers.vdf"
-echo "7th Heaven started, password=hunter2hunter2" > "$CD/pfx/drive_c/7thDroid/7thWorkshop/applog.txt"
+echo "<!-- password=hunter2hunter2 -->" >> "$CD/pfx/drive_c/7thDroid/7thWorkshop/settings.xml"
 printf '[00000000] INFO: FFNx driver version 1.25.2.0\n[00000001] TRACE: user 76561198012341234\n' > "$GAME/FFNx.log"
 : > "$STUB_LOG"
 touch "$GAME/AF3DN.P" "$GAME/FFNx_steam_api.dll"
@@ -248,9 +248,9 @@ check "save logs" windowed 7thdroid.sh
 L=$(log_bundles | tail -n1)
 check "one bundle in Documents' 7thDroid Logs" test "$(log_bundles | wc -l)" -eq 1
 NAMES=$(zip_names "$L")
-check "it has 7thDroid's, 7th Heaven's, FFNx's and DroidDeck's logs" has_entries info.txt index.txt 7thdroid/install.log \
-  7thdroid/install.log.1 7thdroid/launch.log 7thdroid/launch.log.1 7thdroid/install.env 7th-heaven/applog.txt \
-  7th-heaven/settings.xml game/FFNx.log droiddeck/2026-11-09-01-desktop/session.log \
+check "it has 7thDroid's, FFNx's and DroidDeck's logs" has_entries info.txt index.txt 7thdroid/install.log \
+  7thdroid/install.log.1 7thdroid/launch.log 7thdroid/launch.log.1 7thdroid/install.env \
+  7thdroid/settings.xml game/FFNx.log droiddeck/2026-11-09-01-desktop/session.log \
   droiddeck/2026-11-09-02-steam/steam/connection_log.txt droiddeck/tools/droiddeck-epic.log
 check "only DroidDeck's session folders" bash -c "! grep -q not-a-session <<< '$NAMES'"
 check "the newest three sessions" has_entries droiddeck/2026-11-09-03-7thdroid-canary/session.log

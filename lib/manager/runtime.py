@@ -12,6 +12,7 @@ The CLI is for debugging:
 """
 
 import argparse
+import json
 import os
 import re
 import sys
@@ -199,20 +200,16 @@ def keep_dlls_of_active_folders(dlls, declared_folders, active_folders):
 
 
 def base_variables_path():
-    """7th Heaven's table of friendly runtime-variable names, shipped with 7thDroid."""
+    """The table of friendly runtime-variable names, shipped with 7thDroid."""
     here = os.path.dirname(os.path.abspath(__file__))
-    return os.path.join(here, "..", "..", "assets", "7th-heaven", "Resources", "7thHeaven.var")
+    return os.path.join(here, "..", "..", "assets", "variables", "variables.json")
 
 
 def read_base_variables(path=None):
-    """`Name=spec` lines of 7thHeaven.var as a case-insensitive lookup (lower-cased names)."""
-    table = {}
+    """The `variables` of variables.json as a case-insensitive lookup (lower-cased names)."""
     with open(path or base_variables_path(), encoding="utf-8") as f:
-        for line in f:
-            name, separator, value = line.strip().partition("=")
-            if separator and name:
-                table[name.strip().lower()] = value.strip()
-    return table
+        variables = json.load(f)["variables"]
+    return {name.lower(): spec for name, spec in variables.items()}
 
 
 class _Builder:

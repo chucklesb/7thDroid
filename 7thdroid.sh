@@ -17,8 +17,8 @@ ASSETS_DIR=$ROOT_DIR/assets
 . "$LIB_DIR/game_import.sh"
 # shellcheck source=lib/prefix.sh
 . "$LIB_DIR/prefix.sh"
-# shellcheck source=lib/seventh_heaven.sh
-. "$LIB_DIR/seventh_heaven.sh"
+# shellcheck source=lib/workshop.sh
+. "$LIB_DIR/workshop.sh"
 # shellcheck source=lib/ffnx.sh
 . "$LIB_DIR/ffnx.sh"
 # shellcheck source=lib/backup.sh
@@ -210,7 +210,7 @@ Your backup is $BACKUP_FILE. Install again to restore it.}" ;;
     assemble_1998 "$ASSEMBLED_1998"
     if [ -f "$STATE_FILE" ]; then
       load_state
-      apply_1998_patch "$ASSEMBLED_1998" "$COMPATDATA"
+      apply_1998_patch "$ASSEMBLED_1998"
     fi
     GAME_DIR=$ASSEMBLED_1998
     ui_done "FINAL FANTASY VII (1998) is assembled in $GAME_DIR" ;;

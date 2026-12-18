@@ -60,9 +60,10 @@ To report a problem, choose **Save logs** on the **Logs** tab or on an error pag
 
 GPL-3.0. See [LICENSE](LICENSE).
 
-7thDroid bundles 7th Heaven's controls presets, language files and variable table in
-`assets/7th-heaven/`, which are distributed under the Microsoft Public License (MS-PL); see
-`assets/7th-heaven/LICENSE.txt`. They are a separate component and not part of 7thDroid's GPL-3.0 code.
+7thDroid bundles 7th Heaven's controls presets (`assets/controls/`), the Fort Condor textures
+(`assets/game-data/Condor_Tran/`) and the variable table (`assets/variables/`), which are distributed
+under the Microsoft Public License (MS-PL); see `assets/LICENSE-7TH-HEAVEN.txt` and `assets/README.md`.
+They are a separate component and not part of 7thDroid's GPL-3.0 code.
 
 7thDroid's icon combines two marks: its 7 is drawn after 7th Heaven's logo (MS-PL, see the license
 above), and its D with the blue dot after DroidDeck's logo (GPL-3.0).

@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# The install task: finding FF7, preparing 7thDroid's prefix, installing and configuring 7th Heaven's files,
+# The install task: finding FF7, preparing 7thDroid's prefix, installing and configuring the workshop's files,
 # its launcher and its Steam entry. Running it again updates or repairs the install.
 
 # What a cancelled run may have started. The steps fill these in as they go, so the rollback in
@@ -137,7 +137,7 @@ run_install() {
   # Z: (Proton maps it to /), or C: when copied in, so no other prefix - Steam's FF7 prefix included -
   # is ever touched.
   COMPATDATA=$DEDICATED
-  select_seventh_heaven
+  select_bundled_files
   case $SOURCE_KIND in
     steam|gog|folder) ask_ff7_version ;;
   esac
@@ -184,11 +184,11 @@ run_install() {
   prefix_extras "$COMPATDATA" "$APPID"
 
   step "Installing 7thDroid's files"
-  install_seventh_heaven "$COMPATDATA"
+  install_workshop "$COMPATDATA"
   if [ "$FF7_VERSION" = Original98 ]; then
-    apply_1998_patch "$GAME_DIR" "$COMPATDATA"
+    apply_1998_patch "$GAME_DIR"
   fi
-  configure_seventh_heaven "$COMPATDATA" "$GAME_EXE" "$FF7_VERSION"
+  configure_workshop "$COMPATDATA" "$GAME_EXE" "$FF7_VERSION"
   # FFNx is part of the install. A failure doesn't fail it: the setup page and Play both try again.
   if [ "$DRY_RUN" = 1 ] && [ ! -f "$(ffnx_settings_xml "$COMPATDATA")" ]; then
     info "Would install FFNx."

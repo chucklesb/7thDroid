@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Save logs: DroidDeck's, 7thDroid's, 7th Heaven's and FFNx's logs in one zip in Android's Documents
+# Save logs: DroidDeck's, 7thDroid's and FFNx's logs in one zip in Android's Documents
 # folder, each file redacted by lib/redact.py (a port of DroidDeck's own log redactor) on the way in.
 
 logs_dir() { printf '%s\n' "${SEVENTHDROID_LOGS_DIR:-$(android_documents)/$APP_NAME Logs}"; }
@@ -89,9 +89,7 @@ save_logs() {
   add 7thdroid/install.env "$STATE_FILE"
   if [ -n "${COMPATDATA:-}" ]; then
     d=$(seventh_workshop)
-    for f in "$d"/applog*.txt; do add "7th-heaven/${f##*/}" "$f"; done
-    add 7th-heaven/settings.xml "$d/settings.xml"
-    add 7th-heaven/install.log "$COMPATDATA/pfx/drive_c/$APP_ID-7thHeaven-install.log"
+    add 7thdroid/settings.xml "$d/settings.xml"
     add game/FFNx.toml "$game_dir/FFNx.toml"
   fi
   # DroidDeck's newest session folders (it keeps many more; their names sort in the order they ran), and

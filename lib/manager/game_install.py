@@ -391,6 +391,8 @@ def convert_to_english(target, language=None, backup=None, progress=None, resour
          lambda name: _rename_sub(name, prefix)),
     ]
     condor_trans = os.path.join(resources_dir, "Condor_Tran") if resources_dir else ""
+    if resources_dir and not os.path.isdir(condor_trans):
+        _warn_no_condor_textures(condor_trans)
     for folder, source_name, target_name, rename in repacks:
         source = _ci_file(os.path.join(data, folder), source_name)
         if source is None:
@@ -407,15 +409,24 @@ def convert_to_english(target, language=None, backup=None, progress=None, resour
     return converted
 
 
+def _warn_no_condor_textures(folder):
+    """The English Fort Condor textures are bundled; a missing folder means a broken install."""
+    print("warning: the English Fort Condor textures are missing (%s); "
+          "the minigame keeps its original-language graphics" % folder, file=sys.stderr)
+
+
 def translate_condor(target, resources_dir):
     """Add the English Fort Condor graphics to a converted French, German or Spanish install.
 
-    convert_to_english() does this itself when RESOURCES_DIR already exists; on a first install
-    7th Heaven's resources arrive after the discs have been assembled.
+    convert_to_english() does this itself when it is given RESOURCES_DIR; this is for a game
+    that was assembled without it.
     """
     language = detect_language(target)
     textures = os.path.join(resources_dir, "Condor_Tran")
-    if not language or not os.path.isdir(textures):
+    if not language:
+        return False
+    if not os.path.isdir(textures):
+        _warn_no_condor_textures(textures)
         return False
     prefix = LANGUAGE_PARTS[language][0]
     folder = os.path.join(target, "data", "minigame")

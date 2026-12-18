@@ -40,9 +40,8 @@ from its progress page (see [Long operations](#long-operations)).
      way picking a game's Proton in the DroidDeck app does.
    - It makes Wine prefer the `dinput.dll` in the game folder, which is 7thDroid's mod loader while
      the game runs with mods (see [LOADER.md](LOADER.md)).
-3. **Sets up `C:\7thDroid`** in that prefix with 7th Heaven's controls presets and language files, from
-   the 4.6.1 files bundled with 7thDroid, then points its settings at your game. 7th Heaven itself is
-   never installed, and no .NET runtime is needed.
+3. **Sets up `C:\7thDroid`** in that prefix with the controls presets bundled with 7thDroid, then points its
+   settings at your game. No .NET runtime is needed.
 4. **Installs FFNx** into the game folder, from the copy bundled in the AppImage, so it needs no
    network. If that fails, the game is still installed, and setup and **Play** try again.
 5. **For a Steam copy of FF7, adds 7thDroid to Steam** as a non-Steam game. A game played from that
@@ -394,8 +393,7 @@ if you want to keep what is there.
   logs; the last three runs of each), each launch's details, the
   game and DroidDeck files kept for the last three launches, its window's log and, with Detailed logs, its
   UI trace;
-- the workshop's `applog.txt` and `settings.xml`, and 7th Heaven's installer log if an earlier
-  7thDroid left one;
+- the workshop's `settings.xml`;
 - `FFNx.log`, `FFNx.toml`, `AppLoader.log` and the loader's `log.txt` from the game folder;
 - an `info.txt` with the versions, the DroidDeck session and the setup (the same facts the task logs start with).
 

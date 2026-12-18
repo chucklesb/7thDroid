@@ -1,13 +1,13 @@
 # shellcheck shell=bash
-# Getting, installing and configuring the files 7thDroid keeps from 7th Heaven: its controls presets
-# and language files.
+# Installing and configuring 7thDroid's workshop: the folders it works in, the bundled controls presets
+# and its settings.
 
 # The folder inside the prefix (lib/manager/paths.py has the same names for Python).
 WORKSHOP_FOLDER=7thDroid
 SEVENTH_DIR_WIN="C:\\$WORKSHOP_FOLDER"
-# The 7th Heaven files that are bundled with 7thDroid, in assets/7th-heaven.
+# The version of the bundled files, and the folder holding the controls presets.
 SEVENTH_BUNDLED_TAG=4.6.1
-SEVENTH_BUNDLE=$ASSETS_DIR/7th-heaven
+SEVENTH_BUNDLE=$ASSETS_DIR
 
 # seventh_dir COMPATDATA -> the folder holding the workshop, mods and resources.
 seventh_dir() { printf '%s\n' "$1/pfx/drive_c/$WORKSHOP_FOLDER"; }
@@ -15,9 +15,10 @@ seventh_dir() { printf '%s\n' "$1/pfx/drive_c/$WORKSHOP_FOLDER"; }
 # The file that says 7thDroid's setup is in a prefix: its settings, which every install writes
 # (the loader is copied into the game folder at each launch, so there is no file of it to look for).
 seventh_installed_marker() { printf '%s\n' "$1/pfx/drive_c/$WORKSHOP_FOLDER/7thWorkshop/settings.xml"; }
-# select_seventh_heaven -> SEVENTH_TAG, the version of the bundled files.
-select_seventh_heaven() {
-  step "Choosing the bundled 7th Heaven files"
+
+# select_bundled_files -> SEVENTH_TAG, the version of the bundled files.
+select_bundled_files() {
+  step "Choosing the bundled files"
   SEVENTH_TAG=$SEVENTH_BUNDLED_TAG
   ok "7th Heaven $SEVENTH_TAG"
 }
@@ -33,30 +34,28 @@ remove_seventh_front_end() {
   run rm -rf -- "$1/pfx/drive_c/users/steamuser/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/7th Heaven"
 }
 
-# install_seventh_resources COMPATDATA - the folders 7thDroid works in and the bundled controls presets
-# and language files, without 7th Heaven's installer.
-install_seventh_resources() {
+# install_workshop_files COMPATDATA - the folders 7thDroid works in and the bundled controls presets.
+install_workshop_files() {
   local compatdata=$1 source=$SEVENTH_BUNDLE target=$1/pfx/drive_c/$WORKSHOP_FOLDER
-  [ -d "$source" ] || die "The bundled 7th Heaven files are missing ($source). Reinstall $APP_NAME."
-  run mkdir -p "$target/7thWorkshop/profiles" "$target/mods" "$target/Resources/Controls" "$target/Resources/Languages"
-  run cp -rf -- "$source/Resources/Controls/." "$target/Resources/Controls/"
-  run cp -rf -- "$source/Resources/Languages/." "$target/Resources/Languages/"
+  [ -d "$source" ] || die "The bundled files are missing ($source). Reinstall $APP_NAME."
+  run mkdir -p "$target/7thWorkshop/profiles" "$target/mods" "$target/Resources/Controls"
+  run cp -rf -- "$source/controls/." "$target/Resources/Controls/"
 }
 
-install_seventh_heaven() {
-  local compatdata=$1 what="7th Heaven's controls presets and language files"
+install_workshop() {
+  local compatdata=$1 what="the controls presets"
   if [ "$DRY_RUN" = 1 ]; then
     info "Would copy $what to $SEVENTH_DIR_WIN."
     return 0
   fi
   info "Copying $what to $SEVENTH_DIR_WIN."
-  install_seventh_resources "$compatdata"
+  install_workshop_files "$compatdata"
   remove_seventh_front_end "$compatdata"
   ok "$what installed."
 }
 
-# configure_seventh_heaven COMPATDATA GAME_EXE FF7_VERSION
-configure_seventh_heaven() {
+# configure_workshop COMPATDATA GAME_EXE FF7_VERSION
+configure_workshop() {
   local compatdata=$1 game_exe=$2 version=$3 workshop
   workshop=$compatdata/pfx/drive_c/$WORKSHOP_FOLDER/7thWorkshop
   info "Pointing 7thDroid at $game_exe ($(ff7_release_label "$version"))"
