@@ -1138,6 +1138,11 @@ class Window:
         gesture.connect("drag-update", update)
         gesture.connect("drag-end", end)
         widget.drag_gesture = gesture  # keeps it alive as long as the widget
+        # The gesture and the widget refer to each other through this attribute and the handlers'
+        # closures. Left to the garbage collector, the gesture is freed after its widget and GTK
+        # warns "instance has no handler with id N" while unhooking it. Dropping it on destroy frees
+        # it in step with the widget.
+        widget.connect("destroy", lambda w: setattr(w, "drag_gesture", None))
 
     def _motion_events(self, widget):
         """Ask for drag events on everything that has a window of its own, so no drag goes unseen."""
