@@ -49,8 +49,7 @@ PY
   fi
   [ -f "$SHORTCUTS_TOOL" ] && shortcuts_tool=true
   if [ "$shortcuts_tool" = true ]; then
-    python "$LIB_DIR/steam_shortcut.py" has "$SHORTCUTS_TOOL" "$STEAM_ROOT" "$APP_LAUNCHER" \
-      >/dev/null 2>&1 && steam_shortcut=true
+    has_steam_shortcut && steam_shortcut=true
   fi
   under_steam && steam=1
   python3 -I - "$installed" "${COMPATDATA:-}" "$steam" "${SEVENTH_TAG:-}" \

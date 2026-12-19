@@ -325,11 +325,31 @@ check_compatdata() {
   [ "$id" = "${PREFIX_ID:-$id}" ] || die "Internal error: '$1' is not 7thDroid's prefix"
 }
 
+# The Steam folder of DroidDeck's x86_64 client, which keeps its own home.
+steam_x64_root() {
+  printf '%s\n' "${DD_X64_HOME:-$HOME/.droiddeck-x64}/.local/share/Steam"
+}
+
+# steam_roots - the folders of the Steam clients that could hold a shortcut, one per line: the arm64
+# client ($STEAM_ROOT) and the x86_64 one. Whether either has been signed in is for steam_shortcut.py.
+steam_roots() {
+  printf '%s\n' "$STEAM_ROOT"
+  [ "$(steam_x64_root)" = "$STEAM_ROOT" ] || steam_x64_root
+}
+
+# The x86_64 client runs under an emulator, so its process may not be named steam: a process whose
+# command line starts steam or steamwebhelper from either Steam folder counts too.
 steam_running() {
-  local p comm
+  local p comm arg0 arg1
   for p in /proc/[0-9]*; do
     comm=$(cat "$p/comm" 2>/dev/null) || continue
     case $comm in steam|steamwebhelper) return 0 ;; esac
+    arg0='' arg1=''
+    { IFS= read -r -d '' arg0; IFS= read -r -d '' arg1; } < "$p/cmdline" 2>/dev/null || true
+    case ${arg0##*/} in steam|steamwebhelper) return 0 ;; esac
+    case $arg1 in
+      "$STEAM_ROOT"/*/steam|"$STEAM_ROOT"/*/steamwebhelper|"$(steam_x64_root)"/*/steam|"$(steam_x64_root)"/*/steamwebhelper) return 0 ;;
+    esac
   done
   return 1
 }

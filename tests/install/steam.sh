@@ -198,6 +198,46 @@ cleanup
 }
 section "The Steam entry opens the 7thDroid tile opened last" the_steam_entry_opens_the_7thdroid_tile_opened_last
 
+add_to_steam_reaches_every_signed_in_client() {
+fixture
+steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
+check "installer succeeds" installer
+APP=$T/.local/share/7thdroid/7thDroid.sh
+ENTRY=$(printf '7thDroid\t%s' "$APP")
+check "install adds the arm64 client's entry" test "$(shortcuts "$STEAM_ROOT")" = "$ENTRY"
+check "and the x86_64 client's" test "$(shortcuts "$X64_ROOT")" = "$ENTRY"
+check "the x86_64 entry has the same icon" test "$(shortcut_icons)" = "$T/.local/share/7thdroid/7thdroid.png"
+check "the log names both clients" bash -c "grep -qF 'Added to Steam (arm64).' '$T/out.log' && grep -qF 'Added to Steam (x86_64).' '$T/out.log'"
+check "status says it is in Steam" test "$(status | field steam_shortcut)" = True
+# one client never signed in: it is skipped, not an error
+rm -rf "$X64_ROOT/config/loginusers.vdf" "$X64_ROOT/userdata"
+check "--steam-shortcut with one client signed in" bash -c "bash '$REPO/7thdroid.sh' --yes --steam-shortcut >'$T/out.log' 2>&1"
+check "the other client's list is not created" test ! -e "$X64_ROOT/userdata/12345/config/shortcuts.vdf"
+check "only the arm64 client is named" bash -c "grep -qF 'Added to Steam (arm64).' '$T/out.log' && ! grep -qF 'Steam (x86_64)' '$T/out.log'"
+mkdir -p "$X64_ROOT/userdata/12345/config"
+cp "$STEAM_ROOT/config/loginusers.vdf" "$X64_ROOT/config/loginusers.vdf"
+check "--steam-shortcut with both signed in" bash -c "bash '$REPO/7thdroid.sh' --yes --steam-shortcut >'$T/out.log' 2>&1"
+check "the x86_64 client has it now" test "$(shortcuts "$X64_ROOT")" = "$ENTRY"
+check "and the arm64 client still has one entry" test "$(shortcuts "$STEAM_ROOT")" = "$ENTRY"
+# a program running from the x86_64 client's folder counts as Steam running
+mkdir -p "$X64_ROOT/ubuntu12_32"
+printf '#!/bin/bash\nwhile :; do sleep 1; done\n' > "$X64_ROOT/ubuntu12_32/steam"
+chmod +x "$X64_ROOT/ubuntu12_32/steam"
+bash "$X64_ROOT/ubuntu12_32/steam" &
+STEAM_PID=$!
+x64_before=$(md5sum < "$X64_ROOT/userdata/12345/config/shortcuts.vdf")
+bash "$REPO/7thdroid.sh" --yes --steam-shortcut > "$T/out.log" 2>&1 || true
+kill "$STEAM_PID" 2>/dev/null; wait "$STEAM_PID" 2>/dev/null
+check "waits for it to close" grep -qF 'Steam is running' "$T/out.log"
+check "and leaves its list alone" test "$(md5sum < "$X64_ROOT/userdata/12345/config/shortcuts.vdf")" = "$x64_before"
+ARGS=(--uninstall)
+check "uninstall" windowed 7thdroid.sh yes yes yes
+check "removes the arm64 entry" test -z "$(shortcuts "$STEAM_ROOT")"
+check "and the x86_64 entry" test -z "$(shortcuts "$X64_ROOT")"
+cleanup
+}
+section "Add to Steam reaches every signed-in Steam client" add_to_steam_reaches_every_signed_in_client
+
 steam_running_the_steam_entry_waits_without_a_question() {
 fixture
 steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
@@ -205,7 +245,7 @@ steam_game "$STEAM_ROOT" 39140 "FINAL FANTASY VII" ff7_en.exe
 check "first install succeeds" installer
 rm -f "$STEAM_ROOT/userdata/12345/config/shortcuts.vdf"
 printf 'icon' > "$T/other.png"
-python3 "$REPO/lib/steam_shortcut.py" add "$DD_BIN/droiddeck-steam-shortcuts" "$STEAM_ROOT" "Another game" "$T/other.sh" "$T" "$T/other.png" >/dev/null
+python3 "$REPO/lib/steam_shortcut.py" add "$DD_BIN/droiddeck-steam-shortcuts" "Another game" "$T/other.sh" "$T" "$T/other.png" "$STEAM_ROOT" >/dev/null
 VDF=$STEAM_ROOT/userdata/12345/config/shortcuts.vdf
 vdf_before=$(md5sum < "$VDF")
 # a process named steam, as steam_running looks for

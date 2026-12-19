@@ -3,15 +3,22 @@
 
     steam_shortcut.py appid EXE NAME
     steam_shortcut.py gameid EXE NAME
-    steam_shortcut.py has TOOL STEAM_ROOT EXE
-    steam_shortcut.py add TOOL STEAM_ROOT NAME EXE START_DIR [ICON]
-    steam_shortcut.py remove TOOL STEAM_ROOT EXE
+    steam_shortcut.py has TOOL EXE STEAM_ROOT...
+    steam_shortcut.py add TOOL NAME EXE START_DIR ICON STEAM_ROOT...
+    steam_shortcut.py remove TOOL EXE STEAM_ROOT...
+    steam_shortcut.py roots TOOL STEAM_ROOT...
 
 appid prints the id Steam gives a shortcut to EXE named NAME (the same CRC droiddeck-proton-run uses).
 gameid prints the 64-bit id steam://rungameid/ takes to start that shortcut.
-has succeeds when the most recent account's shortcuts.vdf has a shortcut to EXE.
-add writes the shortcut into the most recent account's shortcuts.vdf, replacing an earlier one for
-the same program, and prints its id. Steam must be closed: it rewrites the file when it exits.
+DroidDeck can run two Steam clients, each with its own folder (STEAM_ROOT). A root whose client has
+never been signed in has no account and is skipped, and a root given twice (or through a symlink) counts
+once.
+has succeeds when the most recent account's shortcuts.vdf in any root has a shortcut to EXE.
+add writes the shortcut into the most recent account's shortcuts.vdf in every root, replacing an earlier
+one for the same program, and prints its id. It fails, writing nothing, when no root has an account.
+remove takes the shortcut out of every root that has it.
+roots prints the roots that have an account, one per line.
+Steam must be closed: it rewrites the file when it exits.
 The entry carries no droiddeck-app tag, so droiddeck-steam-shortcuts keeps it as the user's own.
 """
 import os
@@ -32,10 +39,19 @@ def gameid(exe, name):
     return appid(exe, name) << 32 | SHORTCUT_GAME
 
 
+def account_roots(tool, steam_roots):
+    """The distinct roots with a signed-in account, in the order given."""
+    found, seen = [], set()
+    for root in steam_roots:
+        real = os.path.realpath(root)
+        if real not in seen and tool["account_dir"](root):
+            seen.add(real)
+            found.append(root)
+    return found
+
+
 def read(tool, steam_root):
     account = tool["account_dir"](steam_root)
-    if not account:
-        raise SystemExit("steam_shortcut.py: no Steam account found; sign in to Steam once first")
     path = os.path.join(account, "config", "shortcuts.vdf")
     shortcuts = {}
     if os.path.exists(path):
@@ -76,28 +92,57 @@ def save(tool, path, kept):
     os.replace(tmp, path)
 
 
-def add(tool_path, steam_root, name, exe, start, icon=""):
+def save_all(tool, changes):
+    """Write every (path, kept) pair, and say which file failed rather than stop quietly."""
+    failed = []
+    for path, kept in changes:
+        try:
+            save(tool, path, kept)
+        except OSError as error:
+            failed.append("%s (%s)" % (path, error))
+    if failed:
+        raise SystemExit("steam_shortcut.py: could not write " + ", ".join(failed))
+
+
+def add(tool_path, name, exe, start, icon, *steam_roots):
     tool = runpy.run_path(tool_path)
-    path, shortcuts = load(tool, steam_root)
+    roots = account_roots(tool, steam_roots)
+    if not roots:
+        raise SystemExit("steam_shortcut.py: no Steam account found; sign in to Steam once first")
     number = appid(exe, name)
     entry = tool["shortcut"]({"appid": number, "name": name, "exe": exe, "dir": start,
                               "art": {"icon": icon}}, launch_options="")
     entry["tags"] = {}
-    save(tool, path, others(shortcuts, exe, number) + [entry])
+    changes = []
+    for root in roots:
+        path, shortcuts = load(tool, root)
+        changes.append((path, others(shortcuts, exe, number) + [dict(entry)]))
+    save_all(tool, changes)
     return number
 
 
-def remove(tool_path, steam_root, exe):
+def remove(tool_path, exe, *steam_roots):
     tool = runpy.run_path(tool_path)
-    path, shortcuts = load(tool, steam_root)
-    kept = others(shortcuts, exe)
-    if len(kept) != len(entries(shortcuts)):
-        save(tool, path, kept)
+    changes = []
+    for root in account_roots(tool, steam_roots):
+        path, shortcuts = load(tool, root)
+        kept = others(shortcuts, exe)
+        if len(kept) != len(entries(shortcuts)):
+            changes.append((path, kept))
+    save_all(tool, changes)
 
 
-def has(tool_path, steam_root, exe):
-    _, shortcuts = read(runpy.run_path(tool_path), steam_root)
-    return len(others(shortcuts, exe)) != len(entries(shortcuts))
+def has(tool_path, exe, *steam_roots):
+    tool = runpy.run_path(tool_path)
+    for root in account_roots(tool, steam_roots):
+        _, shortcuts = read(tool, root)
+        if len(others(shortcuts, exe)) != len(entries(shortcuts)):
+            return True
+    return False
+
+
+def roots(tool_path, *steam_roots):
+    return account_roots(runpy.run_path(tool_path), steam_roots)
 
 
 def main(argv):
@@ -107,13 +152,17 @@ def main(argv):
     if len(argv) == 3 and argv[0] == "gameid":
         print(gameid(argv[1], argv[2]))
         return 0
-    if len(argv) == 4 and argv[0] == "has":
+    if len(argv) >= 4 and argv[0] == "has":
         return 0 if has(*argv[1:]) else 1
-    if len(argv) in (6, 7) and argv[0] == "add":
+    if len(argv) >= 7 and argv[0] == "add":
         print(add(*argv[1:]))
         return 0
-    if len(argv) == 4 and argv[0] == "remove":
+    if len(argv) >= 4 and argv[0] == "remove":
         remove(*argv[1:])
+        return 0
+    if len(argv) >= 3 and argv[0] == "roots":
+        for root in roots(*argv[1:]):
+            print(root)
         return 0
     print(__doc__, file=sys.stderr)
     return 2

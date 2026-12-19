@@ -55,6 +55,10 @@ fixture() {
   mkdir -p "$STEAM_ROOT/steamapps" "$STEAM_ROOT/config" "$STEAM_ROOT/userdata/12345/config"
   cp "$REPO/tests/fixtures/config.vdf" "$STEAM_ROOT/config/config.vdf"
   printf '"users"\n{\n\t"76561197960278073"\n\t{\n\t\t"MostRecent"\t"1"\n\t}\n}\n' > "$STEAM_ROOT/config/loginusers.vdf"
+  # DroidDeck's x86_64 Steam client keeps its own home, and has been signed in too
+  X64_ROOT=$T/.droiddeck-x64/.local/share/Steam
+  mkdir -p "$X64_ROOT/config" "$X64_ROOT/userdata/12345/config"
+  cp "$STEAM_ROOT/config/loginusers.vdf" "$X64_ROOT/config/loginusers.vdf"
   # downloads are cached by the tests, so none touches the network
   mkdir -p "$XDG_CACHE_HOME/7thdroid"
   : > "$STUB_LOG"
@@ -146,13 +150,14 @@ old_ffnx() {
 play() { bash "$REPO/7thdroid.sh" --play --yes "$@" > "$T/play.log" 2>&1; }
 # shortcuts -> "name<TAB>exe" for every non-Steam game in Steam's library
 shortcuts() {
+  local root=${1:-$STEAM_ROOT}
   python3 -c '
 import runpy, sys
 tool = runpy.run_path(sys.argv[1])
 for item in tool["parse"](open(sys.argv[2], "rb").read())["shortcuts"].values():
     assert item["tags"] == {}, item
     print(item["AppName"] + "\t" + item["Exe"].strip(chr(34)))
-' "$DD_BIN/droiddeck-steam-shortcuts" "$STEAM_ROOT/userdata/12345/config/shortcuts.vdf"
+' "$DD_BIN/droiddeck-steam-shortcuts" "$root/userdata/12345/config/shortcuts.vdf"
 }
 
 # zip_names FILE -> the entries of a log bundle, one per line

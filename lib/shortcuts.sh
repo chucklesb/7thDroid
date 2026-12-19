@@ -195,15 +195,32 @@ refresh_steam_launcher() {
 
 # Is 7thDroid in Steam's library?
 has_steam_shortcut() {
-  [ -f "$SHORTCUTS_TOOL" ] && python "$LIB_DIR/steam_shortcut.py" has "$SHORTCUTS_TOOL" "$STEAM_ROOT" "$APP_LAUNCHER" 2>/dev/null
+  local -a roots
+  [ -f "$SHORTCUTS_TOOL" ] || return 1
+  mapfile -t roots < <(steam_roots)
+  python "$LIB_DIR/steam_shortcut.py" has "$SHORTCUTS_TOOL" "$APP_LAUNCHER" "${roots[@]}" 2>/dev/null
 }
 
+# Takes 7thDroid out of every Steam client that has it.
 remove_steam_shortcuts() {
-  run python "$LIB_DIR/steam_shortcut.py" remove "$SHORTCUTS_TOOL" "$STEAM_ROOT" "$APP_LAUNCHER" >/dev/null
+  local -a roots
+  mapfile -t roots < <(steam_roots)
+  run python "$LIB_DIR/steam_shortcut.py" remove "$SHORTCUTS_TOOL" "$APP_LAUNCHER" "${roots[@]}" >/dev/null
 }
 
-# add_steam_shortcut [ask] - Steam rewrites its shortcuts when it exits, so it has to be closed. With
-# "ask", a running Steam is a question to close it and retry; without, the entry is left for later.
+# steam_client_label ROOT - the client's name as the user knows it.
+steam_client_label() {
+  if [ "$1" = "$(steam_x64_root)" ] && [ "$1" != "$STEAM_ROOT" ]; then
+    echo "Steam (x86_64)"
+  else
+    echo "Steam (arm64)"
+  fi
+}
+
+# add_steam_shortcut [ask] - adds 7thDroid to every Steam client that has been signed in, since DroidDeck
+# shows the shortcuts of whichever client is selected. Steam rewrites its shortcuts when it exits, so it
+# has to be closed. With "ask", a running Steam is a question to close it and retry; without, the entry
+# is left for later.
 add_steam_shortcut() {
   [ "$HAVE_SHORTCUTS_TOOL" = 1 ] || { warn "droiddeck-steam-shortcuts is missing; skipping the Steam shortcut."; return 1; }
   while steam_running; do
@@ -219,11 +236,16 @@ add_steam_shortcut() {
   done
   info "Steam: non-Steam game \"$APP_NAME\""
   [ "$DRY_RUN" = 1 ] && return 0
-  local id
+  local id root
+  local -a roots
+  mapfile -t roots < <(steam_roots)
   remove_steam_shortcuts 2>/dev/null || true
-  id=$(python "$LIB_DIR/steam_shortcut.py" add "$SHORTCUTS_TOOL" "$STEAM_ROOT" "$APP_NAME" "$APP_LAUNCHER" "$DATA_DIR" "$ICON") \
+  id=$(python "$LIB_DIR/steam_shortcut.py" add "$SHORTCUTS_TOOL" "$APP_NAME" "$APP_LAUNCHER" "$DATA_DIR" "$ICON" "${roots[@]}") \
     || { warn "Could not add the Steam shortcut."; return 1; }
   debug "Steam shortcut id $id"
+  while IFS= read -r root; do
+    [ -n "$root" ] && info "Added to $(steam_client_label "$root")."
+  done < <(python "$LIB_DIR/steam_shortcut.py" roots "$SHORTCUTS_TOOL" "${roots[@]}")
   info "If Steam starts it with Proton, turn off Properties > Compatibility for it: it is a Linux script."
 }
 

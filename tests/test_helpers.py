@@ -116,24 +116,117 @@ class ShortcutIdTest(unittest.TestCase):
         self.assertEqual(run["split_options"]("SteamAppId=39140 %command%"), ({"SteamAppId": "39140"}, []))
 
 
+@unittest.skipUnless(os.path.isfile(os.path.join(BIN, "droiddeck-steam-shortcuts")), "DROIDDECK_SRC not set")
 class ShortcutFileTest(unittest.TestCase):
-    @unittest.skipUnless(os.path.isfile(os.path.join(BIN, "droiddeck-steam-shortcuts")), "DROIDDECK_SRC not set")
-    def test_has_follows_add_and_remove(self):
-        tool = os.path.join(BIN, "droiddeck-steam-shortcuts")
-        script = os.path.join(LIB, "steam_shortcut.py")
-        exe = "/root/.local/share/7thdroid/7th Heaven.sh"
-        with tempfile.TemporaryDirectory() as root:
+    EXE = "/root/.local/share/7thdroid/7th Heaven.sh"
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.tool = os.path.join(BIN, "droiddeck-steam-shortcuts")
+        self.script = os.path.join(LIB, "steam_shortcut.py")
+        self.tool_ns = runpy.run_path(self.tool)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def root(self, name, signed_in=True):
+        root = os.path.join(self.dir.name, name)
+        os.makedirs(root)
+        if signed_in:
             os.makedirs(os.path.join(root, "userdata", "12345", "config"))
+            os.makedirs(os.path.join(root, "config"))
+            with open(os.path.join(root, "config", "loginusers.vdf"), "w") as f:
+                f.write('"users"\n{\n\t"76561197960278073"\n\t{\n\t\t"MostRecent"\t"1"\n\t}\n}\n')
+        return root
 
-            def call(*args):
-                return subprocess.run([sys.executable, script] + list(args), capture_output=True).returncode
+    def vdf(self, root):
+        return os.path.join(root, "userdata", "12345", "config", "shortcuts.vdf")
 
-            self.assertEqual(call("has", tool, root, exe), 1)
-            self.assertEqual(call("add", tool, root, "7th Heaven", exe, os.path.dirname(exe)), 0)
-            self.assertEqual(call("has", tool, root, exe), 0)
-            self.assertEqual(call("has", tool, root, "/somewhere/else.sh"), 1)
-            self.assertEqual(call("remove", tool, root, exe), 0)
-            self.assertEqual(call("has", tool, root, exe), 1)
+    def entries(self, root):
+        path = self.vdf(root)
+        if not os.path.exists(path):
+            return []
+        with open(path, "rb") as f:
+            data = f.read()
+        shortcuts = self.tool_ns["parse"](data).get("shortcuts", {}) if data else {}
+        return [v for v in shortcuts.values() if isinstance(v, dict)]
+
+    def call(self, *args):
+        return subprocess.run([sys.executable, self.script] + list(args), capture_output=True, text=True)
+
+    def add(self, *roots, name="7th Heaven", exe=None, icon="/icon.png"):
+        exe = exe or self.EXE
+        return self.call("add", self.tool, name, exe, os.path.dirname(exe), icon, *roots)
+
+    def test_has_follows_add_and_remove(self):
+        root = self.root("arm64")
+        self.assertEqual(self.call("has", self.tool, self.EXE, root).returncode, 1)
+        self.assertEqual(self.add(root).returncode, 0)
+        self.assertEqual(self.call("has", self.tool, self.EXE, root).returncode, 0)
+        self.assertEqual(self.call("has", self.tool, "/somewhere/else.sh", root).returncode, 1)
+        self.assertEqual(self.call("remove", self.tool, self.EXE, root).returncode, 0)
+        self.assertEqual(self.call("has", self.tool, self.EXE, root).returncode, 1)
+
+    def test_add_writes_every_signed_in_root_alike(self):
+        a, b = self.root("arm64"), self.root("x64")
+        result = self.add(a, b)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        first, second = self.entries(a), self.entries(b)
+        self.assertEqual(len(first), 1)
+        self.assertEqual(first, second)
+        self.assertEqual(first[0]["tags"], {})
+        self.assertEqual(result.stdout.strip(), str(int(first[0]["appid"]) & 0xFFFFFFFF))
+        self.assertEqual(self.call("roots", self.tool, a, b).stdout.split("\n")[:2], [a, b])
+
+    def test_add_skips_a_root_that_was_never_signed_in(self):
+        a, b = self.root("arm64"), self.root("x64", signed_in=False)
+        self.assertEqual(self.add(a, b).returncode, 0)
+        self.assertEqual(len(self.entries(a)), 1)
+        self.assertFalse(os.path.exists(self.vdf(b)))
+        self.assertEqual(self.call("roots", self.tool, a, b).stdout, a + "\n")
+
+    def test_add_with_no_signed_in_root_fails_and_writes_nothing(self):
+        a = self.root("x64", signed_in=False)
+        result = self.add(a)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("sign in to Steam once first", result.stderr)
+        self.assertFalse(os.path.exists(self.vdf(a)))
+
+    def test_add_keeps_other_shortcuts_and_replaces_an_older_entry_in_each_root(self):
+        a, b = self.root("arm64"), self.root("x64")
+        self.assertEqual(self.add(a, b, name="Another game", exe="/other.sh").returncode, 0)
+        self.assertEqual(self.add(a, b, icon="/old.png").returncode, 0)
+        self.assertEqual(self.add(a, b, icon="/new.png").returncode, 0)
+        for root in (a, b):
+            names = [e["AppName"] for e in self.entries(root)]
+            self.assertEqual(names, ["Another game", "7th Heaven"])
+            self.assertEqual(self.entries(root)[1]["icon"], "/new.png")
+
+    def test_has_is_true_when_only_one_root_has_the_entry(self):
+        a, b = self.root("arm64"), self.root("x64")
+        self.assertEqual(self.add(b).returncode, 0)
+        self.assertEqual(self.call("has", self.tool, self.EXE, a, b).returncode, 0)
+        self.assertEqual(self.call("has", self.tool, self.EXE, a).returncode, 1)
+
+    def test_remove_clears_both_and_leaves_a_root_without_it_untouched(self):
+        a, b, c = self.root("arm64"), self.root("x64"), self.root("other")
+        self.assertEqual(self.add(a, b).returncode, 0)
+        os.makedirs(os.path.dirname(self.vdf(c)), exist_ok=True)
+        with open(self.vdf(c), "wb") as f:
+            f.write(b"")
+        before = os.stat(self.vdf(c)).st_mtime_ns
+        self.assertEqual(self.call("remove", self.tool, self.EXE, a, b, c).returncode, 0)
+        self.assertEqual(self.entries(a), [])
+        self.assertEqual(self.entries(b), [])
+        self.assertEqual(os.stat(self.vdf(c)).st_mtime_ns, before)
+
+    def test_a_root_given_twice_or_through_a_symlink_is_written_once(self):
+        a = self.root("arm64")
+        link = os.path.join(self.dir.name, "link")
+        os.symlink(a, link)
+        self.assertEqual(self.add(a, a, link).returncode, 0)
+        self.assertEqual(len(self.entries(a)), 1)
+        self.assertEqual(self.call("roots", self.tool, a, link, a).stdout, a + "\n")
 
 
 FFNX_TOML = '''#[RENDERING BACKEND]

@@ -299,7 +299,10 @@ the next install starts from a clean state.
   has the same version number but lacks 7thDroid's patches). The same check runs before a launch.
   FFNx is never downloaded: the bundled copy works offline. Installing FFNx leaves its own default
   `FFNx.toml`; 7thDroid's settings are written into it at the next launch.
-- **Add to Steam** adds 7thDroid to Steam's library (Steam copies of FF7).
+- **Add to Steam** adds 7thDroid to Steam's library (Steam copies of FF7). DroidDeck can run two Steam
+  clients, an arm64 one and an x86_64 one, each with its own library. 7thDroid is added to every client
+  that has been signed in once, so it is there whichever one DroidDeck uses. Uninstalling removes it from
+  both.
 - **Back up**, **Restore a backup** and **Uninstall** (see [Backups](#backups) and
   [Updating and uninstalling](#updating-and-uninstalling)).
 
@@ -415,7 +418,7 @@ afterwards.
 - **The Steam entry doesn't start.** It is a Linux script. If Steam tries to run it with Proton, open
   its Properties → Compatibility and turn off the forced compatibility tool.
 - **The Steam entry wasn't added.** Steam has to be closed while it is written. Choose
-  **Manage > Add to Steam**, and 7thDroid asks you to close Steam.
+  **Manage > Add to Steam**, and 7thDroid asks you to close Steam. Both clients have to be closed.
 - **FF7 says "Steam must be running".** Steam Compatibility was left on in `FFNx.toml`. Play once from
   7thDroid: it sets it to match how the game is started.
 - **Achievements don't unlock.** They need a Steam copy of FF7, 7thDroid started from Steam's library,
