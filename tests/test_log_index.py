@@ -144,6 +144,18 @@ class LogIndexTests(Base):
         self.assertEqual(log_index.droiddeck_log_dir({"BL_DEBUG_DIR": debug}), self.dd)
         self.assertEqual(log_index.droiddeck_log_dir({}), log_index.DEFAULT_DROIDDECK_LOGS)
 
+    def test_droiddeck_log_dir_finds_another_package_by_its_launch_folder(self):
+        files = self.make("dev", "files")
+        logs = self.make("dev", "files", "logs")
+        launch = os.path.join(files, "session")
+        self.assertEqual(log_index.droiddeck_log_dir({"BL_LAUNCH_DIR": launch}), logs)
+        self.assertEqual(log_index.droiddeck_log_dir({"BL_LAUNCH_DIR": launch + "/"}), logs)
+        # the debug folder still wins, and a package without a logs folder falls back to the default
+        debug = os.path.join(self.dd, "debug")
+        self.assertEqual(log_index.droiddeck_log_dir({"BL_DEBUG_DIR": debug, "BL_LAUNCH_DIR": launch}), self.dd)
+        none = os.path.join(self.root, "none", "files", "session")
+        self.assertEqual(log_index.droiddeck_log_dir({"BL_LAUNCH_DIR": none}), log_index.DEFAULT_DROIDDECK_LOGS)
+
 
 class ClearLogsTests(Base):
     """Clear logs removes 7thDroid's own logs and nothing else."""

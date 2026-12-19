@@ -4,12 +4,15 @@
 
 logs_dir() { printf '%s\n' "${SEVENTHDROID_LOGS_DIR:-$(android_documents)/$APP_NAME Logs}"; }
 
-# DroidDeck's session logs: the app's files/logs folder, which the Linux side sees at the same path.
+# DroidDeck's session logs: the running package's files/logs folder, which the Linux side sees at the same path.
 droiddeck_log_dir() {
   if [ -n "${DROIDDECK_LOG_DIR:-}" ]; then
     printf '%s\n' "$DROIDDECK_LOG_DIR"
   elif [ -n "${BL_DEBUG_DIR:-}" ] && [ -d "${BL_DEBUG_DIR%/*}" ]; then
     printf '%s\n' "${BL_DEBUG_DIR%/*}"
+  elif [ -n "${BL_LAUNCH_DIR:-}" ] && [ -d "$(dirname -- "${BL_LAUNCH_DIR%/}")/logs" ]; then
+    # a package that sets no BL_DEBUG_DIR (the XR Dev one): its logs sit beside its files/session
+    printf '%s\n' "$(dirname -- "${BL_LAUNCH_DIR%/}")/logs"
   else
     printf '%s\n' /data/user/0/com.droiddeck.launcher/files/logs
   fi

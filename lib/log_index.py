@@ -50,6 +50,13 @@ def droiddeck_log_dir(env=None):
     debug = env.get("BL_DEBUG_DIR", "")
     if debug and os.path.isdir(os.path.dirname(debug)):
         return os.path.dirname(debug)
+    # Some DroidDeck packages (the XR Dev one) set no BL_DEBUG_DIR. BL_LAUNCH_DIR is the package's
+    # files/session, and its logs are in files/logs beside it, not in the stable package's.
+    launch = env.get("BL_LAUNCH_DIR", "").rstrip("/")
+    if launch:
+        logs = os.path.join(os.path.dirname(launch), "logs")
+        if os.path.isdir(logs):
+            return logs
     return DEFAULT_DROIDDECK_LOGS
 
 
