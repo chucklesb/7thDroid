@@ -6,7 +6,7 @@
 #
 # Runs on any Linux, x86_64 included. Needs curl, sha256sum, mksquashfs and unsquashfs
 # (squashfs-tools), python3, and 7z (p7zip) for the second unpacking check. The mod loader comes from
-# $LOADER_DLL, assets/loader/dinput.dll or `nix build` (see below).
+# $LOADER_DLL or `nix build` (see below).
 set -eu
 
 ARCH=aarch64
@@ -91,12 +91,14 @@ case $FFNX_DIR in
     cp -a "$FFNX_DIR" "$APPDIR/share/7thdroid/assets/ffnx" ;;
 esac
 
-# The native mod loader is a 32-bit dinput.dll that Nix builds (flake.nix); it is not in git. Use
-# $LOADER_DLL or assets/loader/dinput.dll if there is one, and build it otherwise.
-LOADER_DLL=${LOADER_DLL:-assets/loader/dinput.dll}
-if [ ! -f "$LOADER_DLL" ]; then
+# The native mod loader is a 32-bit dinput.dll that Nix builds (flake.nix); it is not in git. It is
+# built from loader/ for every AppImage, so the image cannot carry a DLL older than the source. $LOADER_DLL
+# is the only override. A copy left in assets/loader/ by a source checkout is not used.
+if [ -n "${LOADER_DLL:-}" ]; then
+  [ -f "$LOADER_DLL" ] || { echo "LOADER_DLL ($LOADER_DLL) is not a file." >&2; exit 1; }
+else
   command -v nix >/dev/null 2>&1 \
-    || { echo "The mod loader (dinput.dll) is missing. Set LOADER_DLL, or install Nix so it can be built (docs/BUILDING.md)." >&2; exit 1; }
+    || { echo "The mod loader (dinput.dll) has to be built with Nix. Install Nix, or set LOADER_DLL to a DLL built from this source (docs/BUILDING.md)." >&2; exit 1; }
   LOADER_DLL=$(nix build path:.#dinput --no-link --print-out-paths)/dinput.dll
 fi
 [ "$(head -c 2 "$LOADER_DLL")" = MZ ] || { echo "$LOADER_DLL is not a Windows DLL." >&2; exit 1; }

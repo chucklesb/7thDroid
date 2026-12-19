@@ -125,8 +125,8 @@ make -C loader test OUT=/tmp/loader-build      # unit tests under ASan and UBSan
 make -C loader iro-check OUT=/tmp/loader-build # compares the .iro reader with lib/manager/iro.py
 ```
 
-Play looks for the loader DLL at `assets/loader/dinput.dll` (not in git; copy `result/dinput.dll` there for a source checkout), or at the
-path in `SEVENTHDROID_LOADER_DLL`.
+Play looks for the loader DLL at `assets/loader/dinput.dll` (not in git; copy `result/dinput.dll` there for a source checkout, and again whenever `loader/` changes), or at the
+path in `SEVENTHDROID_LOADER_DLL`. The AppImage build never uses that copy: it builds the loader itself.
 
 ## The 1998 patch diffs
 
@@ -156,8 +156,9 @@ The script:
 - takes the patched FFNx build (`FFNX_BUILD_DIR`, `FFNX_DIR` or `FFNX_OFFLINE`, below) and extracts both
   FF7 variants into the git-ignored `assets/ffnx/` without `FFNx.pdb`;
 - copies `7thdroid.sh`, `lib/`, `assets/`, `README.md`, `LICENSE` and `VERSION` into the AppDir;
-- adds the mod loader as `assets/loader/dinput.dll`, from `LOADER_DLL`, else from `assets/loader/dinput.dll`,
-  else built with `nix build path:.#dinput` (so Nix is needed unless one of the first two exists);
+- adds the mod loader as `assets/loader/dinput.dll`, built from `loader/` with `nix build path:.#dinput`
+  every time, so Nix is needed unless `LOADER_DLL` names a DLL (the only override; a copy in
+  `assets/loader/` is ignored, so the image cannot carry an outdated loader);
 - checks that the image contains no hard links and no ELF programs of its own;
 - builds a SquashFS image with fixed owner and timestamps, so the same sources and bundled FFNx
   give the same bytes;
