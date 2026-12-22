@@ -13,6 +13,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .catalog import encode_url
+
 USER_AGENT = "7thDroid/1.0 (+https://github.com/Droid-Deck/7thDroid)"
 CHUNK = 65536
 
@@ -144,7 +146,7 @@ class Download:
             headers["Range"] = "bytes=%d-" % offset
         if referer:
             headers["Referer"] = referer
-        request = urllib.request.Request(url, headers=headers)
+        request = urllib.request.Request(encode_url(url), headers=headers)
         try:
             response = self._opener.open(request, timeout=self.timeout)
         except urllib.error.HTTPError as e:
