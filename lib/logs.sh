@@ -62,7 +62,6 @@ write_log_info() {
     if [ -n "${COMPATDATA:-}" ]; then
       printf '\nFF7: %s [%s] (%s%s)\n' "$(ff7_release_label "${FF7_VERSION:-?}")" "${FF7_VERSION:-?}" "${SOURCE_KIND:-?}" "${APPID:+, app $APPID}"
       printf 'Game copy in the prefix: %s\n' "$([ "${GAME_COPY:-0}" = 1 ] && echo yes || echo no)"
-      printf '7th Heaven: %s\n' "${SEVENTH_TAG:-?}"
       printf 'Proton for the prefix: %s\n' "$(chosen_proton "${COMPATDATA##*/}" 2>/dev/null || echo '?')"
       printf 'FFNx: %s\n' "$(ffnx_summary)"
       printf 'Free space by the prefix: %s\n' "$(df -Ph "$COMPATDATA" 2>/dev/null | awk 'NR == 2 { print $4 }')"

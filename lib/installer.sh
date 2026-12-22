@@ -137,7 +137,6 @@ run_install() {
   # Z: (Proton maps it to /), or C: when copied in, so no other prefix - Steam's FF7 prefix included -
   # is ever touched.
   COMPATDATA=$DEDICATED
-  select_bundled_files
   case $SOURCE_KIND in
     steam|gog|folder) ask_ff7_version ;;
   esac
@@ -197,7 +196,7 @@ run_install() {
   fi
 
   write_app_launcher
-  [ "$DRY_RUN" = 1 ] || save_state SOURCE_KIND APPID GAME_DIR GAME_EXE GAME_COPY COMPATDATA FF7_VERSION SEVENTH_TAG
+  [ "$DRY_RUN" = 1 ] || save_state SOURCE_KIND APPID GAME_DIR GAME_EXE GAME_COPY COMPATDATA FF7_VERSION
   if [ -n "$restore_file" ]; then
     status=0
     restore_backup "$restore_file" || status=$?

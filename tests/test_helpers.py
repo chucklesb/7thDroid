@@ -94,20 +94,20 @@ class ShortcutIdTest(unittest.TestCase):
     def test_matches_droiddeck_proton_run(self):
         ours = runpy.run_path(os.path.join(LIB, "steam_shortcut.py"))["appid"]
         theirs = runpy.run_path(os.path.join(BIN, "droiddeck-proton-run"))["own_id"]
-        exe = "/root/.local/share/7thdroid/7th Heaven.sh"
+        exe = "/root/.local/share/7thdroid/7thDroid.sh"
         # droiddeck-proton-run names a program after its file name without extension
-        self.assertEqual(ours(exe, "7th Heaven"), theirs(exe))
+        self.assertEqual(ours(exe, "7thDroid"), theirs(exe))
 
     @unittest.skipUnless(os.path.isfile(os.path.join(BIN, "droiddeck-proton-run")), "DROIDDECK_SRC not set")
     def test_gameid_is_the_steam_game_id_droiddeck_gives_the_prefix(self):
         ours = runpy.run_path(os.path.join(LIB, "steam_shortcut.py"))
         run = runpy.run_path(os.path.join(BIN, "droiddeck-proton-run"))
-        exe = "/root/.local/share/7thdroid/7th Heaven.sh"
-        number = ours["appid"](exe, "7th Heaven")
+        exe = "/root/.local/share/7thdroid/7thDroid.sh"
+        number = ours["appid"](exe, "7thDroid")
         with tempfile.TemporaryDirectory() as root:
             target = run["Target"](number, os.path.join(root, "compatdata", str(number)), root, root, "fixed")
             env = run["environment"]({}, target, root, root)
-        self.assertEqual(env["SteamGameId"], str(ours["gameid"](exe, "7th Heaven")))
+        self.assertEqual(env["SteamGameId"], str(ours["gameid"](exe, "7thDroid")))
         self.assertEqual(env["SteamAppId"], "0")
 
     @unittest.skipUnless(os.path.isfile(os.path.join(BIN, "droiddeck-proton-run")), "DROIDDECK_SRC not set")
@@ -118,7 +118,7 @@ class ShortcutIdTest(unittest.TestCase):
 
 @unittest.skipUnless(os.path.isfile(os.path.join(BIN, "droiddeck-steam-shortcuts")), "DROIDDECK_SRC not set")
 class ShortcutFileTest(unittest.TestCase):
-    EXE = "/root/.local/share/7thdroid/7th Heaven.sh"
+    EXE = "/root/.local/share/7thdroid/7thDroid.sh"
 
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -154,7 +154,7 @@ class ShortcutFileTest(unittest.TestCase):
     def call(self, *args):
         return subprocess.run([sys.executable, self.script] + list(args), capture_output=True, text=True)
 
-    def add(self, *roots, name="7th Heaven", exe=None, icon="/icon.png"):
+    def add(self, *roots, name="7thDroid", exe=None, icon="/icon.png"):
         exe = exe or self.EXE
         return self.call("add", self.tool, name, exe, os.path.dirname(exe), icon, *roots)
 
@@ -199,7 +199,7 @@ class ShortcutFileTest(unittest.TestCase):
         self.assertEqual(self.add(a, b, icon="/new.png").returncode, 0)
         for root in (a, b):
             names = [e["AppName"] for e in self.entries(root)]
-            self.assertEqual(names, ["Another game", "7th Heaven"])
+            self.assertEqual(names, ["Another game", "7thDroid"])
             self.assertEqual(self.entries(root)[1]["icon"], "/new.png")
 
     def test_has_is_true_when_only_one_root_has_the_entry(self):
