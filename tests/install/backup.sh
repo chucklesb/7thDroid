@@ -260,7 +260,6 @@ check "binaries left out, and listed" grep -q $'droiddeck/2026-11-09-01-desktop/
 check "no token, password, account name, Steam ID or account ID left" bash -c "! grep -qE 'abcdef123456|hunter2|maskedplayer|someone 2|76561198012341234|39734273' <<< \"\$1\"" _ "$TEXT"
 check "the account ID masked in Steam's userdata paths" grep -q 'userdata/\*\*\*\*4273/config' <<< "$TEXT"
 check "redacted, not dropped" grep -q 'access_token=<redacted:token> for <redacted:account>' <<< "$TEXT"
-check "info.txt describes the install" grep -q '^7th Heaven: 4.6.1$' <<< "$TEXT"
 check "info.txt names the release" grep -q '^FF7: Steam (2013 release) \[Steam\] (steam, app 39140)' <<< "$TEXT"
 check "info.txt gives FFNx's version, not its log line" grep -q '^FFNx: 1.25.2.0 (' <<< "$TEXT"
 check "save logs keeps its own log" test -f "$T/.local/state/7thdroid/save-logs.log"

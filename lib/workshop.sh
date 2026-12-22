@@ -5,8 +5,6 @@
 # The folder inside the prefix (lib/manager/paths.py has the same names for Python).
 WORKSHOP_FOLDER=7thDroid
 SEVENTH_DIR_WIN="C:\\$WORKSHOP_FOLDER"
-# The version of the bundled files, and the folder holding the controls presets.
-SEVENTH_BUNDLED_TAG=4.6.1
 SEVENTH_BUNDLE=$ASSETS_DIR
 
 # seventh_dir COMPATDATA -> the folder holding the workshop, mods and resources.
@@ -15,13 +13,6 @@ seventh_dir() { printf '%s\n' "$1/pfx/drive_c/$WORKSHOP_FOLDER"; }
 # The file that says 7thDroid's setup is in a prefix: its settings, which every install writes
 # (the loader is copied into the game folder at each launch, so there is no file of it to look for).
 seventh_installed_marker() { printf '%s\n' "$1/pfx/drive_c/$WORKSHOP_FOLDER/7thWorkshop/settings.xml"; }
-
-# select_bundled_files -> SEVENTH_TAG, the version of the bundled files.
-select_bundled_files() {
-  step "Choosing the bundled files"
-  SEVENTH_TAG=$SEVENTH_BUNDLED_TAG
-  ok "7th Heaven $SEVENTH_TAG"
-}
 
 # 7th Heaven's own programs and the Start Menu shortcuts to them, which DroidDeck lists among the desktop's
 # programs. A launch needs neither.

@@ -52,7 +52,7 @@ PY
     has_steam_shortcut && steam_shortcut=true
   fi
   under_steam && steam=1
-  python3 -I - "$installed" "${COMPATDATA:-}" "$steam" "${SEVENTH_TAG:-}" \
+  python3 -I - "$installed" "${COMPATDATA:-}" "$steam" \
     "${FF7_VERSION:-}" "${SOURCE_KIND:-}" "${APPID:-}" \
     "${GAME_EXE:-}" "${GAME_DIR:-}" "${GAME_COPY:-}" "$ffnx" "$state" \
     "$(ff7_release_label "${FF7_VERSION:-}")" "$STATE_DIR" "$DATA_DIR" \
@@ -62,7 +62,7 @@ PY
 import json, sys
 
 keys = (
-    "installed", "compatdata", "steam", "seventh_tag",
+    "installed", "compatdata", "steam",
     "ff7_version", "source_kind", "appid", "game_exe", "game_dir", "game_copy",
     "ffnx_installed", "ffnx_state", "ff7_release", "state_dir",
     "data_dir", "state_file", "log", "version",

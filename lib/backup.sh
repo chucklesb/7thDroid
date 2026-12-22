@@ -53,15 +53,14 @@ manifest_value() {
 
 # list_backups -> one "FILE<TAB>LABEL" line per backup, newest first
 list_backups() {
-  local dir file date tag mods label
+  local dir file date mods label
   dir=$(backup_dir)
   [ -d "$dir" ] || return 0
   while IFS= read -r file; do
     date=$(manifest_value "$file" BACKUP_DATE) || continue
     [ -n "$date" ] || continue
-    tag=$(manifest_value "$file" SEVENTH_TAG)
     mods=$(manifest_value "$file" MODS_KB)
-    label="$date - 7th Heaven ${tag:-?}"
+    label="$date"
     if [ -n "$mods" ]; then
       label+=", with mods ($(human_size "$mods"))"
     else
@@ -110,7 +109,7 @@ ask_backup() {
 # make_backup - backs up the install in STATE_FILE (the one there now, even mid-update) -> BACKUP_FILE.
 # The state's variables are made local, so loading it leaves the caller's alone.
 make_backup() {
-  local COMPATDATA SOURCE_KIND APPID GAME_DIR GAME_EXE GAME_COPY FF7_VERSION SEVENTH_TAG
+  local COMPATDATA SOURCE_KIND APPID GAME_DIR GAME_EXE GAME_COPY FF7_VERSION
   local dir stamp file manifest workshop save game lib specs=() need free parts=(workshop saves game) mods_kb=''
   local what="your saves, settings, profiles and controls"
   BACKUP_FILE=''
@@ -152,7 +151,7 @@ make_backup() {
   {
     printf 'BACKUP_DATE=%s\n' "$(date '+%Y-%m-%d %H:%M')"
     printf 'APP_VERSION=%s\n' "$(cat "$ROOT_DIR/VERSION" 2>/dev/null)"
-    printf 'FF7_VERSION=%s\nSOURCE_KIND=%s\nAPPID=%s\nSEVENTH_TAG=%s\n' "$FF7_VERSION" "$SOURCE_KIND" "$APPID" "$SEVENTH_TAG"
+    printf 'FF7_VERSION=%s\nSOURCE_KIND=%s\nAPPID=%s\n' "$FF7_VERSION" "$SOURCE_KIND" "$APPID"
     printf 'PARTS=%s\nMODS_KB=%s\n' "${parts[*]}" "$mods_kb"
   } > "$manifest"
   info "Saving $what to $file"
