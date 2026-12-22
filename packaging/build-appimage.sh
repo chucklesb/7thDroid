@@ -136,6 +136,8 @@ for folder, _, names in os.walk(sys.argv[1]):
 
 # The image: fixed owner and times, so the same sources give the same bytes.
 epoch=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || echo 0)}
+# mksquashfs refuses its time options while the variable is set, as it is inside `nix develop`.
+unset SOURCE_DATE_EPOCH
 mksquashfs "$APPDIR" build/image.sqfs -root-owned -noappend -no-xattrs -comp gzip \
   -all-time "$epoch" -mkfs-time "$epoch" -quiet
 curl -fsSL --retry 4 -o build/runtime "$RUNTIME_URL"
