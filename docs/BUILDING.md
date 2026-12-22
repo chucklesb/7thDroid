@@ -190,12 +190,9 @@ The release workflow calls `.github/workflows/ffnx.yml` alongside the tests:
    builds with vcpkg and CMake, and writes `FFNx-FF7_1998-v<tag>.0.zip`, `FFNx-Steam-v<tag>.0.zip`,
    `build.json` and `SHA256SUMS`. The DLL's version is the plain `<tag>.0`, as in upstream's stable
    builds; the patched build is told apart by its hash and by `build.json`.
-   The workflow pins MSVC 14.44 (`FFNX_MSVC_TOOLSET` in `ffnx.yml`, passed as `-ToolsetVersion`): the
-   runner's newest toolset (14.52) cannot compile a header bundled in FFNx 1.25.2's dependencies. The
-   pin goes when the newest stable release builds with the newest toolset; if the runner image drops
-   14.44 before then, the build fails and the pin has to move.
+   It builds with the runner's newest MSVC toolset.
 3. The built files are cached under a key made of upstream's resolved commit, the hash of
-   `packaging/ffnx/` and the MSVC toolset. When a run finds that key, it skips the checkout and the
+   `packaging/ffnx/`. When a run finds that key, it skips the checkout and the
    compile and only publishes the cached files as the artifact (the Windows runner still starts, which
    takes about a minute). The weekly and manual runs always build for real; a manual run has a
    "rebuild" option that can be turned off. A cache entry cannot be replaced, so a real build under an
