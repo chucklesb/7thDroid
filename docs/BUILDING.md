@@ -191,7 +191,7 @@ The release workflow calls `.github/workflows/ffnx.yml` alongside the tests:
    `build.json` and `SHA256SUMS`. The DLL's version is the plain `<tag>.0`, as in upstream's stable
    builds; the patched build is told apart by its hash and by `build.json`.
    It builds with the runner's newest MSVC toolset.
-3. The built files are cached under a key made of upstream's resolved commit, the hash of
+3. The built files are cached under a key made of upstream's resolved commit and the hash of
    `packaging/ffnx/`. When a run finds that key, it skips the checkout and the
    compile and only publishes the cached files as the artifact (the Windows runner still starts, which
    takes about a minute). The weekly and manual runs always build for real; a manual run has a

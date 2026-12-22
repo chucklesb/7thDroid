@@ -5,8 +5,8 @@ name: FFNx
 # artifact into the AppImage; nothing is published from here, and no unpatched or pinned fallback exists:
 # when the patches no longer apply to upstream's newest stable release, or it does not build, this fails.
 #
-# The built files are cached (actions/cache) under a key made of upstream's resolved commit, the hash of
-# packaging/ffnx/, so a run whose inputs are unchanged restores them and skips the
+# The built files are cached (actions/cache) under a key made of upstream's resolved commit and the hash
+# of packaging/ffnx/, so a run whose inputs are unchanged restores them and skips the
 # checkout and the compile. A call from release.yml uses the cache; the weekly run and a manual run
 # always build for real (a manual run can tick "rebuild" off). A cache entry cannot be replaced, so a
 # real build under an existing key leaves the stored files as they are: same inputs, same output.
