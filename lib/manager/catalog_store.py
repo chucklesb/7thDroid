@@ -55,7 +55,7 @@ class Cancel:
 
 
 def fetch_url(url, timeout=TIMEOUT):
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    request = urllib.request.Request(catalog.encode_url(url), headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return response.read()
 

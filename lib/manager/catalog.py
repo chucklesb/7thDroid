@@ -1,6 +1,7 @@
 """7th Heaven catalogs: the XML files a subscription points at, and their mod entries."""
 
 import os
+import string
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from urllib.parse import quote
@@ -107,6 +108,15 @@ def merge(catalogs):
             seen[mod.id] = mod
     name = ", ".join(catalog.name for catalog in catalogs if catalog.name)
     return Catalog(name=name, mods=[seen[mod_id] for mod_id in order])
+
+
+def encode_url(url):
+    """URL with spaces and non-ASCII characters percent-encoded, as urllib needs it.
+
+    Catalog links are written unencoded. ASCII punctuation is left alone, so an already encoded
+    link is not encoded twice and a query string stays a query string.
+    """
+    return quote(url, safe=string.punctuation)
 
 
 def http_url(link):

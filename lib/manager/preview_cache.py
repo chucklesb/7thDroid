@@ -10,6 +10,7 @@ import threading
 import urllib.request
 
 from . import paths
+from .catalog import encode_url
 from .catalog_store import USER_AGENT
 
 # The largest catalog preview is 2.8 MB.
@@ -19,7 +20,7 @@ TIMEOUT = 20
 
 def fetch(url, timeout=TIMEOUT):
     """The file at URL; raises ValueError for one over MAX_BYTES, without reading the rest."""
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    request = urllib.request.Request(encode_url(url), headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         data = response.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
