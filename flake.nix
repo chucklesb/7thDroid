@@ -110,6 +110,12 @@
           llvm.lld
           llvm.llvm
           pkgs.shellcheck
+          # A full Bash: the stdenv's has no compgen, which lib/game_import.sh uses.
+          pkgs.bashInteractive
+          # What packaging/build-appimage.sh runs.
+          pkgs.curl
+          pkgs.squashfsTools
+          pkgs.p7zip
         ];
         GI_TYPELIB_PATH = pkgs.lib.makeSearchPath "lib/girepository-1.0" [
           pkgs.gtk3 pkgs.gobject-introspection pkgs.pango pkgs.gdk-pixbuf pkgs.atk pkgs.harfbuzz pkgs.glib
