@@ -18,3 +18,6 @@
 *.iro binary
 
 *.tga binary
+
+# FFNx patches must match upstream byte for byte, CRLF line endings included.
+packaging/ffnx/patches/*.patch -text
