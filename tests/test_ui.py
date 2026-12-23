@@ -64,6 +64,25 @@ class ModelTest(unittest.TestCase):
         self.assertEqual(ui_model.log_lines("==> Four\n", "    done"), [("", False), ("Four", True)])
         self.assertEqual(ui_model.log_lines("==> Four\n", ""), [("Four", True)])
 
+    def test_the_launch_details_are_left_out(self):
+        before, after = "==> Loading mods\n    1 mod(s)\n", "\n==> Starting the game\n      deep\n"
+        details = ("    Launch details (2026-12-23)\n      7thDroid:      v1\n        a = 1\n\n"
+                   "      FFNx.toml:     1 settings\n        b = 2\n")
+        self.assertEqual(ui_model.without_details(before + details + after),
+                         (before + "==> Starting the game\n      deep\n", False))
+        # read in pieces
+        cut = details.index("        a = 1")
+        head, rest = details[:cut], details[cut:]
+        self.assertEqual(ui_model.without_details(before + head), (before, True))
+        self.assertEqual(ui_model.without_details(rest, True), ("", True))
+        self.assertEqual(ui_model.without_details("    Finished.\n", True), ("    Finished.\n", False))
+
+    def test_the_launch_details_start_as_the_page_expects(self):
+        import launch_info
+        lines = ["    " + line for line in launch_info.render_text({"settings": {}, "ffnx_toml": ["a = 1"]})]
+        self.assertTrue(lines[0].startswith(ui_model.DETAILS_START))
+        self.assertTrue(all(line.startswith(ui_model.DETAILS_INDENT) for line in lines[1:]))
+
     def test_friendly_paths(self):
         self.assertEqual(ui_model.friendly_path("/root/Storage/Download/ff7/setup.exe"), "Downloads/ff7/setup.exe")
         self.assertEqual(ui_model.friendly_path("/root/Storage/Documents"), "Documents")

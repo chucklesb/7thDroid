@@ -63,7 +63,7 @@ import ui_keyboard  # noqa: E402
 import ui_scroll  # noqa: E402
 from manager import prefs  # noqa: E402
 from ui_model import (friendly_path, human_size, list_folder, log_excerpt, log_lines, pill_badge,  # noqa: E402
-                      tab_label, tabs_fit)
+                      tab_label, tabs_fit, without_details)
 
 APP_NAME = "7thDroid"
 LOGO = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "7thdroid.png")
@@ -2435,7 +2435,7 @@ class Window:
         else:
             page = body
         self.on_cancel = self.request_cancel if cancel is not None else None
-        progress.update(page=page, view=view, offset=0, last=None)
+        progress.update(page=page, view=view, offset=0, last=None, in_details=False)
         self._stay_at_end(scroller.get_vadjustment())
         self.show(page, title=progress["title"], activity=True)
         self.follow_log()
@@ -2487,7 +2487,8 @@ class Window:
         return False
 
     def tail_log(self):
-        """Add the log's new lines to the task's page; False when there is no page to keep up."""
+        """Add the log's new lines to the task's page, all but the launch details, which only the file
+        needs; False when there is no page to keep up."""
         progress = self.progress
         if progress is None or not progress["log"] or self.pad_gate == "game" \
                 or self.stack.get_visible_child() is not progress["page"]:
@@ -2506,7 +2507,8 @@ class Window:
         data = data[:data.rfind(b"\n") + 1]  # a line still being written waits for its end
         progress["offset"] = start + len(data)
         buffer = progress["view"].get_buffer()
-        for text, is_step in log_lines(data.decode("utf-8", "replace"), progress["last"]):
+        text, progress["in_details"] = without_details(data.decode("utf-8", "replace"), progress["in_details"])
+        for text, is_step in log_lines(text, progress["last"]):
             if progress["last"] is not None:
                 buffer.insert(buffer.get_end_iter(), "\n")
             if is_step:

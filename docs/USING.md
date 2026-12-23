@@ -299,7 +299,8 @@ it stale), so the downloaded archive is what gets verified.
 
 ## Long operations
 
-Every task, a game launch included, shows its log as it is written, with the steps in bold. Scroll up to
+Every task, a game launch included, shows its log as it is written, with the steps in bold. (The long launch
+details are only in the saved log.) Scroll up to
 read back; scroll to the end to follow it again. An install or update also has a **Cancel installation**
 button; **B** and Escape ask the same question. **Stop** ends the task and the programs it started. Partial files from that attempt are
 removed, and a first install also removes the prefix it made. An earlier install is left as it was, so
