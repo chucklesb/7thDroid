@@ -116,6 +116,12 @@
           pkgs.curl
           pkgs.squashfsTools
           pkgs.p7zip
+          # What else the tests and the build call, so `nix develop --ignore-environment` has it all.
+          pkgs.git
+          pkgs.util-linux # flock
+          pkgs.procps # ps, pgrep
+          pkgs.nix # build-appimage.sh runs `nix build` for the loader
+          pkgs.cacert
         ];
         GI_TYPELIB_PATH = pkgs.lib.makeSearchPath "lib/girepository-1.0" [
           pkgs.gtk3 pkgs.gobject-introspection pkgs.pango pkgs.gdk-pixbuf pkgs.atk pkgs.harfbuzz pkgs.glib
@@ -125,6 +131,8 @@
         LOADER_CLANGXX = "${llvm.clang-unwrapped}/bin/clang++";
         LOADER_RESOURCE_DIR = "${llvm.clang}/resource-root";
         LOADER_LLD_LINK = "${llvm.lld}/bin/lld-link";
+        # Without the host's environment, curl has no certificates of its own to find.
+        SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
         shellHook = ''
           export XDG_DATA_DIRS="${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}:${pkgs.gtk3}/share/gsettings-schemas/${pkgs.gtk3.name}:''${XDG_DATA_DIRS:-}"
           echo "loader: 'make -C loader test' (host tests), 'make -C loader dll' (dinput.dll; see the Makefile for variables)"

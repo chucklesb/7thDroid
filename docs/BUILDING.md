@@ -24,6 +24,14 @@ The checkout's shell scripts must use LF line endings. A CRLF checkout builds an
 fails on the device with `$'\r': command not found`; normalize the files or build from a copy with
 LF endings.
 
+With Nix, `nix develop path:.` provides all of these. To check that nothing comes from the host, run a
+command with the host's environment left out, keeping only the variables it needs:
+
+```bash
+nix develop path:. --ignore-environment -k HOME -k FFNX_BUILD_DIR -c packaging/build-appimage.sh
+nix develop path:. --ignore-environment -k HOME -k DROIDDECK_SRC -c bash tests/test_install.sh
+```
+
 ## Tests
 
 From the repository root:
