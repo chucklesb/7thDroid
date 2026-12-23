@@ -73,9 +73,6 @@ CONTROL_SWITCHES = (
 DEBUG_SWITCHES = (
     ("show_app_version", "Show 7thDroid version",
      "Shows the build version in the top-right corner of the header"),
-    ("show_stats", "Show debug info", None),
-    ("show_version", "Show driver version", None),
-    ("show_renderer_backend", "Show graphics API", None),
     ("ffnx_debug_logging", "Detailed logs",
      "Adds FFNx traces, the mod loader's log, the whole environment and a record of the pages you opened "
      "in 7thDroid to the logs for problem reports; "
@@ -831,9 +828,7 @@ class App(ui_gtk.Window):
                                      os.path.splitext(preset)[0] or "No preset selected"))
 
         content.append(self.section("Graphics"))
-        choice("renderer_backend", "Graphics API", "Auto uses Vulkan here")
         choice("internal_resolution_scale", "Internal resolution scaler")
-        switch("show_fps", "Show FPS")
         choice("aspect_ratio", "Aspect ratio")
         choice("enable_antialiasing", "Antialiasing")
         switch("enable_uncrop", "Vertical uncrop")

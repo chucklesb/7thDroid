@@ -16,8 +16,6 @@ OFF_ON = ((False, "Off"), (True, "On"))
 
 # key -> (default, ((value, label), ...) or None for a switch)
 CHOICES = {
-    "renderer_backend": (0, ((0, "Auto"), (1, "OpenGL"), (3, "DirectX 11"), (4, "DirectX 12"),
-                             (5, "Vulkan"))),
     "internal_resolution_scale": (0, ((0, "Auto"), (1, "1×"), (2, "2×"), (4, "4×"), (6, "6×"),
                                       (8, "8×"))),
     "aspect_ratio": (0, ((0, "Native (4:3)"), (1, "Stretch to fill"), (2, "Widescreen (16:9)"),
@@ -44,15 +42,11 @@ SWITCHES = {
     "enable_auto_run": False,
     "enable_inverted_horizontal_camera_controls": False,
     "enable_inverted_vertical_camera_controls": False,
-    "show_fps": False,
     "enable_uncrop": True,
     "enable_anisotropic": True,
     "enable_vsync": False,
     "enable_lighting": False,
     "enable_ntscj_gamut_mode": False,
-    "show_stats": False,
-    "show_version": False,
-    "show_renderer_backend": False,
 }
 
 # Switches that are written to FFNx.toml under their own name.
@@ -65,8 +59,19 @@ VERBOSE_FFNX_KEYS = ("more_debug", "renderer_debug", "trace_movies", "trace_musi
 
 FFNX_SWITCHES = tuple(key for key in SWITCHES if key not in ("warn_mod_code", "dark_theme"))
 # Choices that are written to FFNx.toml under their own name.
-FFNX_CHOICES = ("renderer_backend", "internal_resolution_scale", "aspect_ratio", "enable_antialiasing",
+FFNX_CHOICES = ("internal_resolution_scale", "aspect_ratio", "enable_antialiasing",
                 "ff7_field_autosize_text_box")
+# FFNx keys with one value for everyone: no setting, and a mod's FFNx flags cannot change them.
+# Vulkan (5) is the only renderer 7thDroid offers; FFNx's Auto would pick Direct3D 12, which crashes here.
+# FFNx's own version, FPS and debug lines only reach the title bar of a windowed game, which nobody sees;
+# DroidDeck shows FPS and performance itself.
+FFNX_FIXED = {
+    "renderer_backend": 5,
+    "show_version": "false",
+    "show_fps": "false",
+    "show_renderer_backend": "false",
+    "show_stats": "false",
+}
 
 # The step and limit FFNx ships with, used when only one of the two is switched on.
 SPEEDHACK_STEP, SPEEDHACK_MAX = 0.5, 8.0
@@ -165,6 +170,7 @@ class Prefs:
         values = {key: self.get(key) for key in FFNX_CHOICES}
         for key in FFNX_SWITCHES:
             values[key] = "true" if self.get(key) else "false"
+        values.update(FFNX_FIXED)
         values["fullscreen"] = values["borderless"] = "false"
         values["window_size_x"], values["window_size_y"] = window_size(screen, self.get("aspect_ratio"))
         step, limit = self.get("speedhack_step"), self.get("speedhack_max")

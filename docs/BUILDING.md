@@ -13,8 +13,8 @@ On the build machine:
 - Linux with Bash and Python 3.
 - `git`, so the build can stamp the source date.
 - `curl`, for the pinned AppImage runtime.
-- Network access: the build downloads the pinned AppImage runtime. FFNx comes from the release
-  workflow's artifact or a local folder (see "FFNx in the AppImage"); the build does not download it.
+- Network access: the build downloads the pinned AppImage runtime and FFNx's newest stable release (see
+  "FFNx in the AppImage").
 - `mksquashfs` and `unsquashfs` from `squashfs-tools`.
 - `p7zip` (`7z`) for the second unpacking check.
 - A DroidDeck checkout for the test suite. It supplies the helper scripts that choose Proton and
@@ -28,7 +28,7 @@ With Nix, `nix develop path:.` provides all of these. To check that nothing come
 command with the host's environment left out, keeping only the variables it needs:
 
 ```bash
-nix develop path:. --ignore-environment -k HOME -k FFNX_BUILD_DIR -c packaging/build-appimage.sh
+nix develop path:. --ignore-environment -k HOME -c packaging/build-appimage.sh
 nix develop path:. --ignore-environment -k HOME -k DROIDDECK_SRC -c bash tests/test_install.sh
 ```
 
@@ -162,8 +162,8 @@ as `0.2.0-beta.1` produces `dist/7thDroid-Canary-<version>-aarch64.AppImage` ins
 
 The script:
 
-- takes the patched FFNx build (`FFNX_BUILD_DIR`, `FFNX_DIR` or `FFNX_OFFLINE`, below) and extracts both
-  FF7 variants into the git-ignored `assets/ffnx/` without `FFNx.pdb`;
+- downloads FFNx's newest stable release and extracts both FF7 variants into the git-ignored `assets/ffnx/`
+  (`FFNX_DIR` and `FFNX_OFFLINE`, below, use a local copy instead);
 - copies `7thdroid.sh`, `lib/`, `assets/`, `README.md`, `LICENSE` and `VERSION` into the AppDir;
 - adds the mod loader as `assets/loader/dinput.dll`, built from `loader/` with `nix build path:.#dinput`
   every time, so Nix is needed unless `LOADER_DLL` names a DLL (the only override; a copy in
@@ -185,56 +185,25 @@ committed, so a build needs no SVG renderer; after changing an SVG, run `packagi
 
 ### FFNx in the AppImage
 
-The AppImage bundles a patched FFNx: upstream's newest stable release plus the patches in
-`packaging/ffnx/patches/` (the on-screen overlay is drawn in windowed mode too, which the portrait
-window needs). No FFNx build is published anywhere else, and nothing is downloaded from upstream when
-the AppImage is built or run.
+The AppImage bundles FFNx's newest stable release, unmodified. `packaging/fetch-ffnx.py`:
 
-The release workflow calls `.github/workflows/ffnx.yml` alongside the tests:
+1. finds the release through GitHub's `releases/latest`, which excludes drafts and pre-releases (the tag
+   must be `X.Y.Z`);
+2. downloads the `FFNx-FF7_1998` and `FFNx-Steam` packages and checks each against the SHA-256 GitHub
+   publishes for it;
+3. extracts both without `FFNx.pdb` (160 MB of debug symbols) and `AF4DN.P` (the FF8 driver), and writes
+   `version.json` and `NOTICE.txt`. The two drivers are the same bytes under different names, so SquashFS
+   stores them once and the image grows by about 19 MB.
 
-1. `packaging/fetch-ffnx.py --resolve` finds the newest stable upstream release (`releases/latest`,
-   which excludes drafts and pre-releases; the tag must be `X.Y.Z`).
-2. The workflow checks out that tag with its submodules and full history on a Windows runner and runs
-   `packaging/ffnx/build.ps1`. It applies the patches (a patch that does not apply fails the build),
-   builds with vcpkg and CMake, and writes `FFNx-FF7_1998-v<tag>.0.zip`, `FFNx-Steam-v<tag>.0.zip`,
-   `build.json` and `SHA256SUMS`. The DLL's version is the plain `<tag>.0`, as in upstream's stable
-   builds; the patched build is told apart by its hash and by `build.json`.
-   It builds with the runner's newest MSVC toolset.
-3. The built files are cached under a key made of upstream's resolved commit and the hash of
-   `packaging/ffnx/`. When a run finds that key, it skips the checkout and the
-   compile and only publishes the cached files as the artifact (the Windows runner still starts, which
-   takes about a minute). The weekly and manual runs always build for real; a manual run has a
-   "rebuild" option that can be turned off. A cache entry cannot be replaced, so a real build under an
-   existing key leaves the stored files alone.
-4. vcpkg's binary cache is a NuGet feed on the repository owner's GitHub Packages. The first run
-   compiles every dependency and takes tens of minutes; later runs restore them.
-5. The `build` job downloads that artifact and `packaging/build-appimage.sh` runs
-   `packaging/fetch-ffnx.py --from-build`, which extracts both variants without `FFNx.pdb` (160 MB of
-   debug symbols) and writes `assets/ffnx/version.json` and `NOTICE.txt`. The two drivers are the same
-   bytes under different names, so SquashFS stores them once and the image grows by about 20 MB.
+Any failure stops the build; there is no fallback to an older FFNx. Every build takes the release that is
+newest at that moment, so try a canary build on a device before a release. The release notes name the
+bundled version.
 
-If the patches stop applying to a new upstream release, or it does not build, the workflow fails and
-there is no fallback to an older or unpatched FFNx. `ffnx.yml` also runs weekly and on demand, so that
-failure shows up before a release. To fix it, regenerate the patch against the new tag (and compare
-upstream's `.github/workflows/main-*.yml` and `build.ps1` if the build itself changed).
+To build without downloading FFNx:
 
-`build-appimage.sh` takes its FFNx from one of:
-
-- `FFNX_BUILD_DIR=/path` the output folder of `build.ps1` (what the workflow downloads).
-- `FFNX_DIR=/path/to/tree` an already prepared bundle. The directory must have both variant folders,
-  `version.json` (with `"patched": true`) and `NOTICE.txt`.
+- `FFNX_DIR=/path/to/tree` uses an already prepared bundle: both variant folders, `version.json` and
+  `NOTICE.txt`.
 - `FFNX_OFFLINE=1` reuses `assets/ffnx` as it is. It fails if the tree is incomplete.
-
-To build FFNx on a Windows PC, check out upstream at a stable tag with `git clone --recurse-submodules`
-(vcpkg needs the full history) and run, with Visual Studio 2026 (C++ desktop workload) and Git installed:
-
-    powershell -File packaging\ffnx\build.ps1 -Source C:\path\to\FFNx -OutDir C:\path\to\out
-
-The script keeps vcpkg's downloads and cache in `.vcpkg-work` beside the output folder, registers
-nothing user-wide, and stops FFNx's CMake from copying the build into any FF7 or FF8 install it finds.
-Copy the output folder to the Linux machine and pass it as `FFNX_BUILD_DIR`.
-
-The release notes name the bundled FFNx version and where its patches are.
 
 ### Testing the AppImage on a device
 

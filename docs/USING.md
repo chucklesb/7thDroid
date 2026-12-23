@@ -327,26 +327,26 @@ folder outlives uninstalling 7thDroid and reinstalling DroidDeck, and you can co
 |---|---|
 | General | Activate newly installed mods, import mods copied into the library, warn when a mod contains code, auto sort, auto update, ignore compatibility restrictions, the game language (2026 Steam, GOG and Windows Store releases), and the dark or light theme. |
 | Controls | Analogue controls, auto run, inverted camera controls, and **Key bindings**. |
-| Graphics | Graphics API, internal resolution, FPS counter, aspect ratio, antialiasing, vertical uncrop, anisotropic filtering, vertical sync, advanced lighting, NTSC-J gamut and field text box sizing. |
+| Graphics | Internal resolution, aspect ratio, antialiasing, vertical uncrop, anisotropic filtering, vertical sync, advanced lighting, NTSC-J gamut and field text box sizing. |
 | Cheats | Speed hack step and limit. Random battles, auto-attack, skip movies and soft reset are only switched in the game; the page shows their keys. |
-| Debug | 7thDroid version in the header, debug info, driver version and graphics API overlays, and **Detailed logs** for problem reports. |
+| Debug | 7thDroid version in the header, and **Detailed logs** for problem reports. |
 
 FINAL FANTASY VII always runs in a window, so there is no window mode or resolution setting. The window
 has the picture's shape, set by the aspect ratio setting (4:3, 16:9 or 16:10), and is as large as fits the
 screen DroidDeck gives the game, which is DroidDeck's session resolution; "Stretch to fill" uses the whole
 screen. A window is the one mode DroidDeck leaves alone, so a portrait session shows the picture at its own
 shape instead of stretched over the screen. To change how sharp the picture is, change the resolution in
-DroidDeck's session settings; the game follows it at the next launch. The FPS counter and the debug,
-driver version and graphics API overlays are drawn on the screen. The launch log records the window size
-and the screen size the game was given.
+DroidDeck's session settings; the game follows it at the next launch. The game always uses
+Vulkan. For an FPS counter and performance figures, use DroidDeck's own. The launch log records the window
+size and the screen size the game was given.
 
 Turning auto-activation off, or leaving the code warning on, means a mod copied into the library is
 listed but not enabled.
 
 `FFNx.toml` is written from scratch just before each launch: FFNx's own default file, then the graphics,
 controls, speed hack and debug choices above, then the active mods' FFNx settings. Nothing is read back
-from the previous file, so edits to it don't last, and a mod's setting never outlives the mod. Graphics API
-**Auto** means Vulkan, 7thDroid's chosen default, instead of letting FFNx's own Auto choose. FFNx's Steam
+from the previous file, so edits to it don't last, and a mod's setting never outlives the mod. The renderer
+is always Vulkan and FFNx's own FPS, version and debug lines are always off, whatever a mod asks for. FFNx's Steam
 Compatibility is on when the game is started under Steam and off otherwise. A 1998 install also gets its
 music folder (`music/vgmstream`, used when it holds `.ogg` files).
 
