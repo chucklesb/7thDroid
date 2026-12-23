@@ -1,8 +1,8 @@
 # shellcheck shell=bash
-# FFNx, the game driver in the FF7 folder. 7thDroid installs its own bundled build (upstream's FFNx with
-# 7thDroid's patches; nothing is downloaded) when FFNx is missing, older than 1.25 (no FFNx_steam_api.dll,
-# which the mod runtime cannot work with), or not the bundled build: an upstream FFNx has the same version
-# string, so the driver file's content decides.
+# FFNx, the game driver in the FF7 folder. 7thDroid installs its bundled copy of upstream's release
+# (nothing is downloaded) when FFNx is missing, older than 1.25 (no FFNx_steam_api.dll,
+# which the mod runtime cannot work with), or not the bundled build. The driver file's content decides: the patched
+# FFNx of older 7thDroid versions has the same version string as upstream's.
 
 ffnx_settings_xml() { printf '%s\n' "$(seventh_dir "$1")/7thWorkshop/settings.xml"; }
 

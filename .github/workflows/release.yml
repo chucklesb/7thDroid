@@ -10,11 +10,11 @@ name: Release
 # A normal release's notes are its "## [X.Y.Z]" section of CHANGELOG.md, which must exist; a
 # pre-release lists the commits since the most recent earlier release, pre-release or normal
 # (packaging/release-notes.py).
-# The AppImage bundles FFNx as built by ffnx.yml (upstream's newest stable release plus the patches in
-# packaging/ffnx/); if that build fails, there is no release.
+# The AppImage bundles upstream's newest stable FFNx release, downloaded and checked during the build
+# (packaging/fetch-ffnx.py); if that fails, there is no release.
 # A pull request only tests and builds; its AppImage is kept as the run's artifact. A push to master
 # only runs the tests (tests.yml, not this workflow), and a canary build skips them when the same
-# content already passed there. The FFNx build is reused while its inputs are unchanged (ffnx.yml).
+# content already passed there.
 on:
   push:
     tags: ["v*"]
@@ -32,16 +32,8 @@ jobs:
     with:
       skip_if_passed: ${{ github.event_name == 'workflow_dispatch' && github.ref_name != 'master' }}
 
-  # FFNx with 7thDroid's patches, built on Windows (a long first run) or restored from the cache of the
-  # last build of the same sources (see ffnx.yml).
-  ffnx:
-    uses: ./.github/workflows/ffnx.yml
-    permissions:
-      contents: read
-      packages: write
-
   build:
-    needs: [test, ffnx]
+    needs: test
     # The AppImage holds only scripts, so it builds on any runner; only its runtime is aarch64.
     runs-on: ubuntu-latest
     outputs:
@@ -78,14 +70,9 @@ jobs:
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
       - name: Build the mod loader
         run: echo "LOADER_DLL=$(nix build path:.#dinput --no-link --print-out-paths)/dinput.dll" >> "$GITHUB_ENV"
-      # Outside the checkout: an untracked folder there would mark the build's commit "-dirty".
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: FFNx-build
-          path: ${{ runner.temp }}/ffnx-build
       - name: Build the AppImage
         env:
-          FFNX_BUILD_DIR: ${{ runner.temp }}/ffnx-build
+          GITHUB_TOKEN: ${{ github.token }}
         run: /bin/sh packaging/build-appimage.sh
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:

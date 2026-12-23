@@ -21,8 +21,8 @@ generate - writes FOLDER's FFNx.toml from scratch, just before a launch. The old
 exists - only checks for that FFNx.toml (exit 0, or 3).
 driver - prints FOLDER, STATE and ASSET_PREFIX, tab-separated. STATE is none (no FFNx yet),
   old (no FFNx_steam_api.dll: FFNx 1.24 or older, which the mod loader cannot work with),
-  stale (the installed driver is not the bundled one: another build of FFNx, such as upstream's,
-  whose version string is the same) or current. A folder with no bundled copy to compare with is
+  stale (the installed driver is not the bundled one: another release of FFNx, or the patched
+  build of an older 7thDroid, whose version string is the same) or current. A folder with no bundled copy to compare with is
   never stale. ASSET_PREFIX names the bundled variant that fits.
 install - unpacks an FFNx release zip, or copies an extracted release folder, into FOLDER. FFNx.pdb
   (debug symbols) is left out. FFNx.toml is the release's own, and a copy of it is kept as the

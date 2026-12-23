@@ -35,21 +35,17 @@ rm -rf build
 mkdir -p build/AppDir/share/7thdroid dist
 APPDIR=build/AppDir
 
-# FFNx: 7thDroid's patched build (packaging/ffnx/), made by the ffnx workflow. FFNX_BUILD_DIR is that
-# build's output folder (the two zips and build.json); the fetch leaves out FFNx.pdb and writes
-# version.json/NOTICE.txt beside the two variants. FFNX_DIR points at an already prepared tree instead,
-# and FFNX_OFFLINE=1 reuses assets/ffnx as it is. Nothing is downloaded from upstream.
+# FFNx: upstream's newest stable release, downloaded and checked by packaging/fetch-ffnx.py, which writes
+# version.json and NOTICE.txt beside the two variants. FFNX_DIR points at an already prepared tree
+# instead, and FFNX_OFFLINE=1 reuses assets/ffnx as it is.
 FFNX_DIR=${FFNX_DIR:-}
 if [ -z "$FFNX_DIR" ]; then
   FFNX_DIR=assets/ffnx
   command -v python3 >/dev/null 2>&1 || { echo "python3 is needed to prepare FFNx." >&2; exit 1; }
   if [ "${FFNX_OFFLINE:-0}" = 1 ]; then
     python3 packaging/fetch-ffnx.py --dest "$FFNX_DIR" --offline
-  elif [ -n "${FFNX_BUILD_DIR:-}" ]; then
-    python3 packaging/fetch-ffnx.py --dest "$FFNX_DIR" --from-build "$FFNX_BUILD_DIR"
   else
-    echo "FFNx is not available: set FFNX_BUILD_DIR to the ffnx workflow's output, FFNX_DIR to a prepared tree, or FFNX_OFFLINE=1 (docs/BUILDING.md)." >&2
-    exit 1
+    python3 packaging/fetch-ffnx.py --dest "$FFNX_DIR"
   fi
 fi
 for file in "$FFNX_DIR/version.json" "$FFNX_DIR/FFNx-FF7_1998/FFNx.dll" \
@@ -64,8 +60,8 @@ if find "$FFNX_DIR" -iname 'FFNx.pdb' -print -quit | grep -q .; then
 fi
 ffnx_tag=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["tag"])' "$FFNX_DIR/version.json") \
   || { echo "The FFNx version.json is unreadable." >&2; exit 1; }
-python3 -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1])).get("patched") is True else 1)' "$FFNX_DIR/version.json" \
-  || { echo "The FFNx bundle is not 7thDroid's patched build (version.json lacks patched: true)." >&2; exit 1; }
+python3 -c 'import json, sys; sys.exit(1 if json.load(open(sys.argv[1])).get("patched") else 0)' "$FFNX_DIR/version.json" \
+  || { echo "The FFNx bundle is an old patched build, not upstream's release. Run packaging/fetch-ffnx.py." >&2; exit 1; }
 ffnx_1998=$(sha256sum "$FFNX_DIR/FFNx-FF7_1998/FFNx.dll" | cut -d' ' -f1)
 ffnx_steam=$(sha256sum "$FFNX_DIR/FFNx-Steam/AF3DN.P" | cut -d' ' -f1)
 echo "FFNx: $ffnx_tag ($(du -sh "$FFNX_DIR" | cut -f1) of bundle)"

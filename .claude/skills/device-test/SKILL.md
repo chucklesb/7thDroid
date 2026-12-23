@@ -249,7 +249,8 @@ changes unless Detailed logs is on (`ui-trace.jsonl`). Symbolize a GTK frame wit
 device's exact version (`nm` on the unstripped library, and the matching GTK source for the function).
 
 **Test the real thing: the tile and the real install.** Put the build in the Canary tile
-(`build_tile.sh`, below; the build needs `FFNX_DIR=$PWD/assets/ffnx` here) and open it from Desktop or
+(`build_tile.sh`, below; `FFNX_DIR=$PWD/assets/ffnx` saves downloading FFNx
+each time, once `packaging/fetch-ffnx.py` has run) and open it from Desktop or
 with `$CTL run /usr/local/bin/droiddeck-appimage-run <the tile's folder under /opt/appimages>`: that is
 the chain the user launches (`dbus-run-session`, `droiddeck-game-gpu`, `SEVENTHDROID_APPIMAGE=1`, `AppRun`,
 `7thdroid.sh`), on the real prefix, workshop and settings. Do not stage the tree and run it from a stand-in

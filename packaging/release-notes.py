@@ -119,9 +119,7 @@ def notes(version, prerelease, ref, repo=".", changelog="CHANGELOG.md", ffnx=Non
     if ffnx and os.path.isfile(ffnx):
         with open(ffnx, encoding="utf-8") as f:
             info = json.load(f)
-        out += ["", "Bundled FFNx: %s (upstream %s with 7thDroid's patches, GPL-3.0, source: %s, patches: %s)" %
-                (info.get("version", info["tag"]), info["tag"], info["source"],
-                 info.get("patch_source", "packaging/ffnx/patches/"))]
+        out += ["", "Bundled FFNx: %s (upstream's release, GPL-3.0, source: %s)" % (info["tag"], info["source"])]
     return "\n".join(out) + "\n"
 
 
