@@ -67,6 +67,7 @@ from ui_model import (friendly_path, human_size, list_folder, log_excerpt, log_l
 
 APP_NAME = "7thDroid"
 LOGO = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "7thdroid.png")
+LOGO_MARGIN = 6  # clear pixels around the 512 px picture
 
 # DroidDeck's Graphite (dark) and White (light) surfaces
 # (app/src/main/java/com/droiddeck/launcher/ui/Theme.kt), with the same blue accent in both.
@@ -89,7 +90,7 @@ LIGHT = {
 
 # Sizes at 720p; apply_scale multiplies them for the window's size.
 SIZES = {
-    "font": 21, "font_s": 18, "font_l": 24, "font_xl": 30, "logo": 52, "chip_font": 20,
+    "font": 21, "font_s": 18, "font_l": 24, "font_xl": 30, "chip_font": 20,
     "section": 18, "pad": 20, "pad_s": 12, "radius": 20, "radius_s": 14, "touch": 58, "row": 62,
     "tab": 62, "tab_pad": 24, "tab_bar": 4, "tab_badge_pad": 8, "focus": 3, "scroll": 8,
     "switch_w": 76, "switch_h": 42, "knob": 30, "knob_gap": 5, "chip_w": 230, "ring": 52,
@@ -554,10 +555,14 @@ class Window:
         return max(1, int(round(value * (self.scale or 1.0))))
 
     def load_logo(self):
-        """7thDroid's icon in the header, drawn from the full-size picture at each scale."""
-        size = self.px(SIZES["logo"])
+        """7thDroid's icon in the header, as tall as the tabs and redrawn at each scale."""
+        size = self.px(SIZES["tab"]) + 2  # a tab's own height and its 1 px border on each side
         try:
-            self.logo.set_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(LOGO, size, size, True))
+            picture = GdkPixbuf.Pixbuf.new_from_file(LOGO)
+            # Without the picture's clear margin, which would leave the icon looking shorter than the tabs.
+            side = picture.get_width() - 2 * LOGO_MARGIN
+            picture = picture.new_subpixbuf(LOGO_MARGIN, LOGO_MARGIN, side, side)
+            self.logo.set_from_pixbuf(picture.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR))
         except GLib.Error as e:
             print("could not load %s: %s" % (LOGO, e.message), file=sys.stderr)
 
