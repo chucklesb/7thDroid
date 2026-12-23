@@ -117,6 +117,8 @@ class App(ui_gtk.Window):
         self.catalog_result = None  # how the last refresh went, for the Catalogs page
         self.catalog_note = None  # the result of a refresh the user asked for, until a page shows it
         self.catalog_show_timer = None
+        self.update_timer = None  # a check for mod updates is waiting for a quiet moment
+        self.updates_shown = {}  # the updates the pages were last told about: mod id -> version
         self.previews = preview_cache.PreviewCache()
         self.control_edit = None
         self.dlq = None  # the download queue and its runner, made when the library is known
@@ -199,6 +201,7 @@ class App(ui_gtk.Window):
             return
         log.close()
         self.previews.pause()  # an install or the game gets the network and the disk to itself
+        self.hide_toast()
         if args[:1] == ["--uninstall"]:
             # Uninstall removes the cache folder. If it is declined, both start over.
             self.previews.reset()
@@ -751,7 +754,11 @@ class App(ui_gtk.Window):
         count = len([item for item in profile.items if item.mod_id in installed])
         if not count:
             return "no mods installed"
-        return "%s · %d installed" % (profile.name, count)
+        detail = "%s · %d installed" % (profile.name, count)
+        updates = len(self.mod_updates())
+        if updates:
+            detail += " · %d update%s available" % (updates, "" if updates == 1 else "s")
+        return detail
 
     def profiles_detail(self):
         try:
@@ -1093,6 +1100,7 @@ class App(ui_gtk.Window):
         if not view.mods:
             content.append(label("No mods are installed in this profile yet.", "muted"))
         active = [m for m in view.mods if m.active]
+        updates = self.mod_updates()
         for group, title in ((active, "Active · load order"),
                              ([m for m in view.mods if not m.active], "Not active")):
             if group:
@@ -1100,9 +1108,9 @@ class App(ui_gtk.Window):
                 for mod in group:
                     if mod.active:
                         rank = active.index(mod) + 1
-                        content.append(self.mod_row(mod, rank, len(active)))
+                        content.append(self.mod_row(mod, rank, len(active), updates=updates))
                     else:
-                        content.append(self.mod_row(mod))
+                        content.append(self.mod_row(mod, updates=updates))
         sort = None
         if [mod for mod in view.mods if mod.in_profile]:
             sort = self.button("Sort by category", self.sort_mods)
@@ -1131,8 +1139,9 @@ class App(ui_gtk.Window):
                 walk(widget)
         return found[0] if found else None
 
-    def mod_row(self, mod, rank=None, count=0):
-        """A row of the Installed list; an active mod's has ▲▼ to move it in the load order."""
+    def mod_row(self, mod, rank=None, count=0, updates=None):
+        """A row of the Installed list; an active mod's has ▲▼ to move it in the load order. UPDATES
+        are the mods with one (see mod_updates)."""
         if not mod.found:
             detail = "missing: %s" % mod.missing_reason
         elif not mod.in_profile:
@@ -1141,6 +1150,9 @@ class App(ui_gtk.Window):
             detail = "v%s · %s" % (mod.version, mod.category or "no category")
         else:
             detail = "v%s · disabled · %s" % (mod.version, mod.category or "no category")
+        newer = (updates or {}).get(mod.id.strip().casefold())
+        if newer is not None:
+            detail += " · update v%s available" % newer.latest.version
         title = "%d. %s" % (rank, mod.name) if rank else mod.name
         row = self.row(title, lambda m=mod: self.show_mod(m.id), detail=detail,
                        key="mod/%s" % mod.id)
@@ -1228,6 +1240,17 @@ class App(ui_gtk.Window):
             side.pack_start(self.button("Disable" if mod.active else "Enable",
                                         lambda: self.toggle_mod(mod.id), primary=not mod.active,
                                         key="toggle"), False, False, 0)
+        self.catalog_button = None
+        newer = self.mod_updates().get(mod.id.strip().casefold())
+        if self._waiting(mod.id):
+            button = self.button(self.queued_button_text(self.queue().for_mod(mod.id)),
+                                 self.go_to_downloads, key="install")
+            self.catalog_button = (mod.id, button)
+            side.pack_start(button, False, False, 0)
+        elif newer is not None:
+            side.pack_start(self.button("Update to v%s" % newer.latest.version,
+                                        lambda: self.start_install(mod.id), primary=mod.active,
+                                        key="install"), False, False, 0)
         rows = []
         if mod.found and mod.in_profile and mod.options:
             rows.append(self.row("Configure", lambda: self.show_configure(mod.id)))
@@ -1828,7 +1851,7 @@ class App(ui_gtk.Window):
                         mod.author or "unknown author", mod.category or "Unknown category", size)
                     if record is not None:
                         details += " · installed v%s" % record.version
-                        if record.version < mod.latest.version:
+                        if catalog_store.has_update(mod, record):
                             details += " · update v%s" % mod.latest.version
                     return self.row(mod.name or mod.id,
                                     lambda m=mod: self.show_catalog_mod(m.id),
@@ -2037,6 +2060,60 @@ class App(ui_gtk.Window):
         then, self.catalog_waiter = self.catalog_waiter, None
         if then is not None:
             then(error)
+        self.check_updates()
+        return False
+
+    # ---- mod updates ------------------------------------------------------------------------
+
+    def mod_updates(self):
+        """The installed mods with an update to offer: id (case-folded) -> the catalog's mod. Not those
+        that ignore updates or whose update is in the download queue. Empty until the catalogs are read."""
+        store = self.catalog_cache()
+        if not store.loaded:
+            return {}
+        try:
+            installed = {record.mod_id.strip().casefold(): record
+                         for record in self.shop().load_library().items}
+        except (KeyError, workshop.WorkshopError):
+            return {}
+        return {mod.id.strip().casefold(): mod for mod in store.load().mods
+                if catalog_store.has_update(mod, installed.get(mod.id.strip().casefold()))
+                and not self._waiting(mod.id)}
+
+    def check_updates(self):
+        """The catalogs were read or refreshed: start the updates of the mods set to install them, and
+        tell the player about the others. Waits while a task or the game runs, or a popup is open."""
+        if self.update_timer is None and self._check_updates():
+            self.update_timer = GLib.timeout_add(1000, self._check_updates_again)
+
+    def _check_updates_again(self):
+        if self._check_updates():
+            return True
+        self.update_timer = None
+        return False
+
+    def _check_updates(self):
+        """One try of check_updates; True when it has to wait."""
+        store = self.catalog_cache()
+        if self.catalog_run is not None or not store.loaded or not self.status.get("installed"):
+            return False  # a running refresh ends with a check of its own
+        if self.task is not None or self.popup is not None or self.keyboard.is_open():
+            return True
+        try:
+            installed = {record.mod_id.strip().casefold(): record
+                         for record in self.shop().load_library().items}
+        except (KeyError, workshop.WorkshopError):
+            return False
+        self.queue_auto_updates(catalog_store.auto_update_candidates(store.load().mods, installed), installed)
+        updates = {mod_id: str(mod.latest.version) for mod_id, mod in self.mod_updates().items()}
+        if updates != self.updates_shown:
+            self.updates_shown = updates
+            self.show_catalog_change()
+        seen = catalog_store.updates_seen()
+        if any(seen.get(mod_id) != version for mod_id, version in updates.items()):
+            catalog_store.save_updates_seen(updates)
+            self.show_toast("%d mod update%s available · see Installed mods"
+                            % (len(updates), "" if len(updates) == 1 else "s"))
         return False
 
     def _catalogs_read(self, error):
@@ -2119,8 +2196,8 @@ class App(ui_gtk.Window):
             side.pack_start(self.group([self.choice_row(
                 "Updates", self.UPDATE_TYPES, installed.update_type or "Notify",
                 lambda value: self.set_update_type(mod.id, value),
-                description="Notify marks updates in the catalog, Install downloads them when "
-                            "seen, and Ignore keeps the installed version."),
+                description="Notify tells you about updates, Install downloads them by itself, and "
+                            "Ignore doesn't mention them."),
                 self.row("Open Installed mods", self.show_installed)]), False, False, 0)
         preview = None
         if mod.latest.preview_image.lower().startswith(("http://", "https://")):
@@ -2271,6 +2348,10 @@ class App(ui_gtk.Window):
             self.show_menu(self.menu_tab)
         elif self.page_key and self.page_key.startswith("catalog-mod/"):
             self.show_catalog_mod(self.page_key.split("/", 1)[1])
+        elif self.page_key and self.page_key.startswith("mod/") and self.catalog_button is not None:
+            self.show_mod(self.page_key.split("/", 1)[1])
+        elif self.page_key in ("menu/Play", "installed"):
+            self.show_catalog_change()
         return False
 
     def queue_progress(self, item_id):
@@ -2772,6 +2853,7 @@ class App(ui_gtk.Window):
         if again:
             self.request_catalog_refresh(**again)
         self.show_catalog_change()
+        self.check_updates()
         return False
 
     def apply_catalog_merge(self):
@@ -2820,6 +2902,7 @@ class App(ui_gtk.Window):
                 self.request_catalog_refresh()
         if saved or self.catalog_run is not None:
             self.show_catalog_change()
+        self.check_updates()
         return False
 
     def catalog_problem(self):
@@ -2856,7 +2939,7 @@ class App(ui_gtk.Window):
     def _show_catalog_change(self):
         self.catalog_show_timer = None
         key = self.page_key or ""
-        shows = key in ("catalogs", "subscriptions", "menu/Play", "menu/Downloads") \
+        shows = key in ("catalogs", "subscriptions", "installed", "menu/Play", "menu/Downloads") \
             or key.startswith("subscription/")
         if not shows or not self.on_entry or self.task is not None or not self.status.get("installed"):
             return False

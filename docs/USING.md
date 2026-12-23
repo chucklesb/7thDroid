@@ -240,6 +240,12 @@ The mods' preview pictures are downloaded in the background too and kept on the 
 shows its picture at once, also offline. Pictures that no catalog or installed mod uses any more are
 deleted after a refresh.
 
+When a catalog has newer versions of your mods, 7thDroid says so once in a short message at the bottom
+of the window. **Installed mods** on the Play tab then shows how many there are and which mods they are for;
+**Update** on a mod's page there, or on its catalog page, downloads it. The **Updates** setting on a mod's
+catalog page changes this for that mod: **Install automatically** downloads the update without asking,
+and **Ignore updates** never mentions it.
+
 The catalogs refresh in the background: when 7thDroid opens, if they were last fetched over a day ago
 or the last try failed, after an install or a restore, and when you add a catalog. You can keep using
 7thDroid and play while they do. A catalog that can't be reached keeps its last good copy, and the

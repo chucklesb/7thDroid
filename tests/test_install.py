@@ -326,6 +326,8 @@ class CatalogStoreTest(unittest.TestCase):
             mods, installed=installed, install_filter="installed")], ["Alpha"])
         self.assertEqual([m.name for m in catalog_store.filter_mods(
             mods, installed=installed, update_filter="available")], ["Alpha"])
+        installed["id-one"].update_type = "Ignore"
+        self.assertEqual(catalog_store.filter_mods(mods, installed=installed, update_filter="available"), [])
         installed["id-one"].update_type = "Install"
         installed["id-three"] = InstalledItem(mod_id="id-three", update_type="Install")
         self.assertEqual(catalog_store.auto_update_candidate(mods, installed).name, "Alpha")

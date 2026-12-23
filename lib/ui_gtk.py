@@ -167,6 +167,8 @@ button.tab .tab-badge {{ background-color: {primary}; color: {on_primary}; borde
                          padding: 0 {tab_badge_pad}px; margin-left: {tab_badge_pad}px; font-size: {font_s}px; }}
 .scrim {{ background-color: rgba(0, 0, 0, 0.62); }}
 .popup {{ background-color: {surface}; border: 1px solid {line2}; border-radius: {radius}px; padding: {pad}px; }}
+.toast {{ background-color: {surface_variant}; border: 1px solid {primary}; border-radius: 999px;
+          padding: {pad_s}px {tab_pad}px; }}
 .popup .group {{ background-color: {background}; }}
 .progress-track {{ background-color: {line}; border-radius: 999px; }}
 .progress-segment {{ background-color: {primary}; border-radius: 999px; }}
@@ -427,6 +429,7 @@ class Window:
         self.tab_strip = None
         self.logo = None
         self.logo_holder = None
+        self.toast = None
         self.fit_queued = False
         self.tab_pill = None
         self.tab_index = 0
@@ -1368,6 +1371,35 @@ class Window:
             self._after_layout(scrim, lambda: self._reveal(target, *self._edges(target)))
         else:
             self.win.set_focus(None)
+
+    TOAST_MS = 5000
+
+    def show_toast(self, text):
+        """TEXT over the bottom of the window for a few seconds. It never takes the selection, and
+        touches go through it to the page."""
+        self.hide_toast()
+        toast = styled(Gtk.Box(), "toast")
+        toast.pack_start(label(text, "row-title", wrap=False), False, False, 0)
+        toast.set_halign(Gtk.Align.CENTER)
+        toast.set_valign(Gtk.Align.END)
+        toast.set_margin_bottom(self.px(24))
+        self.overlay.add_overlay(toast)
+        self.overlay.set_overlay_pass_through(toast, True)
+        toast.show_all()
+        self.toast = {"widget": toast, "text": text,
+                      "timer": GLib.timeout_add(self.TOAST_MS, self._toast_done)}
+
+    def _toast_done(self):
+        self.toast["timer"] = None  # this source ends with the call
+        self.hide_toast()
+        return False
+
+    def hide_toast(self):
+        toast, self.toast = self.toast, None
+        if toast is not None:
+            if toast["timer"] is not None:
+                GLib.source_remove(toast["timer"])
+            destroy_widget(toast["widget"])
 
     def close_popup(self, restore=True):
         """Close the popup; RESTORE selects its origin again at the page's old scroll position."""
