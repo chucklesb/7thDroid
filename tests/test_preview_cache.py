@@ -87,6 +87,21 @@ class PreviewCacheTest(unittest.TestCase):
                 preview_cache.fetch(url("a"))
         response.read.assert_called_once_with(51)
 
+    def test_an_imgur_page_is_fetched_as_its_picture(self):
+        picture = "https://i.imgur.com/0TOMiE9.png"
+        for page in ("https://imgur.com/0TOMiE9", "http://www.imgur.com/0TOMiE9.jpg", "https://m.imgur.com/0TOMiE9/"):
+            self.assertEqual(preview_cache.picture_url(page), picture)
+        for other in (picture, "https://imgur.com/a/2PIIThx.jpeg", "https://i.imgur.com/Ao7LELA.gif",
+                      "https://example.com/0TOMiE9", "https://imgur.com/"):
+            self.assertEqual(preview_cache.picture_url(other), other)
+
+    def test_a_picture_imgur_removed_is_no_picture(self):
+        response = mock.MagicMock()
+        response.__enter__.return_value.geturl.return_value = preview_cache.IMGUR_REMOVED
+        with mock.patch.object(preview_cache.urllib.request, "urlopen", return_value=response) as opened:
+            self.assertRaises(ValueError, preview_cache.fetch, "https://imgur.com/0TOMiE9")
+        self.assertEqual(opened.call_args.args[0].full_url, "https://i.imgur.com/0TOMiE9.png")
+
     def test_a_failed_download_is_no_picture_and_leaves_no_file(self):
         self.answers[url("a")] = OSError("offline")
         self.assertIsNone(self.cache.load(url("a")))

@@ -55,6 +55,34 @@ class TabStripTest(unittest.TestCase):
 
 
 class ModelTest(unittest.TestCase):
+    def test_log_lines_set_steps_apart(self):
+        text = "\n==> One\n    did it\n\n==> Two\n==> Three\n    10%\r    50%\r    done\r\n"
+        self.assertEqual(ui_model.log_lines(text), [
+            ("One", True), ("    did it", False), ("", False), ("Two", True), ("", False), ("Three", True),
+            ("    done", False)])
+        # read in pieces, the blank line does not double or go missing
+        self.assertEqual(ui_model.log_lines("==> Four\n", "    done"), [("", False), ("Four", True)])
+        self.assertEqual(ui_model.log_lines("==> Four\n", ""), [("Four", True)])
+
+    def test_the_launch_details_are_left_out(self):
+        before, after = "==> Loading mods\n    1 mod(s)\n", "\n==> Starting the game\n      deep\n"
+        details = ("    Launch details (2026-12-23)\n      7thDroid:      v1\n        a = 1\n\n"
+                   "      FFNx.toml:     1 settings\n        b = 2\n")
+        self.assertEqual(ui_model.without_details(before + details + after),
+                         (before + "==> Starting the game\n      deep\n", False))
+        # read in pieces
+        cut = details.index("        a = 1")
+        head, rest = details[:cut], details[cut:]
+        self.assertEqual(ui_model.without_details(before + head), (before, True))
+        self.assertEqual(ui_model.without_details(rest, True), ("", True))
+        self.assertEqual(ui_model.without_details("    Finished.\n", True), ("    Finished.\n", False))
+
+    def test_the_launch_details_start_as_the_page_expects(self):
+        import launch_info
+        lines = ["    " + line for line in launch_info.render_text({"settings": {}, "ffnx_toml": ["a = 1"]})]
+        self.assertTrue(lines[0].startswith(ui_model.DETAILS_START))
+        self.assertTrue(all(line.startswith(ui_model.DETAILS_INDENT) for line in lines[1:]))
+
     def test_friendly_paths(self):
         self.assertEqual(ui_model.friendly_path("/root/Storage/Download/ff7/setup.exe"), "Downloads/ff7/setup.exe")
         self.assertEqual(ui_model.friendly_path("/root/Storage/Documents"), "Documents")
@@ -370,6 +398,10 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(self.ask(op="paths", title="Pick", kind="files", patterns=["*.iso"], filter="Discs",
                                   start=self.dir), "cancel")
         self.assertEqual(self.ask(op="progress_begin", title="Installing", log=os.path.join(self.dir, "none.log")), "ok")
+        task_log = os.path.join(self.dir, "task.log")
+        with open(task_log, "w", encoding="utf-8") as f:
+            f.write("\n==> Step one\n    Doing it\n")
+        self.assertEqual(self.ask(op="progress_begin", title="Installing", log=task_log), "ok")
         self.assertEqual(self.ask(op="progress", step="Step one", text="Doing it"), "ok")
         self.assertEqual(self.ask(op="question", text="Asked during the task", default="y"), "ok")
         self.assertEqual(self.ask(op="progress", step="Step two"), "ok")

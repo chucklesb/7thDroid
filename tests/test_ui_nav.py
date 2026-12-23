@@ -784,9 +784,20 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(self.history_keys(), ["menu/Manage"])
         self.assertNotIn("back", self.control_keys())
         self.press("cancel")
-        self.assertIn("Exit 7thDroid?", self.texts())
+        self.assertIn("Are you sure you want to exit 7thDroid?", self.texts())
         self.press("cancel")
         self.assert_page("menu/Manage")
+
+    def test_quit_asks_first(self):
+        self.tab("Play")
+        with mock.patch.object(self.app, "quit") as leave:
+            self.app.find_control([self.app.nav_root()], "Quit").clicked()
+            self.settle()
+            self.assertIn("Are you sure you want to exit 7thDroid?", self.texts())
+            leave.assert_not_called()
+            self.press("activate")  # Stay is selected
+            leave.assert_not_called()
+        self.assert_page("menu/Play")
 
     def test_a_page_that_fails_to_build_on_the_way_back_does_not_trap_b(self):
         self.open(self.app.show_profiles)
@@ -807,7 +818,7 @@ class NavigationTest(unittest.TestCase):
         self.assert_page("setup")
         self.assertEqual(self.history_keys(), ["setup"])
         self.press("cancel")
-        self.assertIn("Exit 7thDroid?", self.texts())
+        self.assertIn("Are you sure you want to exit 7thDroid?", self.texts())
         self.press("cancel")
         self.assert_page("setup")
 
@@ -1030,6 +1041,70 @@ class NavigationTest(unittest.TestCase):
         self.open(self.app.on_task_done, 12345, 1 << 8)
         self.finish_refresh()
         self.assertTrue(self.app.shop().settings.subscriptions[0].last_check)
+
+    # ---- mod updates ----------------------------------------------------------------------------
+
+    def refresh_with_update(self):
+        """Finish a refresh whose catalog has version 1.2 of the installed m01 (1.0)."""
+        self.finish_refresh(self.start_refresh())
+        if self.app.update_timer is not None:
+            self.addCleanup(lambda: self.app.update_timer and GLib.source_remove(self.app.update_timer))
+
+    def test_an_update_is_announced_once_and_stays_marked(self):
+        self.tab("Play")
+        selected = self.focus()
+        self.refresh_with_update()
+        self.assertEqual(self.app.toast["text"], "1 mod update available · see Installed mods")
+        self.assertEqual(self.focus(), selected)
+        self.app.hide_toast()
+        self.app.check_updates()
+        self.assertIsNone(self.app.toast)
+        self.tab("Play")
+        self.assertIn("Default · 12 installed · 1 update available", self.texts())
+        self.open(self.app.show_installed)
+        self.assertEqual([t for t in self.texts() if "update v" in t], ["v1.0 · Gameplay · update v1.2 available"])
+        self.open(self.app.show_mod, "m01")
+        self.assertIn("Update to v1.2", self.texts())
+        self.choose("install")
+        self.assertEqual([item.mod_id for item in self.queue().items()], ["m01"])
+        self.assertEqual(self.app.mod_updates(), {})
+        self.open(self.app.show_mod, "m01")
+        self.assertIn("Queued · View downloads", self.texts())
+
+    def test_a_toast_goes_away_by_itself(self):
+        with mock.patch.object(ui_gtk.Window, "TOAST_MS", 20):
+            self.app.show_toast("Hello")
+        self.pump_for(0.1)
+        self.assertIsNone(self.app.toast)
+
+    def test_an_automatic_update_is_queued_without_opening_the_catalogs(self):
+        self.app.shop().set_update_type("m01", "Install")
+        self.refresh_with_update()
+        self.assertEqual([item.mod_id for item in self.queue().items()], ["m01"])
+        self.assertIsNone(self.app.toast)
+
+    def test_an_ignored_update_is_not_mentioned(self):
+        self.app.shop().set_update_type("m01", "Ignore")
+        self.refresh_with_update()
+        self.assertIsNone(self.app.toast)
+        self.assertEqual(self.app.mod_updates(), {})
+        self.open(self.app.show_catalogs)
+        self.assertFalse([t for t in self.texts() if "update v" in t])
+
+    def test_an_update_waits_for_the_task_and_a_popup(self):
+        release = self.start_refresh()
+        with mock.patch.object(app.subprocess, "Popen", return_value=mock.Mock(pid=12345)), \
+                mock.patch.object(app.GLib, "child_watch_add"):
+            self.app.start_play(vanilla=True)
+        self.finish_refresh(release)
+        self.assertIsNone(self.app.toast)
+        self.open(self.app.on_task_done, 12345, 0)
+        self.app.alert("Hello", "A popup")
+        self.app._check_updates_again()
+        self.assertIsNone(self.app.toast)
+        self.app.close_popup()
+        self.assertFalse(self.app._check_updates_again())
+        self.assertIsNotNone(self.app.toast)
 
     # ---- preview pictures -----------------------------------------------------------------------
 

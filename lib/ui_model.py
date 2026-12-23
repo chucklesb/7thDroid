@@ -105,6 +105,47 @@ def log_excerpt(path, lines=LOG_EXCERPT_LINES, max_bytes=LOG_EXCERPT_BYTES):
     return "\n".join(rows), truncated
 
 
+STEP_MARK = "==> "  # step() in lib/common.sh
+
+
+# The launch log's snapshot for problem reports (render_text in lib/launch_info.py): this line, then over
+# 200 lines indented further than any other output.
+DETAILS_START = "    Launch details ("
+DETAILS_INDENT = " " * 6
+
+
+def without_details(text, inside=False):
+    """TEXT, whole lines of a task's log, without the launch details. INSIDE says whether it starts among
+    them; returns (the rest, whether it ends among them)."""
+    kept = []
+    for line in text.split("\n")[:-1]:
+        if line.startswith(DETAILS_START):
+            inside = True
+        elif not inside or (line.strip() and not line.startswith(DETAILS_INDENT)):
+            inside = False
+            kept.append(line + "\n")
+    return "".join(kept), inside
+
+
+def log_lines(text, last=None):
+    """Whole lines of a task's log as (line, is a step) for its page: a step loses its mark and gets one
+    blank line above it. Of a line redrawn with carriage returns only the final version counts. LAST is
+    the line shown before these, None at the top."""
+    shown = []
+    for raw in text.split("\n")[:-1]:
+        line = raw.rstrip("\r").rpartition("\r")[2].rstrip()
+        step = line.startswith(STEP_MARK)
+        if step:
+            line = line[len(STEP_MARK):]
+            if last:
+                shown.append(("", False))
+        elif not line and not last:
+            continue
+        shown.append((line, step))
+        last = line
+    return shown
+
+
 def tabs_fit(widths, spacing, available):
     """True when tab buttons WIDTHS wide, SPACING apart, fit in AVAILABLE pixels."""
     if not widths:

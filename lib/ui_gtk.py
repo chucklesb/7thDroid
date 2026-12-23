@@ -14,7 +14,7 @@ At start the window sends "ready" once it is up.
 Ops: question, entry, choose, paths, info, error, done, progress_begin, progress, progress_end,
 close. See handle_* below for each one's fields.
 
-The look follows DroidDeck's own pages: tab chips beside the title, upper-case section headers and
+The look follows DroidDeck's own pages: tab chips beside the logo, upper-case section headers and
 rows grouped into cards, in its dark or light colours. Touch comes first: big rows and buttons, a
 drag anywhere on a page scrolls it (a flick keeps coasting), and the layout follows the window's shape (landscape or
 portrait) and size (720p or native). Controllers: the D-pad or left stick moves the focus, A
@@ -62,10 +62,12 @@ import ui_icons  # noqa: E402
 import ui_keyboard  # noqa: E402
 import ui_scroll  # noqa: E402
 from manager import prefs  # noqa: E402
-from ui_model import (friendly_path, human_size, list_folder, log_excerpt, pill_badge, tab_label,  # noqa: E402
-                      tabs_fit)
+from ui_model import (friendly_path, human_size, list_folder, log_excerpt, log_lines, pill_badge,  # noqa: E402
+                      tab_label, tabs_fit, without_details)
 
 APP_NAME = "7thDroid"
+LOGO = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "7thdroid.png")
+LOGO_MARGIN = 6  # clear pixels around the 512 px picture
 
 # DroidDeck's Graphite (dark) and White (light) surfaces
 # (app/src/main/java/com/droiddeck/launcher/ui/Theme.kt), with the same blue accent in both.
@@ -88,7 +90,7 @@ LIGHT = {
 
 # Sizes at 720p; apply_scale multiplies them for the window's size.
 SIZES = {
-    "font": 21, "font_s": 18, "font_l": 24, "font_xl": 30, "title": 38, "chip_font": 20,
+    "font": 21, "font_s": 18, "font_l": 24, "font_xl": 30, "chip_font": 20,
     "section": 18, "pad": 20, "pad_s": 12, "radius": 20, "radius_s": 14, "touch": 58, "row": 62,
     "tab": 62, "tab_pad": 24, "tab_bar": 4, "tab_badge_pad": 8, "focus": 3, "scroll": 8,
     "switch_w": 76, "switch_h": 42, "knob": 30, "knob_gap": 5, "chip_w": 230, "ring": 52,
@@ -108,7 +110,6 @@ window, .root {{ background-color: {background}; color: {text}; font-size: {font
 label {{ color: {text}; }}
 .muted {{ color: {muted}; }}
 .header {{ padding: {pad_s}px 0; background-color: {background}; }}
-.app-title {{ font-weight: 700; font-size: {title}px; }}
 .app-version {{ color: {muted}; font-size: {font_s}px; }}
 .page-title {{ font-weight: 700; font-size: {font_xl}px; }}
 .error-title {{ color: {error}; }}
@@ -144,7 +145,6 @@ button.row:active {{ background-color: {surface_variant}; }}
 .info-row {{ padding: {pad_s}px {pad}px; min-height: {row}px; }}
 .row-title {{ font-weight: 600; }}
 .row-detail {{ color: {muted}; font-size: {font_s}px; }}
-button.flat-button {{ background-color: transparent; border-color: transparent; color: {muted}; }}
 .chevron {{ color: {muted}; font-size: {font_l}px; }}
 .switch {{ background-color: {surface_variant}; border: 1px solid {line2}; border-radius: 999px;
            min-width: {switch_w}px; min-height: {switch_h}px; }}
@@ -167,6 +167,8 @@ button.tab .tab-badge {{ background-color: {primary}; color: {on_primary}; borde
                          padding: 0 {tab_badge_pad}px; margin-left: {tab_badge_pad}px; font-size: {font_s}px; }}
 .scrim {{ background-color: rgba(0, 0, 0, 0.62); }}
 .popup {{ background-color: {surface}; border: 1px solid {line2}; border-radius: {radius}px; padding: {pad}px; }}
+.toast {{ background-color: {surface_variant}; border: 1px solid {primary}; border-radius: 999px;
+          padding: {pad_s}px {tab_pad}px; }}
 .popup .group {{ background-color: {background}; }}
 .progress-track {{ background-color: {line}; border-radius: 999px; }}
 .progress-segment {{ background-color: {primary}; border-radius: 999px; }}
@@ -210,7 +212,6 @@ textview, textview text {{ background-color: {surface}; color: {text}; }}
 .log text {{ font-family: monospace; font-size: {font_s}px; }}
 .pathbar {{ color: {muted}; font-size: {font_s}px; }}
 .step {{ font-size: {font_l}px; font-weight: 700; }}
-.recent {{ color: {muted}; font-size: {font_s}px; }}
 scrollbar slider {{ background-color: {line2}; min-width: {scroll}px; border-radius: 999px; }}
 """
 
@@ -426,7 +427,9 @@ class Window:
         self.badges_shown = {}
         self.tab_buttons = []
         self.tab_strip = None
-        self.title_holder = None
+        self.logo = None
+        self.logo_holder = None
+        self.toast = None
         self.fit_queued = False
         self.tab_pill = None
         self.tab_index = 0
@@ -437,9 +440,6 @@ class Window:
         self.dark = prefs.Prefs().get("dark_theme")
         self.progress = None
         self.progress_line = None
-        self.step_label = None
-        self.detail_label = None
-        self.recent_label = None
         # Controller navigation: where each page was left (by page key, for this run only), the
         # page on screen, the control last selected or pressed on it, and the column kept through
         # up/down moves.
@@ -470,8 +470,10 @@ class Window:
         self.root_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         header_area = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.header = styled(Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18), "header")
-        self.title = label(APP_NAME, "app-title", wrap=False)
-        self.title.set_valign(Gtk.Align.CENTER)
+        self.logo = Gtk.Image()
+        self.logo.set_valign(Gtk.Align.CENTER)
+        self.logo.get_accessible().set_name(APP_NAME)
+        self.load_logo()
         self.tab_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
         self.tab_box.set_valign(Gtk.Align.CENTER)
         # Chips that don't fit a narrow window can be reached with a sideways drag or LB/RB.
@@ -479,12 +481,12 @@ class Window:
         tab_scroller.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.NEVER)
         tab_scroller.set_propagate_natural_height(True)
         tab_scroller.add(self.tab_box)
-        # The title and the tab strip are hidden through their holders, never the widgets themselves: a
+        # The logo and the tab strip are hidden through their holders, never the widgets themselves: a
         # hidden widget reports no width, and the tabs are measured on every layout. The pill sits in the
         # header, not in the scroller, which would squeeze it.
-        self.title_holder = Gtk.Box()
-        self.title_holder.pack_start(self.title, False, False, 0)
-        self.header.pack_start(self.title_holder, False, False, 0)
+        self.logo_holder = Gtk.Box()
+        self.logo_holder.pack_start(self.logo, False, False, 0)
+        self.header.pack_start(self.logo_holder, False, False, 0)
         self.header.pack_start(tab_scroller, True, True, 0)
         self.pill_slot = Gtk.Box()
         self.pill_slot.set_valign(Gtk.Align.CENTER)
@@ -555,6 +557,18 @@ class Window:
     def px(self, value):
         return max(1, int(round(value * (self.scale or 1.0))))
 
+    def load_logo(self):
+        """7thDroid's icon in the header, as tall as the tabs and redrawn at each scale."""
+        size = self.px(SIZES["tab"]) + 2  # a tab's own height and its 1 px border on each side
+        try:
+            picture = GdkPixbuf.Pixbuf.new_from_file(LOGO)
+            # Without the picture's clear margin, which would leave the icon looking shorter than the tabs.
+            side = picture.get_width() - 2 * LOGO_MARGIN
+            picture = picture.new_subpixbuf(LOGO_MARGIN, LOGO_MARGIN, side, side)
+            self.logo.set_from_pixbuf(picture.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR))
+        except GLib.Error as e:
+            print("could not load %s: %s" % (LOGO, e.message), file=sys.stderr)
+
     def set_version_visible(self, visible):
         self.show_app_version = bool(visible)
         self.version.set_visible(self.show_app_version and bool(self.version.get_text()))
@@ -574,6 +588,8 @@ class Window:
         self.css.load_from_data(CSS.format(**values).encode("utf-8"))
         if self.progress_line is not None:
             self.progress_line.set_thickness(self.px(5))
+        if self.logo is not None:
+            self.load_logo()
         self.schedule_fit()  # the new style is in force by then, so the tabs measure true
 
     def schedule_fit(self):
@@ -634,25 +650,20 @@ class Window:
     def fit_tabs(self, width, side):
         """Choose how the header shows the tabs: side by side when they fit, else one pill.
 
-        The title makes way first (a narrow window). A strip that still does not fit collapses to a
-        pill naming the current tab, and the title comes back since the pill is small."""
+        The logo makes way first (a narrow window). A strip that still does not fit collapses to a
+        pill naming the current tab, and the logo comes back since the pill is small."""
         if not self.tabs:
-            self.title_holder.set_visible(True)
+            self.logo_holder.set_visible(True)
             return
         widths = [button.get_preferred_width()[1] for button in self.tab_buttons]
         room = width - 2 * side
         if self.version.get_visible():
             room -= self.version.get_preferred_width()[1] + self.px(self.HEADER_SPACING)
-        title = self.title.get_preferred_width()[1] + self.px(self.HEADER_SPACING)
-        title_wanted = width >= self.px(820)
+        logo = self.logo.get_preferred_width()[1] + self.px(self.HEADER_SPACING)
         spacing = self.px(self.TAB_SPACING)
-        if tabs_fit(widths, spacing, room - (title if title_wanted else 0)):
-            collapsed, title_shown = False, title_wanted
-        elif title_wanted and tabs_fit(widths, spacing, room):
-            collapsed, title_shown = False, False
-        else:
-            collapsed, title_shown = True, True
-        self.title_holder.set_visible(title_shown)
+        beside_logo = tabs_fit(widths, spacing, room - logo)
+        collapsed = not tabs_fit(widths, spacing, room)
+        self.logo_holder.set_visible(beside_logo or collapsed)
         self.tab_scroller.set_visible(not collapsed)
         self.pill_slot.set_visible(collapsed)
 
@@ -1361,6 +1372,35 @@ class Window:
         else:
             self.win.set_focus(None)
 
+    TOAST_MS = 5000
+
+    def show_toast(self, text):
+        """TEXT over the bottom of the window for a few seconds. It never takes the selection, and
+        touches go through it to the page."""
+        self.hide_toast()
+        toast = styled(Gtk.Box(), "toast")
+        toast.pack_start(label(text, "row-title", wrap=False), False, False, 0)
+        toast.set_halign(Gtk.Align.CENTER)
+        toast.set_valign(Gtk.Align.END)
+        toast.set_margin_bottom(self.px(24))
+        self.overlay.add_overlay(toast)
+        self.overlay.set_overlay_pass_through(toast, True)
+        toast.show_all()
+        self.toast = {"widget": toast, "text": text,
+                      "timer": GLib.timeout_add(self.TOAST_MS, self._toast_done)}
+
+    def _toast_done(self):
+        self.toast["timer"] = None  # this source ends with the call
+        self.hide_toast()
+        return False
+
+    def hide_toast(self):
+        toast, self.toast = self.toast, None
+        if toast is not None:
+            if toast["timer"] is not None:
+                GLib.source_remove(toast["timer"])
+            destroy_widget(toast["widget"])
+
     def close_popup(self, restore=True):
         """Close the popup; RESTORE selects its origin again at the page's old scroll position."""
         if self.popup is None:
@@ -1389,7 +1429,7 @@ class Window:
              activity=False, key=None, badges=None, reopen=None, alive=None):
         """Replace the page; TABS are names in the header, ON_TAB(index) switches them.
 
-        TITLE only names the window in the task switcher; the header keeps the app name.
+        TITLE only names the window in the task switcher; the header keeps the logo.
         ACTIVITY shows the blue line under the tabs while a task or loading page is working.
         BADGES maps a tab name to a small text drawn on it (see set_tabs).
         KEY names the page for the memory: coming back to it selects the same control at the same
@@ -2172,7 +2212,7 @@ class Window:
         self.on_cancel = None
         self.channel.send(status if value is None else "%s %s" % (status, b64(value)))
         if self.progress is not None:
-            self.render_progress(self.progress["tab"])  # a question asked during a task: back to it
+            self.render_progress()  # a question asked during a task: back to it
         else:
             self.show(self.waiting_page())
 
@@ -2190,8 +2230,6 @@ class Window:
         if method is None:
             self.channel.send("error unknown op %s" % op)
             return
-        if op not in ("progress", "progress_end", "close", "progress_begin", "game") and self.progress is not None:
-            self.hide_progress()  # the page this op shows covers the progress page until it is answered
         try:
             method(request)
         except Exception as e:  # a broken page must not hang the script waiting for its reply
@@ -2248,7 +2286,7 @@ class Window:
         rows = [self.row(option, lambda i=i: self.answer("ok", str(i)))
                 for i, option in enumerate(request.get("options", []))]
         question = label(request.get("text", ""), "page-title")
-        cancel = styled(self.button("Cancel", lambda: self.answer("cancel")), "flat-button")
+        cancel = self.button("Cancel", lambda: self.answer("cancel"))
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.column(question, *rows), True, True, 0)
         page.pack_start(self.column(self.buttons(cancel), scroll=False), False, False, 0)
@@ -2388,72 +2426,37 @@ class Window:
     # ---- progress -----------------------------------------------------------------------------
 
     def handle_progress_begin(self, request):
-        """title, log (a file to show live on the Log tab). Reply ok at once."""
+        """title, log (the file the page shows live). Reply ok at once."""
         self.stop_progress()
         self.progress = {"title": request.get("title") or "Working", "log": request.get("log"),
-                         "step": "Starting…", "text": "", "recent": [], "offset": 0, "timer": None, "view": None,
-                         "tab": 0, "shown": False}
-        self.render_progress(0)
+                         "page": None, "timer": None}
+        self.render_progress()
         self.channel.send("ok")
 
-    def handle_progress(self, request):
-        """step: what the task is doing; text: the latest line about it, if any. Reply ok."""
-        progress = self.progress
-        if progress is not None:
-            step = request.get("step") or progress["step"]
-            text = request.get("text", "")
-            if text.rstrip(".…") == step.rstrip(".…"):
-                text = ""
-            if progress["text"]:
-                progress["recent"] = (progress["recent"] + [progress["text"]])[-6:]
-            progress["step"], progress["text"] = step, text
-            if progress["shown"] and progress["tab"] == 0:
-                self.step_label.set_text(step)
-                self.detail_label.set_text(text)
-                self.recent_label.set_text("\n".join(reversed(progress["recent"])))
+    def handle_progress(self, _request):
+        """The task wrote a line (step and text say which); it is in the log. Reply ok."""
+        self.tail_log()
         self.channel.send("ok")
 
     def handle_progress_end(self, _request):
         """The task's work is over; its page stays until the next one replaces it."""
+        self.tail_log()
         self.set_activity(False)
         self.stop_progress()
         self.channel.send("ok")
 
-    def hide_progress(self):
-        progress = self.progress
-        progress["shown"] = False
-        if progress.get("timer"):
-            GLib.source_remove(progress["timer"])
-            progress["timer"] = None
-        self.step_label = self.detail_label = self.recent_label = None
-
     def stop_progress(self):
-        if self.progress and self.progress.get("timer"):
+        if self.progress and self.progress["timer"]:
             GLib.source_remove(self.progress["timer"])
         self.progress = None
-        self.step_label = self.detail_label = self.recent_label = None
 
-    def render_progress(self, position):
+    def render_progress(self):
+        """The running task's page: what it is, and its log filling the rest."""
         progress = self.progress
-        progress["tab"] = position
-        progress["shown"] = True
-        if progress.get("timer"):
-            GLib.source_remove(progress["timer"])
-            progress["timer"] = None
-        heading = label(progress["title"], "page-title")
-        if position == 0:
-            self.step_label = label(progress["step"], "step")
-            self.detail_label = label(progress["text"])
-            self.recent_label = label("\n".join(reversed(progress["recent"])), "recent")
-            body = self.column(heading, self.step_label, self.detail_label, self.recent_label)
-        else:
-            view, scroller, box = self.text_view("")
-            progress["view"] = (view, scroller)
-            progress["offset"] = 0
-            body = self.column(heading, box, scroll=False, expand_last=True)
-            self.page_scroller = scroller
-            self.tail_log()
-            progress["timer"] = GLib.timeout_add(1000, self.tail_log)
+        view, scroller, box = self.text_view("")
+        view.get_buffer().create_tag("step", weight=Pango.Weight.BOLD)
+        body = self.column(label(progress["title"], "page-title"), box, scroll=False, expand_last=True)
+        self.page_scroller = scroller
         # A task the app started can be stopped; while it is stopping there is nothing more to press.
         text = "" if self.cancelling else self.task_cancel_label()
         cancel = self.button(text, self.request_cancel) if text else None
@@ -2464,8 +2467,33 @@ class Window:
         else:
             page = body
         self.on_cancel = self.request_cancel if cancel is not None else None
-        self.show(page, tabs=["Progress", "Log"], tab_index=position, on_tab=self.render_progress,
-                  title=progress["title"], activity=True)
+        progress.update(page=page, view=view, offset=0, last=None, in_details=False)
+        self._stay_at_end(scroller.get_vadjustment())
+        self.show(page, title=progress["title"], activity=True)
+        self.follow_log()
+
+    @staticmethod
+    def _stay_at_end(adjustment):
+        """Keep the newest line in view as text is added, unless the user has scrolled up from it."""
+        state = {"follow": True, "value": 0.0}
+
+        def end():
+            return adjustment.get_upper() - adjustment.get_page_size()
+
+        def grown(_adjustment):
+            if state["follow"]:
+                adjustment.set_value(end())
+
+        def moved(_adjustment):
+            value = adjustment.get_value()
+            if value >= end() - 4:
+                state["follow"] = True
+            elif value < state["value"]:
+                state["follow"] = False
+            state["value"] = value
+
+        adjustment.connect("changed", grown)
+        adjustment.connect("value-changed", moved)
 
     def task_cancel_label(self):
         """The Cancel control's label on the waiting and progress pages; empty when there is no task."""
@@ -2474,41 +2502,67 @@ class Window:
     def request_cancel(self):
         """Cancel was chosen for the running task; the app asks first and then stops it."""
 
-    def tail_log(self):
+    LOG_POLL_MS = 200
+    LOG_READ_MAX = 65536  # more than this at once (a finished game's output): only the end is shown
+
+    def follow_log(self):
+        """Show the running task's log from here on, as it is written."""
         progress = self.progress
-        if progress is None or not progress["shown"] or progress["tab"] != 1 or not progress.get("log"):
+        if progress is not None and progress["timer"] is None and self.tail_log():
+            progress["timer"] = GLib.timeout_add(self.LOG_POLL_MS, self._poll_log)
+
+    def _poll_log(self):
+        if self.tail_log():
+            return True
+        if self.progress is not None:
+            self.progress["timer"] = None
+        return False
+
+    def tail_log(self):
+        """Add the log's new lines to the task's page, all but the launch details, which only the file
+        needs; False when there is no page to keep up."""
+        progress = self.progress
+        if progress is None or not progress["log"] or self.pad_gate == "game" \
+                or self.stack.get_visible_child() is not progress["page"]:
             return False
-        view, scroller = progress["view"]
         try:
             with open(progress["log"], "rb") as f:
-                f.seek(0, os.SEEK_END)
-                end = f.tell()
-                start = progress["offset"] or max(0, end - 262144)
+                end = f.seek(0, os.SEEK_END)
+                start = max(progress["offset"], end - self.LOG_READ_MAX)
                 f.seek(start)
-                data = f.read()
-                progress["offset"] = f.tell()
+                data = f.read(end - start)
         except OSError:
             return True
-        if data:
-            adjustment = scroller.get_vadjustment()
-            at_bottom = adjustment.get_value() >= adjustment.get_upper() - adjustment.get_page_size() - 4
-            text = data.decode("utf-8", "replace")
-            buffer = view.get_buffer()
-            buffer.insert(buffer.get_end_iter(), text)
-            if at_bottom:
-                GLib.idle_add(lambda: (adjustment.set_value(adjustment.get_upper()), False)[1])
+        if start > progress["offset"]:
+            data = data[data.find(b"\n") + 1:]  # the rest of a line that was cut
+            start = end - len(data)
+        data = data[:data.rfind(b"\n") + 1]  # a line still being written waits for its end
+        progress["offset"] = start + len(data)
+        buffer = progress["view"].get_buffer()
+        text, progress["in_details"] = without_details(data.decode("utf-8", "replace"), progress["in_details"])
+        for text, is_step in log_lines(text, progress["last"]):
+            if progress["last"] is not None:
+                buffer.insert(buffer.get_end_iter(), "\n")
+            if is_step:
+                buffer.insert_with_tags_by_name(buffer.get_end_iter(), text, "step")
+            else:
+                buffer.insert(buffer.get_end_iter(), text)
+            progress["last"] = text
         return True
 
     def handle_game(self, request):
         """running: the task is starting the game, or the game has exited. Reply ok.
 
         Controllers are read from evdev, which delivers their events whichever window is in front, so
-        without this every press in the game would also drive this window.
+        without this every press in the game would also drive this window. The log is left alone too:
+        Wine can write a lot to it, and showing that behind the game would only take time from it.
         """
         if request.get("running"):
+            self.tail_log()
             self.pad_gate = "game"
         else:
             self.release_pad_after_game()
+            self.follow_log()
         self.channel.send("ok")
 
     def handle_close(self, _request):

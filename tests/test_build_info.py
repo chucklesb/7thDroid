@@ -47,6 +47,17 @@ class BuildInfoTest(unittest.TestCase):
                 mock.patch.dict(os.environ, {"SEVENTHDROID_BUILD_COMMIT": ""}):
             self.assertEqual(build_info.version_text(d), "")
 
+    def test_only_a_release_without_a_dash_is_stable(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertFalse(build_info.is_stable_release(d))
+            write(os.path.join(d, "VERSION"), "1.2.3\n")
+            self.assertTrue(build_info.is_stable_release(d))
+            write(os.path.join(d, "VERSION"), "1.2.3-beta.1\n")
+            self.assertFalse(build_info.is_stable_release(d))
+            write(os.path.join(d, "VERSION"), "1.2.3\n")
+            write(os.path.join(d, ".git", "HEAD"), "abc\n")
+            self.assertFalse(build_info.is_stable_release(d))
+
 
 if __name__ == "__main__":
     unittest.main()
