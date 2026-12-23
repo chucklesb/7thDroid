@@ -144,7 +144,6 @@ button.row:active {{ background-color: {surface_variant}; }}
 .info-row {{ padding: {pad_s}px {pad}px; min-height: {row}px; }}
 .row-title {{ font-weight: 600; }}
 .row-detail {{ color: {muted}; font-size: {font_s}px; }}
-button.flat-button {{ background-color: transparent; border-color: transparent; color: {muted}; }}
 .chevron {{ color: {muted}; font-size: {font_l}px; }}
 .switch {{ background-color: {surface_variant}; border: 1px solid {line2}; border-radius: 999px;
            min-width: {switch_w}px; min-height: {switch_h}px; }}
@@ -2256,7 +2255,7 @@ class Window:
         rows = [self.row(option, lambda i=i: self.answer("ok", str(i)))
                 for i, option in enumerate(request.get("options", []))]
         question = label(request.get("text", ""), "page-title")
-        cancel = styled(self.button("Cancel", lambda: self.answer("cancel")), "flat-button")
+        cancel = self.button("Cancel", lambda: self.answer("cancel"))
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.column(question, *rows), True, True, 0)
         page.pack_start(self.column(self.buttons(cancel), scroll=False), False, False, 0)

@@ -784,9 +784,20 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(self.history_keys(), ["menu/Manage"])
         self.assertNotIn("back", self.control_keys())
         self.press("cancel")
-        self.assertIn("Exit 7thDroid?", self.texts())
+        self.assertIn("Are you sure you want to exit 7thDroid?", self.texts())
         self.press("cancel")
         self.assert_page("menu/Manage")
+
+    def test_quit_asks_first(self):
+        self.tab("Play")
+        with mock.patch.object(self.app, "quit") as leave:
+            self.app.find_control([self.app.nav_root()], "Quit").clicked()
+            self.settle()
+            self.assertIn("Are you sure you want to exit 7thDroid?", self.texts())
+            leave.assert_not_called()
+            self.press("activate")  # Stay is selected
+            leave.assert_not_called()
+        self.assert_page("menu/Play")
 
     def test_a_page_that_fails_to_build_on_the_way_back_does_not_trap_b(self):
         self.open(self.app.show_profiles)
@@ -807,7 +818,7 @@ class NavigationTest(unittest.TestCase):
         self.assert_page("setup")
         self.assertEqual(self.history_keys(), ["setup"])
         self.press("cancel")
-        self.assertIn("Exit 7thDroid?", self.texts())
+        self.assertIn("Are you sure you want to exit 7thDroid?", self.texts())
         self.press("cancel")
         self.assert_page("setup")
 

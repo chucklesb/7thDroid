@@ -71,8 +71,8 @@ top of a page and then **A**, to open the list of tabs with a check on the curre
 tabs either way. Touch works throughout: drag anywhere on a page to scroll it (a flick
 keeps it coasting; touch it to stop) and tap a row to open it. With a controller, the D-pad or left
 stick moves between items, **A** selects, **B** cancels or goes back, **LB/RB** or **L2/R2** switch
-tabs, and the right stick scrolls. **B** on a tab asks
-before exiting. While FINAL FANTASY VII runs the controller belongs to the game: 7thDroid ignores it
+tabs, and the right stick scrolls. **B** on a tab, or
+**Quit** on the Play tab, asks before exiting. While FINAL FANTASY VII runs the controller belongs to the game: 7thDroid ignores it
 until the game has exited and every button and stick is released. The window follows the session's shape,
 landscape or portrait, at any resolution.
 

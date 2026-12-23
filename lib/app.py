@@ -377,8 +377,7 @@ class App(ui_gtk.Window):
         leave = self.button("Exit 7thDroid", self.quit, primary=True)
         stay = self.button("Stay", self.go_back)
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        lines = [label("Exit 7thDroid?", "page-title"),
-                 label("Saves and mods are kept; only the window closes.", "muted")]
+        lines = [label("Are you sure you want to exit 7thDroid?", "page-title")]
         queue = self.queue()
         if queue is not None and queue.active():
             lines.append(label("Downloads in progress pause and continue next time.", "muted"))
@@ -497,7 +496,7 @@ class App(ui_gtk.Window):
         if not self.status.get("installed"):
             primary = self.button("Install FINAL FANTASY VII", self.setup_install_game, primary=True)
             content.append(self.buttons(primary))
-            content.append(self.buttons(self.button("Quit", self.quit)))
+            content.append(self.buttons(self.button("Quit", self.confirm_quit)))
         elif not required_done:
             key = next((step["key"] for step in steps
                         if not step["done"] and not step["optional"]), "")
@@ -645,7 +644,7 @@ class App(ui_gtk.Window):
         return self.hero("✓", "Ready to play", " · ".join(detail))
 
     def quit_button(self, keep):
-        return keep("Quit", styled(self.button("Quit", self.quit), "flat-button"))
+        return keep("Quit", self.button("Quit", self.confirm_quit))
 
     def tab_install(self, keep):
         install_button = keep("Install", self.button(
