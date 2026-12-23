@@ -6,7 +6,9 @@ the only key: a picture replaced upstream at the same URL stays as it was cached
 
 import hashlib
 import os
+import re
 import threading
+import urllib.parse
 import urllib.request
 
 from . import paths
@@ -18,10 +20,28 @@ MAX_BYTES = 16 * 1024 * 1024
 TIMEOUT = 20
 
 
+# Where Imgur sends a request for a picture it no longer has.
+IMGUR_REMOVED = "https://i.imgur.com/removed.png"
+
+
+def picture_url(url):
+    """URL, or for the Imgur page of one picture (which some catalogs give) the picture itself. Imgur
+    answers with the picture's real format whatever the extension. An album's address does not name one."""
+    parts = urllib.parse.urlsplit(url)
+    if (parts.hostname or "").lower() in ("imgur.com", "www.imgur.com", "m.imgur.com"):
+        page = re.fullmatch(r"/([A-Za-z0-9]{5,8})(\.[A-Za-z0-9]+)?/?", parts.path)
+        if page:
+            return "https://i.imgur.com/%s.png" % page.group(1)
+    return url
+
+
 def fetch(url, timeout=TIMEOUT):
-    """The file at URL; raises ValueError for one over MAX_BYTES, without reading the rest."""
-    request = urllib.request.Request(encode_url(url), headers={"User-Agent": USER_AGENT})
+    """The picture at URL; raises ValueError for one over MAX_BYTES, without reading the rest, and for
+    one that Imgur has removed."""
+    request = urllib.request.Request(encode_url(picture_url(url)), headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=timeout) as response:
+        if response.geturl() == IMGUR_REMOVED:
+            raise ValueError("Imgur has removed the picture")
         data = response.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise ValueError("the picture is over %d bytes" % MAX_BYTES)
