@@ -175,7 +175,7 @@ Without `SEVENTHDROID_LOGS_DIR` and `SEVENTHDROID_BACKUP_DIR`, Save logs and Bac
 `Documents` folder even from a scratch home.
 
 - Controller: `$CTL input pad up|down|left|right` moves the selection, `a` selects, `lb`/`rb` switch tabs
-  (app: Play / Manage / Settings / Logs; tasks: Progress / Log), `input stick right 0 1 --hold 600`
+  (Play / Downloads / Manage / Settings / Logs; a running task has none), `input stick right 0 1 --hold 600`
   scrolls down. B goes back, and asks before exiting on a tab. The pad is DroidDeck's virtual "Xbox 360
   Controller", read from `/dev/input`. `input gamepad` (a uinput pad on the Android side) does not
   reach the app.
