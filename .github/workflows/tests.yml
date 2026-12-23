@@ -2,6 +2,9 @@ name: Tests
 
 # Lints the shell scripts and runs the unit, installer and mod loader tests as parallel jobs.
 #
+# Every job runs in the flake's dev shell with the runner's environment left out, so the tools and their
+# versions are the same as on a developer's machine and nothing is installed with apt.
+#
 # A push to master runs them in the background; nothing is published. release.yml calls this workflow
 # for pull requests, tags and manual runs. A manual run on a branch other than master (a canary build)
 # passes skip_if_passed, so it skips the tests when the same content already passed: the marker is a
@@ -56,7 +59,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - run: shellcheck -x 7thdroid.sh packaging/AppRun tests/test_install.sh tests/install/*.sh tests/stubs/droiddeck-proton-run tests/stubs/innoextract && shellcheck -s sh packaging/build-appimage.sh
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - run: nix develop . --ignore-environment -k HOME -c sh -c 'shellcheck -x 7thdroid.sh packaging/AppRun tests/test_install.sh tests/install/*.sh tests/stubs/droiddeck-proton-run tests/stubs/innoextract && shellcheck -s sh packaging/build-appimage.sh'
 
   unit:
     needs: gate
@@ -69,10 +73,9 @@ jobs:
           repository: Droid-Deck/DroidDeck
           path: droiddeck
           sparse-checkout: tools/linuxfs/overlay/usr/local/bin
-      # GTK 3 for Python and a virtual display, so the window's own tests run too.
-      - name: Install GTK 3 for Python
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-3.0 xvfb
-      - run: DROIDDECK_SRC=$PWD/droiddeck xvfb-run -a /usr/bin/python3 -m unittest discover -s tests -v
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      # The dev shell has GTK 3 for Python and a virtual display, so the window's own tests run too.
+      - run: DROIDDECK_SRC=$PWD/droiddeck nix develop . --ignore-environment -k HOME -k DROIDDECK_SRC -c sh -c 'xvfb-run -a python3 -m unittest discover -s tests -v'
 
   installer:
     needs: gate
@@ -85,7 +88,8 @@ jobs:
           repository: Droid-Deck/DroidDeck
           path: droiddeck
           sparse-checkout: tools/linuxfs/overlay/usr/local/bin
-      - run: DROIDDECK_SRC=$PWD/droiddeck bash tests/test_install.sh
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - run: DROIDDECK_SRC=$PWD/droiddeck nix develop . --ignore-environment -k HOME -k DROIDDECK_SRC -c bash tests/test_install.sh
 
   # The mod loader's portable core, under the address and undefined-behaviour sanitizers, and its .iro
   # reader compared with the manager's (lib/manager/iro.py).
@@ -95,7 +99,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - run: make -C loader test iro-check
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - run: nix develop . --ignore-environment -k HOME -c make -C loader test iro-check
 
   # The one result that callers wait for. A skipped test job (the marker was found) counts as
   # passing; a failed or cancelled one, or a failed gate that was not recovered, does not.
