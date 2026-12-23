@@ -43,7 +43,7 @@ check "the exit status is shown" grep -q 'The game has exited (status 0). Cleani
 check "the end says finished" bash -c "tail -n 1 '$T/play.log' | grep -qx '    Finished\.'"
 check "FFNx installed" test -f "$WD/FFNx_steam_api.dll"
 check "the game started" grep -q $'^waitforexitandrun\t'"${CD##*/}"$'\tff7_en.exe' "$STUB_LOG"
-check "Vulkan in place of Auto" grep -q '^renderer_backend = 5' "$WD/FFNx.toml"
+check "the renderer is Vulkan" grep -q '^renderer_backend = 5' "$WD/FFNx.toml"
 check "the game starts message is not doubled" bash -c "! grep -q 'Starting FINAL FANTASY VII' '$T/play.log'"
 # an active mod: Play with mods loads the loader, Play without mods does not
 mkdir -p "$T/mod/direct" "$CD/pfx/drive_c/7thDroid/Resources"

@@ -267,10 +267,10 @@ class NavigationTest(unittest.TestCase):
 
     def test_a_choice_popup_opens_and_closes(self):
         self.tab("Settings")
-        self.go_to("renderer_backend")
+        self.go_to("internal_resolution_scale")
         self.press("activate")
         self.assertIsNotNone(self.app.popup)
-        self.press("down", "activate")  # pick another graphics API
+        self.press("down", "activate")  # pick another scale
         self.assertIsNone(self.app.popup)
         self.press("activate")
         self.assertIsNotNone(self.app.popup)

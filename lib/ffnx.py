@@ -13,11 +13,11 @@ FFNx.toml. DRIVE_C is the prefix's drive_c; other drive letters go through the p
 generate - writes FOLDER's FFNx.toml from scratch, just before a launch. The old file is never read:
   a value left in it (by a mod's flags, an interrupted launch, a hand edit) cannot carry over. It is
   built from FFNx's shipped FFNx.toml (FFNx.toml.7thdroid-default, saved by install, or the bundled
-  copy), then every FFNx setting 7thDroid shows (lib/manager/prefs.py) and the window size for the
-  game's screen (lib/screen.py), the Auto renderer as Vulkan,
+  copy), then every FFNx setting 7thDroid shows or fixes, such as the Vulkan renderer
+  (lib/manager/prefs.py), the window size for the game's screen (lib/screen.py),
   enable_steam_achievements (on only when STEAM is 1, that is, 7thDroid runs under Steam), the music
   folder of a 1998 install (VERSION Original98), and last the JSON object of the active mods' FFNx
-  keys. Only keys the template has are changed. Exits 3 when no template is available.
+  keys, except the fixed ones. Only keys the template has are changed. Exits 3 when no template is available.
 exists - only checks for that FFNx.toml (exit 0, or 3).
 driver - prints FOLDER, STATE and ASSET_PREFIX, tab-separated. STATE is none (no FFNx yet),
   old (no FFNx_steam_api.dll: FFNx 1.24 or older, which the mod loader cannot work with),
@@ -38,7 +38,6 @@ import sys
 import zipfile
 import xml.etree.ElementTree as ET
 
-LINE = re.compile(r"^(\s*)([A-Za-z0-9_]+)(\s*=\s*)([^#\r\n]*?)(\s*(?:#[^\r\n]*)?)(\r?\n?)$")
 KEY = re.compile(r"^(\s*)([A-Za-z0-9_]+)(\s*=\s*)(.*?)(\r?\n?)$", re.S)
 STEAM_API = "FFNx_steam_api.dll"
 DEFAULT_TOML = "FFNx.toml.7thdroid-default"
@@ -79,16 +78,7 @@ def update(text, steam, wanted=None):
     """TEXT (an FFNx.toml) with WANTED applied and the launch's Steam setting."""
     values = dict(wanted or {})
     values["enable_steam_achievements"] = "true" if steam else "false"
-    text, _applied = set_values(text, values)
-    out = []
-    for line in text.splitlines(keepends=True):
-        match = LINE.match(line)
-        # Auto picks Direct3D 12, which crashes on this stack; Vulkan works.
-        if match and match.group(2) == "renderer_backend" and match.group(4) == "0":
-            indent, key, eq, _value, comment, end = match.groups()
-            line = indent + key + eq + "5" + comment + end
-        out.append(line)
-    return "".join(out)
+    return set_values(text, values)[0]
 
 
 def split_value(rest):
@@ -222,7 +212,11 @@ def generate(folder, steam, version, flags_file=None, screen=None):
     text = update(text, steam, wanted)
     if flags_file:
         with open(flags_file, encoding="utf-8") as f:
-            text, _applied = set_values(text, json.load(f))
+            flags = json.load(f)
+        ignored = sorted(set(flags) & set(prefs.FFNX_FIXED))
+        if ignored:
+            print("Ignored the mods' FFNx settings that 7thDroid fixes: %s" % ", ".join(ignored))
+        text, _applied = set_values(text, {key: value for key, value in flags.items() if key not in ignored})
     write(os.path.join(folder, "FFNx.toml"), text)
     return 0
 

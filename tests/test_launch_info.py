@@ -181,13 +181,13 @@ class CollectTests(unittest.TestCase):
 
     def test_settings_report_marks_what_differs_from_the_defaults(self):
         from manager import prefs
-        prefs.Prefs().set("show_fps", True)
+        prefs.Prefs().set("enable_vsync", True)
         data = self.collect()
-        self.assertFalse(data["settings"]["show_fps"]["default"])
-        self.assertTrue(data["settings"]["enable_vsync"]["default"])
+        self.assertFalse(data["settings"]["enable_vsync"]["default"])
+        self.assertTrue(data["settings"]["enable_lighting"]["default"])
         lines = launch_info.render_text(data)
-        self.assertIn("    show_fps = True  *", lines)
-        self.assertIn("    enable_vsync = False", lines)  # every setting is listed, changed or not
+        self.assertIn("    enable_vsync = True  *", lines)
+        self.assertIn("    enable_lighting = False", lines)  # every setting is listed, changed or not
         listed = [l for l in lines if l.startswith("    ") and " = " in l and "=" not in l.split(" = ")[0]
                   and l.split(" = ")[0].strip() in data["settings"]]
         self.assertEqual(len(listed), len(data["settings"]))

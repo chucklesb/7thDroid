@@ -16,7 +16,7 @@ SCENARIO.json is a list of steps, each [INPUT, EXPECT] (EXPECT may be omitted or
             or "wait:MS"
             or "shot:NAME": a screenshot (Android's screencap) to SHOTS/NAME.png on the device
     EXPECT  fields the step's last trace line must have, for example
-            {"page": "menu/Settings", "focus": "renderer_backend", "popup": false}
+            {"page": "menu/Settings", "focus": "internal_resolution_scale", "popup": false}
             "scroll": ">0", "<N", ">N" and "=N" compare numbers; "@N" is step N's value (from 0),
             so a scenario can check that a place came back exactly.
 

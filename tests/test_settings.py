@@ -117,12 +117,20 @@ class PrefsTest(unittest.TestCase):
     def test_window_mode_and_resolution_from_an_older_file_are_ignored(self):
         os.makedirs(os.path.dirname(self.path))
         with open(self.path, "w", encoding="utf-8") as f:
-            f.write('{"window_mode": "fullscreen", "resolution": "1920x1080", "show_fps": true}')
+            f.write('{"window_mode": "fullscreen", "resolution": "1920x1080", "enable_vsync": true}')
         stored = prefs.Prefs(self.path)
         values = stored.ffnx_values((1280, 720))
         self.assertEqual((values["fullscreen"], values["borderless"]), ("false", "false"))
         self.assertEqual((values["window_size_x"], values["window_size_y"]), (960, 720))
-        self.assertEqual(values["show_fps"], "true")  # the rest of the file still counts
+        self.assertEqual(values["enable_vsync"], "true")  # the rest of the file still counts
+
+    def test_a_renderer_or_overlay_from_an_older_file_is_ignored(self):
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write('{"renderer_backend": 3, "show_fps": true, "show_stats": true, "show_version": true, '
+                    '"show_renderer_backend": true}')
+        values = prefs.Prefs(self.path).ffnx_values()
+        self.assertEqual({key: values[key] for key in prefs.FFNX_FIXED}, prefs.FFNX_FIXED)
 
     def test_app_version_is_shown_by_default_and_can_be_hidden(self):
         stored = prefs.Prefs(self.path)
@@ -152,14 +160,14 @@ class PrefsTest(unittest.TestCase):
                           "trace_files", "trace_loaders", "trace_gamepad"})
 
     def test_ffnx_toml_takes_the_values_and_keeps_its_layout(self):
-        text = ('# driver\r\nrenderer_backend = 0 # api\r\nshow_fps = false\r\n'
+        text = ('# driver\r\nrenderer_backend = 0 # api\r\nenable_vsync = false\r\n'
                 'enable_steam_achievements = false\r\nuntouched = "x"\r\n')
         wanted = prefs.Prefs(self.path).ffnx_values()
-        wanted["show_fps"] = "true"
+        wanted["enable_vsync"] = "true"
         out = ffnx.update(text, True, wanted)
-        # Auto renderer becomes Vulkan; comments and line endings stay.
+        # The renderer is Vulkan; comments and line endings stay.
         self.assertIn("renderer_backend = 5 # api\r\n", out)
-        self.assertIn("show_fps = true\r\n", out)
+        self.assertIn("enable_vsync = true\r\n", out)
         self.assertIn("enable_steam_achievements = true\r\n", out)
         self.assertIn('untouched = "x"\r\n', out)
         self.assertNotIn("window_size_x", out)
@@ -168,7 +176,7 @@ class PrefsTest(unittest.TestCase):
 class GenerateTest(unittest.TestCase):
     """FFNx.toml is written from the template each time and never read back."""
 
-    TEMPLATE = ('# driver\r\nrenderer_backend = 0 # api\r\nshow_fps = false\r\n'
+    TEMPLATE = ('# driver\r\nrenderer_backend = 0 # api\r\nenable_vsync = false\r\n'
                 'enable_steam_achievements = false\r\nff7_fps_limiter = 1\r\n'
                 'external_music_path = ""\r\nuse_external_music = false\r\n')
 
@@ -211,7 +219,7 @@ class GenerateTest(unittest.TestCase):
     def test_the_toml_is_written_even_when_there_is_none_yet(self):
         self.put(self.default, self.TEMPLATE)
         self.assertEqual(ffnx.generate(self.folder, False, "SteamReRelease"), 0)
-        # Auto renderer is Vulkan; the template's comments and line endings stay.
+        # The renderer is Vulkan; the template's comments and line endings stay.
         self.assertIn("renderer_backend = 5 # api\r\n", self.text())
         self.assertTrue(self.text().startswith("# driver\r\n"))
 
@@ -224,6 +232,13 @@ class GenerateTest(unittest.TestCase):
         self.assertIn("borderless = false\r\n", text)
         self.assertIn("window_size_x = 1080\r\n", text)
         self.assertIn("window_size_y = 810\r\n", text)
+
+    def test_a_mod_cannot_change_the_renderer(self):
+        self.put(self.default, self.TEMPLATE)
+        self.put(self.flags, '{"renderer_backend": "3", "ff7_fps_limiter": 3}')
+        ffnx.generate(self.folder, False, "SteamReRelease", self.flags)
+        self.assertIn("renderer_backend = 5 # api\r\n", self.text())
+        self.assertIn("ff7_fps_limiter = 3\r\n", self.text())
 
     def test_mod_flags_apply_on_top_and_last_for_this_file_only(self):
         self.put(self.default, self.TEMPLATE)

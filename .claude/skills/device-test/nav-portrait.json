@@ -62,7 +62,7 @@
 [
 "down",
 {
-"focus": "renderer_backend"
+"focus": "internal_resolution_scale"
 }
 ],
 [
@@ -79,14 +79,14 @@
 "down",
 {
 "popup": true,
-"focus": "OpenGL"
+"focus": "1×"
 }
 ],
 [
 "a",
 {
 "popup": false,
-"focus": "renderer_backend",
+"focus": "internal_resolution_scale",
 "scroll": "@15"
 }
 ],
@@ -103,7 +103,7 @@
 "rb",
 {
 "page": "menu/Settings",
-"focus": "renderer_backend",
+"focus": "internal_resolution_scale",
 "scroll": "@15"
 }
 ],

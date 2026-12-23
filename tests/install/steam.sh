@@ -18,19 +18,19 @@ GAME="$CD/pfx/drive_c/FINAL FANTASY VII"
 touch "$GAME/AF3DN.P" "$GAME/FFNx_steam_api.dll"
 # FFNx.toml is written from FFNx's own default file at each launch, never from the file already there:
 # a value a mod or an interrupted launch left behind must be gone afterwards.
-printf 'renderer_backend = 0\nenable_steam_achievements = false\nshow_fps = false\nff7_fps_limiter = 1\n' > "$GAME/FFNx.toml.7thdroid-default"
-printf 'renderer_backend = 0\nenable_steam_achievements = false\nshow_fps = false\nff7_fps_limiter = 3\n' > "$GAME/FFNx.toml"
-printf '{"show_fps": true, "renderer_backend": 3}' > "$T/.local/share/7thdroid/prefs.json"
+printf 'renderer_backend = 0\nenable_steam_achievements = false\nenable_vsync = false\nff7_fps_limiter = 1\n' > "$GAME/FFNx.toml.7thdroid-default"
+printf 'renderer_backend = 0\nenable_steam_achievements = false\nenable_vsync = false\nff7_fps_limiter = 3\n' > "$GAME/FFNx.toml"
+printf '{"enable_vsync": true, "renderer_backend": 3}' > "$T/.local/share/7thdroid/prefs.json"
 : > "$STUB_LOG"
 check "play under Steam" bash -c "SteamGameId=1 bash '$REPO/7thdroid.sh' --play --yes >'$T/play.log' 2>&1"
 check "the game itself is started, in 7thDroid's prefix" grep -q $'^waitforexitandrun\t'"${CD##*/}"$'\tff7_en.exe' "$STUB_LOG"
 check "7th Heaven is not started" bash -c "! grep -q '7th Heaven.exe' '$STUB_LOG'"
 check "Steam Compatibility on under Steam" grep -qx 'enable_steam_achievements = true' "$GAME/FFNx.toml"
-check "the app's settings are in FFNx.toml after the game" grep -qx 'show_fps = true' "$GAME/FFNx.toml"
-check "the chosen Graphics API too" grep -qx 'renderer_backend = 3' "$GAME/FFNx.toml"
+check "the app's settings are in FFNx.toml after the game" grep -qx 'enable_vsync = true' "$GAME/FFNx.toml"
+check "always Vulkan, whatever an older version stored" grep -qx 'renderer_backend = 5' "$GAME/FFNx.toml"
 check "a stale value from the old file is gone" grep -qx 'ff7_fps_limiter = 1' "$GAME/FFNx.toml"
 # Settings > Debug > Detailed logs: the loader's log, FFNx's traces and the whole environment.
-printf 'renderer_backend = 0\nenable_steam_achievements = false\nshow_fps = false\nff7_fps_limiter = 1\ntrace_all = false\ntrace_loaders = false\ntrace_renderer = false\nvertex_log = false\n' > "$GAME/FFNx.toml.7thdroid-default"
+printf 'renderer_backend = 0\nenable_steam_achievements = false\nenable_vsync = false\nff7_fps_limiter = 1\ntrace_all = false\ntrace_loaders = false\ntrace_renderer = false\nvertex_log = false\n' > "$GAME/FFNx.toml.7thdroid-default"
 printf '{"ffnx_debug_logging": true}' > "$T/.local/share/7thdroid/prefs.json"
 check "play with detailed logs" play
 check "detailed logs ask for the loader's log" grep -q 'Loader debug log: ' "$T/play.log"
@@ -39,8 +39,8 @@ check "detailed logs show the game's command" grep -q 'Command: cd ' "$T/play.lo
 check "detailed logs list the whole environment" grep -q 'Environment:.*every variable' "$T/.local/state/7thdroid/launch.log"
 check "detailed logs switch the FFNx traces on" grep -qx 'trace_loaders = true' "$GAME/FFNx.toml"
 check "detailed logs keep the flooding traces off" bash -c "grep -qx 'trace_all = false' '$GAME/FFNx.toml' && grep -qx 'trace_renderer = false' '$GAME/FFNx.toml' && grep -qx 'vertex_log = false' '$GAME/FFNx.toml'"
-printf 'renderer_backend = 0\nenable_steam_achievements = false\nshow_fps = false\nff7_fps_limiter = 1\n' > "$GAME/FFNx.toml.7thdroid-default"
-printf '{"show_fps": true, "renderer_backend": 3}' > "$T/.local/share/7thdroid/prefs.json"
+printf 'renderer_backend = 0\nenable_steam_achievements = false\nenable_vsync = false\nff7_fps_limiter = 1\n' > "$GAME/FFNx.toml.7thdroid-default"
+printf '{"enable_vsync": true, "renderer_backend": 3}' > "$T/.local/share/7thdroid/prefs.json"
 # The window is told when the game has the controller: after the last step before it, until it exits.
 game_messages() { grep -E '^(game \||proton-run waitforexitandrun ff7_en.exe)' "$T/ui.log"; }
 AROUND_THE_GAME=$(printf 'game | running: True\nproton-run waitforexitandrun ff7_en.exe\ngame | running: False')
