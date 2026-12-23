@@ -105,6 +105,28 @@ def log_excerpt(path, lines=LOG_EXCERPT_LINES, max_bytes=LOG_EXCERPT_BYTES):
     return "\n".join(rows), truncated
 
 
+STEP_MARK = "==> "  # step() in lib/common.sh
+
+
+def log_lines(text, last=None):
+    """Whole lines of a task's log as (line, is a step) for its page: a step loses its mark and gets one
+    blank line above it. Of a line redrawn with carriage returns only the final version counts. LAST is
+    the line shown before these, None at the top."""
+    shown = []
+    for raw in text.split("\n")[:-1]:
+        line = raw.rstrip("\r").rpartition("\r")[2].rstrip()
+        step = line.startswith(STEP_MARK)
+        if step:
+            line = line[len(STEP_MARK):]
+            if last:
+                shown.append(("", False))
+        elif not line and not last:
+            continue
+        shown.append((line, step))
+        last = line
+    return shown
+
+
 def tabs_fit(widths, spacing, available):
     """True when tab buttons WIDTHS wide, SPACING apart, fit in AVAILABLE pixels."""
     if not widths:

@@ -62,8 +62,8 @@ import ui_icons  # noqa: E402
 import ui_keyboard  # noqa: E402
 import ui_scroll  # noqa: E402
 from manager import prefs  # noqa: E402
-from ui_model import (friendly_path, human_size, list_folder, log_excerpt, pill_badge, tab_label,  # noqa: E402
-                      tabs_fit)
+from ui_model import (friendly_path, human_size, list_folder, log_excerpt, log_lines, pill_badge,  # noqa: E402
+                      tab_label, tabs_fit)
 
 APP_NAME = "7thDroid"
 LOGO = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "7thdroid.png")
@@ -209,7 +209,6 @@ textview, textview text {{ background-color: {surface}; color: {text}; }}
 .log text {{ font-family: monospace; font-size: {font_s}px; }}
 .pathbar {{ color: {muted}; font-size: {font_s}px; }}
 .step {{ font-size: {font_l}px; font-weight: 700; }}
-.recent {{ color: {muted}; font-size: {font_s}px; }}
 scrollbar slider {{ background-color: {line2}; min-width: {scroll}px; border-radius: 999px; }}
 """
 
@@ -437,9 +436,6 @@ class Window:
         self.dark = prefs.Prefs().get("dark_theme")
         self.progress = None
         self.progress_line = None
-        self.step_label = None
-        self.detail_label = None
-        self.recent_label = None
         # Controller navigation: where each page was left (by page key, for this run only), the
         # page on screen, the control last selected or pressed on it, and the column kept through
         # up/down moves.
@@ -2179,7 +2175,7 @@ class Window:
         self.on_cancel = None
         self.channel.send(status if value is None else "%s %s" % (status, b64(value)))
         if self.progress is not None:
-            self.render_progress(self.progress["tab"])  # a question asked during a task: back to it
+            self.render_progress()  # a question asked during a task: back to it
         else:
             self.show(self.waiting_page())
 
@@ -2197,8 +2193,6 @@ class Window:
         if method is None:
             self.channel.send("error unknown op %s" % op)
             return
-        if op not in ("progress", "progress_end", "close", "progress_begin", "game") and self.progress is not None:
-            self.hide_progress()  # the page this op shows covers the progress page until it is answered
         try:
             method(request)
         except Exception as e:  # a broken page must not hang the script waiting for its reply
@@ -2395,72 +2389,37 @@ class Window:
     # ---- progress -----------------------------------------------------------------------------
 
     def handle_progress_begin(self, request):
-        """title, log (a file to show live on the Log tab). Reply ok at once."""
+        """title, log (the file the page shows live). Reply ok at once."""
         self.stop_progress()
         self.progress = {"title": request.get("title") or "Working", "log": request.get("log"),
-                         "step": "Starting…", "text": "", "recent": [], "offset": 0, "timer": None, "view": None,
-                         "tab": 0, "shown": False}
-        self.render_progress(0)
+                         "page": None, "timer": None}
+        self.render_progress()
         self.channel.send("ok")
 
-    def handle_progress(self, request):
-        """step: what the task is doing; text: the latest line about it, if any. Reply ok."""
-        progress = self.progress
-        if progress is not None:
-            step = request.get("step") or progress["step"]
-            text = request.get("text", "")
-            if text.rstrip(".…") == step.rstrip(".…"):
-                text = ""
-            if progress["text"]:
-                progress["recent"] = (progress["recent"] + [progress["text"]])[-6:]
-            progress["step"], progress["text"] = step, text
-            if progress["shown"] and progress["tab"] == 0:
-                self.step_label.set_text(step)
-                self.detail_label.set_text(text)
-                self.recent_label.set_text("\n".join(reversed(progress["recent"])))
+    def handle_progress(self, _request):
+        """The task wrote a line (step and text say which); it is in the log. Reply ok."""
+        self.tail_log()
         self.channel.send("ok")
 
     def handle_progress_end(self, _request):
         """The task's work is over; its page stays until the next one replaces it."""
+        self.tail_log()
         self.set_activity(False)
         self.stop_progress()
         self.channel.send("ok")
 
-    def hide_progress(self):
-        progress = self.progress
-        progress["shown"] = False
-        if progress.get("timer"):
-            GLib.source_remove(progress["timer"])
-            progress["timer"] = None
-        self.step_label = self.detail_label = self.recent_label = None
-
     def stop_progress(self):
-        if self.progress and self.progress.get("timer"):
+        if self.progress and self.progress["timer"]:
             GLib.source_remove(self.progress["timer"])
         self.progress = None
-        self.step_label = self.detail_label = self.recent_label = None
 
-    def render_progress(self, position):
+    def render_progress(self):
+        """The running task's page: what it is, and its log filling the rest."""
         progress = self.progress
-        progress["tab"] = position
-        progress["shown"] = True
-        if progress.get("timer"):
-            GLib.source_remove(progress["timer"])
-            progress["timer"] = None
-        heading = label(progress["title"], "page-title")
-        if position == 0:
-            self.step_label = label(progress["step"], "step")
-            self.detail_label = label(progress["text"])
-            self.recent_label = label("\n".join(reversed(progress["recent"])), "recent")
-            body = self.column(heading, self.step_label, self.detail_label, self.recent_label)
-        else:
-            view, scroller, box = self.text_view("")
-            progress["view"] = (view, scroller)
-            progress["offset"] = 0
-            body = self.column(heading, box, scroll=False, expand_last=True)
-            self.page_scroller = scroller
-            self.tail_log()
-            progress["timer"] = GLib.timeout_add(1000, self.tail_log)
+        view, scroller, box = self.text_view("")
+        view.get_buffer().create_tag("step", weight=Pango.Weight.BOLD)
+        body = self.column(label(progress["title"], "page-title"), box, scroll=False, expand_last=True)
+        self.page_scroller = scroller
         # A task the app started can be stopped; while it is stopping there is nothing more to press.
         text = "" if self.cancelling else self.task_cancel_label()
         cancel = self.button(text, self.request_cancel) if text else None
@@ -2471,8 +2430,33 @@ class Window:
         else:
             page = body
         self.on_cancel = self.request_cancel if cancel is not None else None
-        self.show(page, tabs=["Progress", "Log"], tab_index=position, on_tab=self.render_progress,
-                  title=progress["title"], activity=True)
+        progress.update(page=page, view=view, offset=0, last=None)
+        self._stay_at_end(scroller.get_vadjustment())
+        self.show(page, title=progress["title"], activity=True)
+        self.follow_log()
+
+    @staticmethod
+    def _stay_at_end(adjustment):
+        """Keep the newest line in view as text is added, unless the user has scrolled up from it."""
+        state = {"follow": True, "value": 0.0}
+
+        def end():
+            return adjustment.get_upper() - adjustment.get_page_size()
+
+        def grown(_adjustment):
+            if state["follow"]:
+                adjustment.set_value(end())
+
+        def moved(_adjustment):
+            value = adjustment.get_value()
+            if value >= end() - 4:
+                state["follow"] = True
+            elif value < state["value"]:
+                state["follow"] = False
+            state["value"] = value
+
+        adjustment.connect("changed", grown)
+        adjustment.connect("value-changed", moved)
 
     def task_cancel_label(self):
         """The Cancel control's label on the waiting and progress pages; empty when there is no task."""
@@ -2481,41 +2465,65 @@ class Window:
     def request_cancel(self):
         """Cancel was chosen for the running task; the app asks first and then stops it."""
 
-    def tail_log(self):
+    LOG_POLL_MS = 200
+    LOG_READ_MAX = 65536  # more than this at once (a finished game's output): only the end is shown
+
+    def follow_log(self):
+        """Show the running task's log from here on, as it is written."""
         progress = self.progress
-        if progress is None or not progress["shown"] or progress["tab"] != 1 or not progress.get("log"):
+        if progress is not None and progress["timer"] is None and self.tail_log():
+            progress["timer"] = GLib.timeout_add(self.LOG_POLL_MS, self._poll_log)
+
+    def _poll_log(self):
+        if self.tail_log():
+            return True
+        if self.progress is not None:
+            self.progress["timer"] = None
+        return False
+
+    def tail_log(self):
+        """Add the log's new lines to the task's page; False when there is no page to keep up."""
+        progress = self.progress
+        if progress is None or not progress["log"] or self.pad_gate == "game" \
+                or self.stack.get_visible_child() is not progress["page"]:
             return False
-        view, scroller = progress["view"]
         try:
             with open(progress["log"], "rb") as f:
-                f.seek(0, os.SEEK_END)
-                end = f.tell()
-                start = progress["offset"] or max(0, end - 262144)
+                end = f.seek(0, os.SEEK_END)
+                start = max(progress["offset"], end - self.LOG_READ_MAX)
                 f.seek(start)
-                data = f.read()
-                progress["offset"] = f.tell()
+                data = f.read(end - start)
         except OSError:
             return True
-        if data:
-            adjustment = scroller.get_vadjustment()
-            at_bottom = adjustment.get_value() >= adjustment.get_upper() - adjustment.get_page_size() - 4
-            text = data.decode("utf-8", "replace")
-            buffer = view.get_buffer()
-            buffer.insert(buffer.get_end_iter(), text)
-            if at_bottom:
-                GLib.idle_add(lambda: (adjustment.set_value(adjustment.get_upper()), False)[1])
+        if start > progress["offset"]:
+            data = data[data.find(b"\n") + 1:]  # the rest of a line that was cut
+            start = end - len(data)
+        data = data[:data.rfind(b"\n") + 1]  # a line still being written waits for its end
+        progress["offset"] = start + len(data)
+        buffer = progress["view"].get_buffer()
+        for text, is_step in log_lines(data.decode("utf-8", "replace"), progress["last"]):
+            if progress["last"] is not None:
+                buffer.insert(buffer.get_end_iter(), "\n")
+            if is_step:
+                buffer.insert_with_tags_by_name(buffer.get_end_iter(), text, "step")
+            else:
+                buffer.insert(buffer.get_end_iter(), text)
+            progress["last"] = text
         return True
 
     def handle_game(self, request):
         """running: the task is starting the game, or the game has exited. Reply ok.
 
         Controllers are read from evdev, which delivers their events whichever window is in front, so
-        without this every press in the game would also drive this window.
+        without this every press in the game would also drive this window. The log is left alone too:
+        Wine can write a lot to it, and showing that behind the game would only take time from it.
         """
         if request.get("running"):
+            self.tail_log()
             self.pad_gate = "game"
         else:
             self.release_pad_after_game()
+            self.follow_log()
         self.channel.send("ok")
 
     def handle_close(self, _request):

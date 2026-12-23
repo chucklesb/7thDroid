@@ -71,10 +71,10 @@ top of a page and then **A**, to open the list of tabs with a check on the curre
 tabs either way. Touch works throughout: drag anywhere on a page to scroll it (a flick
 keeps it coasting; touch it to stop) and tap a row to open it. With a controller, the D-pad or left
 stick moves between items, **A** selects, **B** cancels or goes back, **LB/RB** or **L2/R2** switch
-tabs, and the right stick scrolls. **B** on a tab, or
-**Quit** on the Play tab, asks before exiting. While FINAL FANTASY VII runs the controller belongs to the game: 7thDroid ignores it
-until the game has exited and every button and stick is released. The window follows the session's shape,
-landscape or portrait, at any resolution.
+tabs, and the right stick scrolls. **Quit** on the Play tab, or **B** on a tab, asks before exiting.
+While FINAL FANTASY VII runs the controller belongs to the game: 7thDroid ignores it until the game has
+exited and every button and stick is released. The window follows the session's shape, landscape or
+portrait, at any resolution.
 
 A resting finger stops a coasting page only if DroidDeck passes the touch on at once. Under DroidDeck's
 in-game menu > Controller > Mouse and touch, set **Touch and hold** to **Hold left button**; with
@@ -285,8 +285,9 @@ it stale), so the downloaded archive is what gets verified.
 
 ## Long operations
 
-An install or update shows its progress and a **Cancel installation** button; **B** and Escape ask the
-same question. **Stop** ends the task and the programs it started. Partial files from that attempt are
+Every task, a game launch included, shows its log as it is written, with the steps in bold. Scroll up to
+read back; scroll to the end to follow it again. An install or update also has a **Cancel installation**
+button; **B** and Escape ask the same question. **Stop** ends the task and the programs it started. Partial files from that attempt are
 removed, and a first install also removes the prefix it made. An earlier install is left as it was, so
 the next install starts from a clean state.
 
@@ -295,8 +296,8 @@ the next install starts from a clean state.
 - **Update or repair** runs the installer again over the install, refreshing 7thDroid's files and
   settings. A game already in the prefix is kept as it is; uninstall first to replace it, including to
   assemble the 1998 discs from scratch. It also reinstalls the FFNx bundled in the AppImage when the
-  game folder's FFNx is missing, older than 1.25, or a different build (for example upstream's, which
-  has the same version number but lacks 7thDroid's patches). The same check runs before a launch.
+  game folder's FFNx is missing, older than 1.25, or a different build (for example one
+  from another FFNx release). The same check runs before a launch.
   FFNx is never downloaded: the bundled copy works offline. Installing FFNx leaves its own default
   `FFNx.toml`; 7thDroid's settings are written into it at the next launch.
 - **Add to Steam** adds 7thDroid to Steam's library (Steam copies of FF7). DroidDeck can run two Steam

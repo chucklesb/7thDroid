@@ -112,7 +112,7 @@ case $TASK in
   restore) title="Restoring a backup" ;;
   save-logs) title="Saving logs" ;;
   steam-shortcut) title="Adding $APP_NAME to Steam" ;;
-  play) title="FINAL FANTASY VII" ;;
+  play) title="Launching the game" ;;
   *) title="$APP_NAME" ;;
 esac
 [ "$DRY_RUN" = 1 ] && title="$title (dry run)"

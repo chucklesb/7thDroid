@@ -186,7 +186,7 @@ play_game() {
     ok "Dry run: FINAL FANTASY VII was not started."
     return 0
   fi
-  step "Launching the game"
+  step "Starting the game"
   if [ "$detailed" = 1 ]; then
     info "Command: cd $(printf '%q' "$game_folder") && env $(printf '%q ' "${game_env[@]}") $(printf '%q ' "$PROTON_RUN" --prefix "$PREFIX_ID" "${options[@]}" "$game_exe")"
   fi

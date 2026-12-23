@@ -262,7 +262,7 @@ class App(ui_gtk.Window):
         if self.task is None:
             self.resume_page()
         elif self.progress is not None:
-            self.render_progress(self.progress["tab"])
+            self.render_progress()
         else:
             self.show(self.waiting_page(), title=APP_NAME, activity=True)
             self.on_cancel = self.request_cancel

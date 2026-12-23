@@ -38,7 +38,7 @@ WD="$CD/pfx/drive_c/FINAL FANTASY VII/ff7/workingdir"
 ffnx_bundle_fixture FFNx-Steam
 : > "$STUB_LOG"
 check "play installs FFNx and starts the game" play
-check "the launch is named as a launch" grep -q 'Launching the game' "$T/play.log"
+check "the launch is named as a launch" grep -q 'Starting the game' "$T/play.log"
 check "the exit status is shown" grep -q 'The game has exited (status 0). Cleaning up…' "$T/play.log"
 check "the end says finished" bash -c "tail -n 1 '$T/play.log' | grep -qx '    Finished\.'"
 check "FFNx installed" test -f "$WD/FFNx_steam_api.dll"

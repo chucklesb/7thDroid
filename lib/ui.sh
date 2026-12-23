@@ -189,14 +189,14 @@ ui_paths() {
   printf -v "$__var" '%s' "$UI_VALUE"
 }
 
-# ui_progress_start "Title" - the task's progress page, with its log (LOG_FILE) live on a second tab
+# ui_progress_start "Title" - the task's page: its title, and its log (LOG_FILE) live
 ui_progress_start() {
   [ "$UI_MODE" = gui ] || return 0
   ui_request "{\"op\":\"progress_begin\",\"title\":$(ui_str "${1:-$APP_NAME}"),\"log\":$(ui_str "$LOG_FILE")}"
   UI_PROGRESS=1
 }
 
-# ui_progress STEP [DETAIL] - the step under way, and what it is doing right now.
+# ui_progress STEP [DETAIL] - tells the page that a line about the step under way is in the log.
 ui_progress() {
   [ "$UI_PROGRESS" = 1 ] || return 0
   local step=${1:-} detail=${2:-}
