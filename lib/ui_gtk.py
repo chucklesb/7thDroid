@@ -14,7 +14,7 @@ At start the window sends "ready" once it is up.
 Ops: question, entry, choose, paths, info, error, done, progress_begin, progress, progress_end,
 close. See handle_* below for each one's fields.
 
-The look follows DroidDeck's own pages: tab chips beside the title, upper-case section headers and
+The look follows DroidDeck's own pages: tab chips beside the logo, upper-case section headers and
 rows grouped into cards, in its dark or light colours. Touch comes first: big rows and buttons, a
 drag anywhere on a page scrolls it (a flick keeps coasting), and the layout follows the window's shape (landscape or
 portrait) and size (720p or native). Controllers: the D-pad or left stick moves the focus, A
@@ -66,6 +66,7 @@ from ui_model import (friendly_path, human_size, list_folder, log_excerpt, pill_
                       tabs_fit)
 
 APP_NAME = "7thDroid"
+LOGO = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "7thdroid.png")
 
 # DroidDeck's Graphite (dark) and White (light) surfaces
 # (app/src/main/java/com/droiddeck/launcher/ui/Theme.kt), with the same blue accent in both.
@@ -88,7 +89,7 @@ LIGHT = {
 
 # Sizes at 720p; apply_scale multiplies them for the window's size.
 SIZES = {
-    "font": 21, "font_s": 18, "font_l": 24, "font_xl": 30, "title": 38, "chip_font": 20,
+    "font": 21, "font_s": 18, "font_l": 24, "font_xl": 30, "logo": 52, "chip_font": 20,
     "section": 18, "pad": 20, "pad_s": 12, "radius": 20, "radius_s": 14, "touch": 58, "row": 62,
     "tab": 62, "tab_pad": 24, "tab_bar": 4, "tab_badge_pad": 8, "focus": 3, "scroll": 8,
     "switch_w": 76, "switch_h": 42, "knob": 30, "knob_gap": 5, "chip_w": 230, "ring": 52,
@@ -108,7 +109,6 @@ window, .root {{ background-color: {background}; color: {text}; font-size: {font
 label {{ color: {text}; }}
 .muted {{ color: {muted}; }}
 .header {{ padding: {pad_s}px 0; background-color: {background}; }}
-.app-title {{ font-weight: 700; font-size: {title}px; }}
 .app-version {{ color: {muted}; font-size: {font_s}px; }}
 .page-title {{ font-weight: 700; font-size: {font_xl}px; }}
 .error-title {{ color: {error}; }}
@@ -426,7 +426,8 @@ class Window:
         self.badges_shown = {}
         self.tab_buttons = []
         self.tab_strip = None
-        self.title_holder = None
+        self.logo = None
+        self.logo_holder = None
         self.fit_queued = False
         self.tab_pill = None
         self.tab_index = 0
@@ -470,8 +471,10 @@ class Window:
         self.root_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         header_area = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.header = styled(Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18), "header")
-        self.title = label(APP_NAME, "app-title", wrap=False)
-        self.title.set_valign(Gtk.Align.CENTER)
+        self.logo = Gtk.Image()
+        self.logo.set_valign(Gtk.Align.CENTER)
+        self.logo.get_accessible().set_name(APP_NAME)
+        self.load_logo()
         self.tab_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
         self.tab_box.set_valign(Gtk.Align.CENTER)
         # Chips that don't fit a narrow window can be reached with a sideways drag or LB/RB.
@@ -479,12 +482,12 @@ class Window:
         tab_scroller.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.NEVER)
         tab_scroller.set_propagate_natural_height(True)
         tab_scroller.add(self.tab_box)
-        # The title and the tab strip are hidden through their holders, never the widgets themselves: a
+        # The logo and the tab strip are hidden through their holders, never the widgets themselves: a
         # hidden widget reports no width, and the tabs are measured on every layout. The pill sits in the
         # header, not in the scroller, which would squeeze it.
-        self.title_holder = Gtk.Box()
-        self.title_holder.pack_start(self.title, False, False, 0)
-        self.header.pack_start(self.title_holder, False, False, 0)
+        self.logo_holder = Gtk.Box()
+        self.logo_holder.pack_start(self.logo, False, False, 0)
+        self.header.pack_start(self.logo_holder, False, False, 0)
         self.header.pack_start(tab_scroller, True, True, 0)
         self.pill_slot = Gtk.Box()
         self.pill_slot.set_valign(Gtk.Align.CENTER)
@@ -555,6 +558,14 @@ class Window:
     def px(self, value):
         return max(1, int(round(value * (self.scale or 1.0))))
 
+    def load_logo(self):
+        """7thDroid's icon in the header, drawn from the full-size picture at each scale."""
+        size = self.px(SIZES["logo"])
+        try:
+            self.logo.set_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(LOGO, size, size, True))
+        except GLib.Error as e:
+            print("could not load %s: %s" % (LOGO, e.message), file=sys.stderr)
+
     def set_version_visible(self, visible):
         self.show_app_version = bool(visible)
         self.version.set_visible(self.show_app_version and bool(self.version.get_text()))
@@ -574,6 +585,8 @@ class Window:
         self.css.load_from_data(CSS.format(**values).encode("utf-8"))
         if self.progress_line is not None:
             self.progress_line.set_thickness(self.px(5))
+        if self.logo is not None:
+            self.load_logo()
         self.schedule_fit()  # the new style is in force by then, so the tabs measure true
 
     def schedule_fit(self):
@@ -634,25 +647,20 @@ class Window:
     def fit_tabs(self, width, side):
         """Choose how the header shows the tabs: side by side when they fit, else one pill.
 
-        The title makes way first (a narrow window). A strip that still does not fit collapses to a
-        pill naming the current tab, and the title comes back since the pill is small."""
+        The logo makes way first (a narrow window). A strip that still does not fit collapses to a
+        pill naming the current tab, and the logo comes back since the pill is small."""
         if not self.tabs:
-            self.title_holder.set_visible(True)
+            self.logo_holder.set_visible(True)
             return
         widths = [button.get_preferred_width()[1] for button in self.tab_buttons]
         room = width - 2 * side
         if self.version.get_visible():
             room -= self.version.get_preferred_width()[1] + self.px(self.HEADER_SPACING)
-        title = self.title.get_preferred_width()[1] + self.px(self.HEADER_SPACING)
-        title_wanted = width >= self.px(820)
+        logo = self.logo.get_preferred_width()[1] + self.px(self.HEADER_SPACING)
         spacing = self.px(self.TAB_SPACING)
-        if tabs_fit(widths, spacing, room - (title if title_wanted else 0)):
-            collapsed, title_shown = False, title_wanted
-        elif title_wanted and tabs_fit(widths, spacing, room):
-            collapsed, title_shown = False, False
-        else:
-            collapsed, title_shown = True, True
-        self.title_holder.set_visible(title_shown)
+        beside_logo = tabs_fit(widths, spacing, room - logo)
+        collapsed = not tabs_fit(widths, spacing, room)
+        self.logo_holder.set_visible(beside_logo or collapsed)
         self.tab_scroller.set_visible(not collapsed)
         self.pill_slot.set_visible(collapsed)
 
@@ -1389,7 +1397,7 @@ class Window:
              activity=False, key=None, badges=None, reopen=None, alive=None):
         """Replace the page; TABS are names in the header, ON_TAB(index) switches them.
 
-        TITLE only names the window in the task switcher; the header keeps the app name.
+        TITLE only names the window in the task switcher; the header keeps the logo.
         ACTIVITY shows the blue line under the tabs while a task or loading page is working.
         BADGES maps a tab name to a small text drawn on it (see set_tabs).
         KEY names the page for the memory: coming back to it selects the same control at the same
