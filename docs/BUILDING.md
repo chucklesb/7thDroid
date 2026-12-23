@@ -91,7 +91,8 @@ would see. The runner refuses to start while another is going.
 The Python suites cover the manager core, catalogs, downloads, the loader's profile, FFNx, the 1998
 installer and its binary diffs, LGP archives and disc readers.
 
-The tests workflow (`.github/workflows/tests.yml`) also lints the shell scripts (`shellcheck` is in the same Nix shell):
+The tests workflow (`.github/workflows/tests.yml`) runs every job in this Nix shell with the host's environment
+left out. It also lints the shell scripts:
 
 ```bash
 shellcheck -x 7thdroid.sh packaging/AppRun tests/test_install.sh tests/install/*.sh tests/stubs/droiddeck-proton-run tests/stubs/innoextract
