@@ -48,15 +48,6 @@ class PrefsTest(unittest.TestCase):
         self.assertEqual(broken.get("aspect_ratio"), 0)
         self.assertFalse(broken.get("enable_vsync"))
 
-    def test_speed_hack_step_and_limit_switch_together(self):
-        stored = prefs.Prefs(self.path)
-        stored.set("speedhack_step", 1.0)
-        self.assertEqual(stored.get("speedhack_max"), prefs.SPEEDHACK_MAX)
-        stored.set("speedhack_max", 1.0)
-        self.assertEqual(stored.get("speedhack_step"), 0.0)
-        stored.set("speedhack_max", 4.0)
-        self.assertEqual(stored.get("speedhack_step"), prefs.SPEEDHACK_STEP)
-
     def test_a_saved_display_choice_is_ignored(self):
         os.makedirs(os.path.dirname(self.path))
         with open(self.path, "w", encoding="utf-8") as f:
@@ -82,7 +73,6 @@ class PrefsTest(unittest.TestCase):
         self.assertNotIn("dark_theme", values)
         self.assertNotIn("warn_mod_code", values)
         self.assertNotIn("ffnx_debug_logging", values)
-        self.assertEqual(values["speedhack_max"], 1.0)
 
     def test_the_window_has_the_pictures_shape_and_fits_the_screen(self):
         # Portrait: as wide as the screen. Landscape: as tall as the screen. Sizes are even.
@@ -124,20 +114,24 @@ class PrefsTest(unittest.TestCase):
         self.assertEqual((values["window_size_x"], values["window_size_y"]), (960, 720))
         self.assertEqual(values["enable_vsync"], "true")  # the rest of the file still counts
 
-    def test_a_renderer_or_overlay_from_an_older_file_is_ignored(self):
+    def test_a_fixed_setting_from_an_older_file_is_ignored(self):
         os.makedirs(os.path.dirname(self.path))
         with open(self.path, "w", encoding="utf-8") as f:
             f.write('{"renderer_backend": 3, "show_fps": true, "show_stats": true, "show_version": true, '
-                    '"show_renderer_backend": true}')
+                    '"show_renderer_backend": true, "speedhack_step": 0.5, "speedhack_max": 4.0}')
         values = prefs.Prefs(self.path).ffnx_values()
         self.assertEqual({key: values[key] for key in prefs.FFNX_FIXED}, prefs.FFNX_FIXED)
+        self.assertEqual((values["speedhack_step"], values["speedhack_max"]), (1.0, 10.0))
 
-    def test_app_version_is_shown_by_default_and_can_be_hidden(self):
-        stored = prefs.Prefs(self.path)
-        self.assertTrue(stored.get("show_app_version"))
-        self.assertNotIn("show_app_version", stored.ffnx_values())
-        stored.set("show_app_version", False)
-        self.assertFalse(prefs.Prefs(self.path).get("show_app_version"))
+    def test_the_saved_app_version_choice_beats_the_builds_default(self):
+        for default in (False, True):
+            with mock.patch.dict(prefs.APP_FLAGS, show_app_version=default):
+                stored = prefs.Prefs(self.path)
+                self.assertEqual(stored.get("show_app_version"), default)
+                self.assertNotIn("show_app_version", stored.ffnx_values())
+                stored.set("show_app_version", not default)
+                self.assertEqual(prefs.Prefs(self.path).get("show_app_version"), not default)
+                os.remove(self.path)
 
     def test_detailed_logs_switch_the_verbose_ffnx_keys_together(self):
         stored = prefs.Prefs(self.path)

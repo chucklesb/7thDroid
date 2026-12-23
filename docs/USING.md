@@ -144,6 +144,20 @@ window, and the app comes back when the game exits.
 Saves made in a game played from 7thDroid are kept in 7thDroid's prefix, separate from vanilla FF7
 started from Steam.
 
+### In-game shortcuts
+
+These work in every game started from 7thDroid, and all of them are off when the game starts. On a
+controller, press **L3** first, then the button while the game waits for it.
+
+| | Controller | Keyboard |
+|---|---|---|
+| Game speed up or down, 1× at a time, up to 10× | L3, then R1 or L1 | CTRL+↑ or CTRL+↓ |
+| Speed change on or off | L3, then L2 or R2 | CTRL+← or CTRL+→ |
+| Random battles on or off | L3, then ○ | CTRL+B |
+| Auto-attack on or off | L3, then △ | CTRL+A |
+| Skip movies | L3, then □ | CTRL+S |
+| Soft reset | L3, then Select+Start | CTRL+R |
+
 ### Game preparation
 
 Before the game starts, 7thDroid does what 7th Heaven's first Play does:
@@ -326,11 +340,10 @@ folder outlives uninstalling 7thDroid and reinstalling DroidDeck, and you can co
 
 | Section | |
 |---|---|
-| General | Activate newly installed mods, import mods copied into the library, warn when a mod contains code, auto sort, auto update, ignore compatibility restrictions, the game language (2026 Steam, GOG and Windows Store releases), and the dark or light theme. |
+| General | Activate newly installed mods, import mods copied into the library, warn when a mod contains code, auto sort, auto update, ignore compatibility restrictions, the game language (2026 Steam, GOG and Windows Store releases), and the theme (dark or light). |
 | Controls | Analogue controls, auto run, inverted camera controls, and **Key bindings**. |
 | Graphics | Internal resolution, aspect ratio, antialiasing, vertical uncrop, anisotropic filtering, vertical sync, advanced lighting, NTSC-J gamut and field text box sizing. |
-| Cheats | Speed hack step and limit. Random battles, auto-attack, skip movies and soft reset are only switched in the game; the page shows their keys. |
-| Debug | 7thDroid version in the header, and **Detailed logs** for problem reports. |
+| Debug | 7thDroid version in the header (shown by default in a Canary build only), and **Detailed logs** for problem reports. |
 
 FINAL FANTASY VII always runs in a window, so there is no window mode or resolution setting. The window
 has the picture's shape, set by the aspect ratio setting (4:3, 16:9 or 16:10), and is as large as fits the
@@ -345,11 +358,11 @@ Turning auto-activation off, or leaving the code warning on, means a mod copied 
 listed but not enabled.
 
 `FFNx.toml` is written from scratch just before each launch: FFNx's own default file, then the graphics,
-controls, speed hack and debug choices above, then the active mods' FFNx settings. Nothing is read back
+controls and debug choices above, then the active mods' FFNx settings. Nothing is read back
 from the previous file, so edits to it don't last, and a mod's setting never outlives the mod. The renderer
-is always Vulkan and FFNx's own FPS, version and debug lines are always off, whatever a mod asks for. FFNx's Steam
-Compatibility is on when the game is started under Steam and off otherwise. A 1998 install also gets its
-music folder (`music/vgmstream`, used when it holds `.ogg` files).
+is always Vulkan, the speed steps are fixed, and FFNx's own FPS, version and debug lines are always off,
+whatever a mod asks for. FFNx's Steam Compatibility is on when the game is started under Steam and off
+otherwise. A 1998 install also gets its music folder (`music/vgmstream`, used when it holds `.ogg` files).
 
 **Key bindings** picks one of the controls presets and shows each action's keyboard key and controller
 button. Tap an action, then press the new key or button, or pick one from a list. An input that another

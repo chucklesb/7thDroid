@@ -34,3 +34,14 @@ def version_text(root=None):
     if version and commit:
         return "v%s+%s" % (version, commit)
     return "v%s" % version if version else commit
+
+
+def is_stable_release(root=None):
+    """Whether this is a stable release: not a Canary (a "-" in its version) and not a source checkout."""
+    root = root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        with open(os.path.join(root, "VERSION"), encoding="utf-8") as f:
+            version = f.read().strip()
+    except OSError:
+        return False
+    return "-" not in version and not os.path.exists(os.path.join(root, ".git"))

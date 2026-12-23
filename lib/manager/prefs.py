@@ -8,6 +8,8 @@ written into a fresh FFNx.toml just before each launch (lib/ffnx.py generate).
 import json
 import os
 
+import build_info
+
 from . import paths
 
 FILE_NAME = "prefs.json"
@@ -22,9 +24,6 @@ CHOICES = {
                          (3, "Widescreen (16:10)"))),
     "enable_antialiasing": (0, ((0, "Off"), (2, "2× MSAA"), (4, "4× MSAA"))),
     "ff7_field_autosize_text_box": (0, ((0, "Off"), (1, "Width"), (2, "Width and height"))),
-    "speedhack_step": (0.0, ((0.0, "Off"), (0.5, "0.5×"), (1.0, "1×"), (2.0, "2×"))),
-    "speedhack_max": (1.0, ((1.0, "Off"), (2.0, "2×"), (4.0, "4×"), (6.0, "6×"), (8.0, "8×"),
-                            (10.0, "10×"))),
 }
 
 # App-only flags: never written to FFNx.toml.
@@ -32,7 +31,7 @@ APP_FLAGS = {
     "setup_later": False,
     "setup_steam_skipped": False,
     "ffnx_debug_logging": False,
-    "show_app_version": True,
+    "show_app_version": not build_info.is_stable_release(),
 }
 
 SWITCHES = {
@@ -65,16 +64,16 @@ FFNX_CHOICES = ("internal_resolution_scale", "aspect_ratio", "enable_antialiasin
 # Vulkan (5) is the only renderer 7thDroid offers; FFNx's Auto would pick Direct3D 12, which crashes here.
 # FFNx's own version, FPS and debug lines only reach the title bar of a windowed game, which nobody sees;
 # DroidDeck shows FPS and performance itself.
+# The speed hack always starts off; its keys change the speed 1× at a time, up to 10×.
 FFNX_FIXED = {
     "renderer_backend": 5,
     "show_version": "false",
     "show_fps": "false",
     "show_renderer_backend": "false",
     "show_stats": "false",
+    "speedhack_step": 1.0,
+    "speedhack_max": 10.0,
 }
-
-# The step and limit FFNx ships with, used when only one of the two is switched on.
-SPEEDHACK_STEP, SPEEDHACK_MAX = 0.5, 8.0
 
 
 # The picture's shape for each aspect_ratio choice, or None for "Stretch to fill".
@@ -138,19 +137,9 @@ class Prefs:
         return value if value in allowed else CHOICES[key][0]
 
     def set(self, key, value):
-        """Store one setting. The speed hack's step and limit switch on and off together."""
+        """Store one setting."""
         self.default(key)  # an unknown key is a programming error
         self.values[key] = value
-        if key == "speedhack_step":
-            if not value:
-                self.values["speedhack_max"] = 1.0
-            elif self.get("speedhack_max") <= 1.0:
-                self.values["speedhack_max"] = SPEEDHACK_MAX
-        elif key == "speedhack_max":
-            if value <= 1.0:
-                self.values["speedhack_step"] = 0.0
-            elif not self.get("speedhack_step"):
-                self.values["speedhack_step"] = SPEEDHACK_STEP
         self.save()
 
     def label(self, key):
@@ -173,10 +162,6 @@ class Prefs:
         values.update(FFNX_FIXED)
         values["fullscreen"] = values["borderless"] = "false"
         values["window_size_x"], values["window_size_y"] = window_size(screen, self.get("aspect_ratio"))
-        step, limit = self.get("speedhack_step"), self.get("speedhack_max")
-        if not step or limit <= 1.0:
-            step, limit = SPEEDHACK_STEP, 1.0  # a limit of 1× leaves the speed hack nothing to do
-        values["speedhack_step"], values["speedhack_max"] = step, limit
         debug = self.get("ffnx_debug_logging")
         for key in VERBOSE_FFNX_KEYS:
             values[key] = "true" if debug else "false"

@@ -79,7 +79,6 @@ DEBUG_SWITCHES = (
      "slows the game a little and makes the logs larger"),
 )
 
-# FFNx has no setting for these; they are switched in the game and start off at every launch.
 def ordinal(number):
     """1st, 2nd, 3rd, 4th, ... 11th, 12th, 13th, 21st."""
     if 10 <= number % 100 <= 20:
@@ -87,14 +86,6 @@ def ordinal(number):
     else:
         suffix = {1: "st", 2: "nd", 3: "rd"}.get(number % 10, "th")
     return "%d%s" % (number, suffix)
-
-
-CHEAT_HOTKEYS = (
-    ("Random battles", "CTRL+B, or L3 then ○"),
-    ("Auto-attack", "CTRL+A, or L3 then △"),
-    ("Skip movies", "CTRL+S, or L3 then □"),
-    ("Soft reset", "CTRL+R, or L3 then Select+Start"),
-)
 
 
 class App(ui_gtk.Window):
@@ -802,7 +793,6 @@ class App(ui_gtk.Window):
             row = self.choice_row(title, choices or prefs.CHOICES[key][1], stored.get(key),
                                   change or (lambda value: self.save_pref(key, value)), detail=detail)
             content.append(keep(key, row))
-            return row
 
         content.append(self.section("General"))
         for name, title, detail in GENERAL_OPTIONS:
@@ -818,7 +808,7 @@ class App(ui_gtk.Window):
                             "Changing it deactivates the active ones that don't.")))
         else:
             content.append(self.info_row("Game language", "This release is English only", "English"))
-        switch("dark_theme", "Dark theme", change=self.set_theme)
+        choice("dark_theme", "Theme", choices=((False, "Light"), (True, "Dark")), change=self.set_theme)
 
         content.append(self.section("Controls"))
         for key, title, detail in CONTROL_SWITCHES:
@@ -836,24 +826,6 @@ class App(ui_gtk.Window):
         switch("enable_lighting", "Advanced lighting")
         switch("enable_ntscj_gamut_mode", "NTSC-J gamut mode")
         choice("ff7_field_autosize_text_box", "Auto-size field text box")
-
-        content.append(self.section("Cheats"))
-        for title, keys in CHEAT_HOTKEYS:
-            content.append(self.info_row(title, "Off at every launch. In game: %s" % keys))
-        speed = {}
-
-        def set_speed(key, value):
-            self.save_pref(key, value)
-            current = prefs.Prefs()  # the step and the limit switch on and off together
-            for name, row in speed.items():
-                row.set_value(current.get(name))
-
-        speed["speedhack_step"] = choice(
-            "speedhack_step", "Speed hack stepping", "In game: CTRL+↑/↓, or L3 then L1/R1",
-            change=lambda value: set_speed("speedhack_step", value))
-        speed["speedhack_max"] = choice(
-            "speedhack_max", "Speed hack max", "In game: CTRL+←/→, or L3 then L2/R2, turns it on",
-            change=lambda value: set_speed("speedhack_max", value))
 
         content.append(self.section("Debug"))
         for key, title, detail in DEBUG_SWITCHES:
