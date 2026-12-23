@@ -14,7 +14,7 @@ name: Tests
 # marker cannot be computed or read, the tests run.
 on:
   push:
-    branches: [master, ci/tests-through-flake] # the second is temporary, to try this workflow
+    branches: [master]
   workflow_call:
     inputs:
       skip_if_passed:
