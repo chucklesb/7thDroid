@@ -5,8 +5,8 @@ name: FFNx
 # artifact into the AppImage; nothing is published from here, and no unpatched or pinned fallback exists:
 # when the patches no longer apply to upstream's newest stable release, or it does not build, this fails.
 #
-# The built files are cached (actions/cache) under a key made of upstream's resolved commit, the hash of
-# packaging/ffnx/ and the MSVC toolset, so a run whose inputs are unchanged restores them and skips the
+# The built files are cached (actions/cache) under a key made of upstream's resolved commit and the hash
+# of packaging/ffnx/, so a run whose inputs are unchanged restores them and skips the
 # checkout and the compile. A call from release.yml uses the cache; the weekly run and a manual run
 # always build for real (a manual run can tick "rebuild" off). A cache entry cannot be replaced, so a
 # real build under an existing key leaves the stored files as they are: same inputs, same output.
@@ -50,10 +50,6 @@ jobs:
       VCPKG_BINARY_SOURCES: "clear;nuget,GitHub,${{ github.event_name == 'pull_request' && 'read' || 'readwrite' }}"
       VCPKG_NUGET_REPOSITORY: https://github.com/${{ github.repository }}
       VCPKG_DISABLE_METRICS: "1"
-      # The runner's newest MSVC (14.52) cannot build the dav1d header that FFNx 1.25.2's bimg bundles
-      # (C7780, __has_include_next); upstream fixed it after that release. 14.44 builds it. Drop this
-      # pin (and the build.ps1 argument) once the newest stable release builds with the newest toolset.
-      FFNX_MSVC_TOOLSET: "14.44"
     steps:
       - name: Set Git config
         run: |
@@ -79,7 +75,7 @@ jobs:
             ffnx-out/*.zip
             ffnx-out/build.json
             ffnx-out/SHA256SUMS
-          key: ffnx-build-${{ steps.upstream.outputs.commit }}-${{ hashFiles('7thdroid/packaging/ffnx/**') }}-${{ env.FFNX_MSVC_TOOLSET }}
+          key: ffnx-build-${{ steps.upstream.outputs.commit }}-${{ hashFiles('7thdroid/packaging/ffnx/**') }}
       # vcpkg's pinned old port versions need the whole history.
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         if: steps.cache.outputs.cache-hit != 'true'
@@ -108,7 +104,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "nuget setApiKey failed" }
       - name: Build FFNx
         if: steps.cache.outputs.cache-hit != 'true'
-        run: ./7thdroid/packaging/ffnx/build.ps1 -Source ffnx-src -OutDir ffnx-out -ToolsetVersion $env:FFNX_MSVC_TOOLSET
+        run: ./7thdroid/packaging/ffnx/build.ps1 -Source ffnx-src -OutDir ffnx-out
       # Saved only after a successful build; an existing entry under the key is left alone.
       - name: Save the build to the cache
         if: steps.cache.outputs.cache-hit != 'true'
@@ -119,7 +115,7 @@ jobs:
             ffnx-out/*.zip
             ffnx-out/build.json
             ffnx-out/SHA256SUMS
-          key: ffnx-build-${{ steps.upstream.outputs.commit }}-${{ hashFiles('7thdroid/packaging/ffnx/**') }}-${{ env.FFNX_MSVC_TOOLSET }}
+          key: ffnx-build-${{ steps.upstream.outputs.commit }}-${{ hashFiles('7thdroid/packaging/ffnx/**') }}
       - name: Upload vcpkg build logs
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
