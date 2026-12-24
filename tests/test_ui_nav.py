@@ -569,6 +569,11 @@ class NavigationTest(unittest.TestCase):
         size = chip.get_allocation()
         self.assertLess(size.height, self.app.tab_buttons[1].get_allocation().height * 0.6)
 
+    def test_the_empty_downloads_tab_says_what_it_is_for(self):
+        self.tab("Downloads")
+        self.assertIn("Nothing to download", self.texts())
+        self.assertIn("Mod downloads and updates will appear here.", self.texts())
+
     def test_pause_then_resume(self):
         item = self.add_download("a")
         self.tab("Downloads")
@@ -1260,7 +1265,7 @@ class NavigationTest(unittest.TestCase):
     def test_the_downloads_tab_offers_the_updates(self):
         self.refresh_with_update()
         self.tab("Downloads")
-        self.assertNotIn("No downloads", self.texts())
+        self.assertNotIn("Nothing to download", self.texts())
         self.assertTrue([t for t in self.texts() if t.startswith("v1.0 → v1.2 · about 2.0 MB")])
         self.assertEqual(self.update_keys(), ["update/m01", "update/m01/details"])  # one needs no Update all
         self.choose("update/m01/details")
