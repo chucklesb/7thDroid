@@ -869,6 +869,46 @@ class NavigationTest(unittest.TestCase):
         self.press("cancel")
         self.assert_page("menu/Play")
 
+    def tap_logo(self):
+        self.app.logo_button.clicked()
+        self.settle()
+
+    def test_the_icon_leads_to_play_from_anywhere(self):
+        self.tab("Settings")
+        self.tap_logo()
+        self.assert_page("menu/Play")
+        self.view_downloads()  # a tab a link led to, with pages under it
+        self.tap_logo()
+        self.assert_page("menu/Play")
+        self.assertEqual(self.history_keys(), ["menu/Play"])
+        self.open(self.app.show_profiles)
+        self.tap_logo()
+        self.assert_page("menu/Play")
+        self.tap_logo()
+        self.assert_page("menu/Play")
+
+    def test_the_icon_does_not_leave_a_task_a_popup_or_a_loading_page(self):
+        self.tab("Settings")
+        self.app.task = 12345
+        self.tap_logo()
+        self.app.task = None
+        self.assert_page("menu/Settings")
+        self.go_to("aspect_ratio")
+        self.press("activate")
+        self.tap_logo()
+        self.assertIsNotNone(self.app.popup)
+        self.press("cancel")
+        self.assert_page("menu/Settings")
+        self.open(self.app.show_loading_page, "Reading")
+        self.tap_logo()
+        self.assertIn("Reading", self.texts())
+
+    def test_the_icon_shows_the_setup_while_it_is_needed(self):
+        self.app.fixture_status = {"installed": False}
+        self.open(self.app.on_task_done, 12345, 0)
+        self.tap_logo()
+        self.assert_page("setup")
+
     def test_quit_asks_first(self):
         self.tab("Play")
         with mock.patch.object(self.app, "quit") as leave:

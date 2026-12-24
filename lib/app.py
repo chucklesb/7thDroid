@@ -634,6 +634,15 @@ class App(ui_gtk.Window):
         else:
             self.confirm_quit()
 
+    def go_home(self):
+        """The header's icon: the Play tab from any page, or the setup while that is needed. It does
+        nothing while a task runs or waits for an answer, or on a page that can't be left yet."""
+        if self.task is not None or self.pending is not None or self.popup is not None \
+                or self.on_cancel is None:
+            return
+        self.menu_tab = 0
+        self.go_root()
+
     def is_installed(self):
         return bool(self.status.get("installed"))
 

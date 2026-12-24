@@ -93,6 +93,8 @@ Controller navigation is the same every time:
   installed mod goes back to that mod, and one opened from Catalogs goes back to Catalogs. A link that
   lands on a tab, like **View downloads**, goes back too. Switching tabs starts over at that tab: from there
   **B** goes to the Play tab, and on the Play tab it asks before exiting.
+- Tapping the 7thDroid icon at the top left goes straight to the Play tab from any page. It does nothing
+  while an install or another task runs.
 - Closing a choice list returns to the row that opened it, with the page where it was.
 - After the right stick scrolls the selection away, the next D-pad press selects the first item on
   screen going down, or the last going up, without moving the page.
