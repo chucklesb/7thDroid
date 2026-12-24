@@ -160,6 +160,10 @@ controller, press **L3** first, then the button while the game waits for it.
 | Skip movies | L3, then □ | CTRL+S |
 | Soft reset | L3, then Select+Start | CTRL+R |
 
+The speed applies to fields, battles, the world map and minigames. Movies and menus always run at normal speed.
+How fast the game really gets depends on the device: at 60 FPS, 2× means drawing 120 frames a second.
+**Vertical sync** (**Settings > Graphics**) must be off, as it is by default.
+
 ### Game preparation
 
 Before the game starts, 7thDroid does what 7th Heaven's first Play does:

@@ -30,12 +30,17 @@ check "the app's settings are in FFNx.toml after the game" grep -qx 'enable_vsyn
 check "always Vulkan, whatever an older version stored" grep -qx 'renderer_backend = 5' "$GAME/FFNx.toml"
 check "a stale value from the old file is gone" grep -qx 'ff7_fps_limiter = 1' "$GAME/FFNx.toml"
 # Settings > Debug > Detailed logs: the loader's log, FFNx's traces and the whole environment.
+# The game's command also shows how frames reach the screen: past gamescope's layer only without vsync.
 printf 'renderer_backend = 0\nenable_steam_achievements = false\nenable_vsync = false\nff7_fps_limiter = 1\ntrace_all = false\ntrace_loaders = false\ntrace_renderer = false\nvertex_log = false\n' > "$GAME/FFNx.toml.7thdroid-default"
 printf '{"ffnx_debug_logging": true}' > "$T/.local/share/7thdroid/prefs.json"
 check "play with detailed logs" play
 check "detailed logs ask for the loader's log" grep -q 'Loader debug log: ' "$T/play.log"
 check "detailed logs say they are on" grep -q 'Detailed logs are on' "$T/play.log"
 check "detailed logs show the game's command" grep -q 'Command: cd ' "$T/play.log"
+check "without vsync the game skips gamescope's layer" grep -q 'Command: cd .*DISABLE_GAMESCOPE_WSI=1 vk_xwayland_wait_ready=true' "$T/play.log"
+printf '{"ffnx_debug_logging": true, "enable_vsync": true}' > "$T/.local/share/7thdroid/prefs.json"
+check "play with vsync" play
+check "with vsync it does not" bash -c "grep -q 'Command: cd ' '$T/play.log' && ! grep -q DISABLE_GAMESCOPE_WSI '$T/play.log'"
 check "detailed logs list the whole environment" grep -q 'Environment:.*every variable' "$T/.local/state/7thdroid/launch.log"
 check "detailed logs switch the FFNx traces on" grep -qx 'trace_loaders = true' "$GAME/FFNx.toml"
 check "detailed logs keep the flooding traces off" bash -c "grep -qx 'trace_all = false' '$GAME/FFNx.toml' && grep -qx 'trace_renderer = false' '$GAME/FFNx.toml' && grep -qx 'vertex_log = false' '$GAME/FFNx.toml'"
