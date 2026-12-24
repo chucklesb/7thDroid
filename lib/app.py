@@ -872,8 +872,6 @@ class App(ui_gtk.Window):
         content.append(self.section("Debug"))
         for key, title, detail in DEBUG_SWITCHES:
             switch(key, title, detail)
-        content.append(label("Graphics, controls and debug settings are written to FFNx.toml when "
-                             "the game starts.", "muted"))
         return content
 
     def save_pref(self, key, value):
