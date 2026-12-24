@@ -220,6 +220,8 @@ BUILT_IN_PRESETS = (
     "unab0mb's Choice+PlayStation (Swap AB-XO).cfg",
 )
 
+DEFAULT_PRESET = "[Default] Steam KB+PlayStation (Stock).cfg"
+
 # The gamepad values as an Xbox-style controller names them.
 GAMEPAD_NAMES = {
     235: "X", 236: "A", 237: "B", 238: "Y", 239: "LB", 240: "RB", 241: "LT", 242: "RT",

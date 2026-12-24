@@ -26,6 +26,8 @@ CHOICES = {
     "ff7_field_autosize_text_box": (0, ((0, "Off"), (1, "Width"), (2, "Width and height"))),
 }
 
+# What the first-run setup keeps between starts.
+SETUP_FLAGS = ("setup_later", "setup_steam_skipped")
 # App-only flags: never written to FFNx.toml.
 APP_FLAGS = {
     "setup_later": False,
@@ -146,6 +148,11 @@ class Prefs:
         """Store one setting."""
         self.default(key)  # an unknown key is a programming error
         self.values[key] = value
+        self.save()
+
+    def reset(self):
+        """Every setting back to its default; what the first-run setup noted is not a setting."""
+        self.values = {key: value for key, value in self.values.items() if key in SETUP_FLAGS}
         self.save()
 
     def label(self, key):

@@ -377,6 +377,10 @@ steps are fixed, and FFNx's own FPS, version and debug lines are always off, wha
 FFNx's Steam Compatibility is on when the game is started under Steam and off otherwise. A 1998 install
 also gets its music folder (`music/vgmstream`, used when it holds `.ogg` files).
 
+**Reset settings to defaults**, at the bottom, asks first, then puts everything on the page back to how
+7thDroid came and selects the default key bindings. Your mods and their options (including each mod's own
+update setting), profiles, saves, catalogs, custom key bindings and the game language stay as they are.
+
 **Key bindings** picks one of the controls presets and shows each action's keyboard key and controller
 button. Tap an action, then press the new key or button, or pick one from a list. An input that another
 action already used is cleared there. The built-in presets are never changed: your first edit saves a

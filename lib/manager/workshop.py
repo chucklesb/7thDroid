@@ -27,6 +27,15 @@ class OrderConstraintError(WorkshopError):
     pass
 
 
+# The general options the app shows, as a fresh install has them (assets/settings.xml.in).
+OPTION_DEFAULTS = {
+    "AutoActiveNewMods": True,
+    "AutoImportMods": True,
+    "AutoSortMods": True,
+    "AutoUpdateMods": False,
+    "BypassCompatibility": False,
+}
+
 MOD_CATEGORY_ORDER = {
     "miscellaneous": 0,
     "animations": 1,
@@ -801,6 +810,28 @@ class Workshop:
             library_file.save()
             self.library = library_file.library
 
+    def reset_settings(self):
+        """The general options and the controls preset as a fresh install has them.
+
+        Only new mods take the default update policy: the installed ones keep the player's choice. The
+        game language stays, because changing it can deactivate mods."""
+        if self.settings is None:
+            self.load()
+        for name, enabled in OPTION_DEFAULTS.items():
+            self.settings.set_option(name, enabled)
+        self.settings.save()
+        library_file = self.library_file_object()
+        library_file.set_default_update("Install" if OPTION_DEFAULTS["AutoUpdateMods"] else "Notify",
+                                        installed=False)
+        library_file.save()
+        self.library = library_file.library
+        self._select_default_preset()
+
+    def _select_default_preset(self):
+        names = [file for _display, file in self.control_presets()]
+        if names:
+            self.set_input_config(controls.DEFAULT_PRESET if controls.DEFAULT_PRESET in names else names[0])
+
     def control_presets(self):
         """(display name, file name) for 7th Heaven's ff7input.cfg presets."""
         folder = os.path.join(os.path.dirname(self.workshop), "Resources", "Controls")
@@ -904,10 +935,7 @@ class Workshop:
         except OSError as e:
             raise WorkshopError("Could not delete the controls preset: %s" % e) from e
         if self.settings.game_launch_settings.get("InGameConfigOption", "").strip() == name:
-            names = [file for _display, file in self.control_presets()]
-            default = "[Default] Steam KB+PlayStation (Stock).cfg"
-            if names:
-                self.set_input_config(default if default in names else names[0])
+            self._select_default_preset()
 
     def deactivate_unsupported_language_mods(self):
         """Turn off active mods that don't run in the selected game language."""

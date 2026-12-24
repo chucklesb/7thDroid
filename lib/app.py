@@ -872,7 +872,34 @@ class App(ui_gtk.Window):
         content.append(self.section("Debug"))
         for key, title, detail in DEBUG_SWITCHES:
             switch(key, title, detail)
+
+        content.append(self.section("Reset"))
+        content.append(self.menu_row(keep, "Reset settings to defaults", self.confirm_reset_settings,
+                                     "Your mods, saves and game language stay as they are"))
         return content
+
+    def confirm_reset_settings(self):
+        self.confirm("Reset settings to defaults?",
+                     "Everything on the Settings page goes back to how 7thDroid came, and the default key "
+                     "bindings are selected.\n\nYour mods and their options, profiles, saves, catalogs, "
+                     "custom key bindings and the game language stay as they are.",
+                     "Reset settings", self.reset_settings)
+
+    def reset_settings(self):
+        try:
+            self.shop().reset_settings()
+            stored = prefs.Prefs()
+            stored.reset()
+        except (KeyError, OSError, workshop.WorkshopError) as e:
+            self.settings_error("Could not reset the settings", str(e))
+            return
+        self.set_version_visible(stored.get("show_app_version"))
+        if not os.environ.get("SEVENTHDROID_UI_TRACE"):
+            self.trace_path = self.ui_trace_path()
+        if self.dark != stored.get("dark_theme"):
+            self.set_dark(stored.get("dark_theme"))
+        self.go_back()
+        self.show_toast("Settings are back to their defaults")
 
     def save_pref(self, key, value):
         try:
