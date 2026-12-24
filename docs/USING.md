@@ -59,7 +59,7 @@ To update 7thDroid itself, update the tile from the Desktop page when a new rele
 install is kept. Then run **Manage > Update or repair** once. Steam's **7thDroid** entry needs no
 update of its own: it opens the tile.
 
-An install made by 7thDroid 0.2.0, which used 7th Heaven itself, is brought along the first time the new
+An install made by 7thDroid 0.2.0 or earlier, which used 7th Heaven itself, is brought along the first time the new
 version opens. Your mods, profiles and settings move from `C:\7th Heaven` to `C:\7thDroid`, and Steam's
 **7th Heaven** entry becomes **7thDroid**.
 
