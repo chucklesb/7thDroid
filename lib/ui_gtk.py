@@ -99,11 +99,20 @@ SIZES = {
     "osk_gap": 2, "osk_radius": 5,
 }
 
-# Page heights the right stick scrolls per 30 ms tick at full deflection; less when pushed less.
+# Page heights the right stick scrolls per 30 ms tick at full deflection; less when pushed less, more
+# the longer it is held (ui_scroll.StickHold).
 STICK_SCROLL = 0.10
 
 # How far a press may wander, at 720p, before it is a drag that scrolls instead of a tap.
 DRAG_SLOP = 16
+# The scrollbar is thin, so a press this far from the window's edge, and this far above or below the
+# handle, still takes hold of it (px at 720p). On the handle a drag starts after BAR_SLOP.
+BAR_REACH = 52
+BAR_REACH_ENDS = 24
+BAR_SLOP = 5
+# A list that shows its first rows at once adds the rest this many at a time, this often (ms).
+QUIET_ROWS = 15
+QUIET_EVERY_MS = 60
 
 CSS = """
 window, .root {{ background-color: {background}; color: {text}; font-size: {font}px; }}
@@ -420,6 +429,7 @@ class Window:
         self.button_boxes = []
         self.media_boxes = []
         self.lazy_lists = []
+        self.stick = ui_scroll.StickHold()
         self.page_scroller = None
         self.on_cancel = None
         self.cancelling = False  # a task is being stopped by the app
@@ -718,16 +728,19 @@ class Window:
             card.pack_start(row, False, False, 0)
         return card
 
-    def lazy_group(self, items, build, loaded, batch, on_built=None):
+    def lazy_group(self, items, build, loaded, batch, on_leave=None):
         """A group of rows for ITEMS, built as the page is read instead of all at once.
 
         BUILD(item) makes a row; the first LOADED are made now, then BATCH more whenever the page
         scrolls within a few screens of the end of what is built (ui_scroll.wants_more), so a long
-        list shows no seam and a row already on screen is never rebuilt. ON_BUILT(count) hears how
-        many rows exist after each batch.
+        list shows no seam and a row already on screen is never rebuilt. The rest follows quietly in
+        small steps, so the scrollbar soon covers the whole list. ON_LEAVE(count) hears how many rows
+        it takes to come back to the same place, when the page is left or built again.
         """
         card = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "group")
-        state = {"built": 0, "idle": None, "adjustment": None, "then": None, "handlers": []}
+        state = {"built": 0, "idle": None, "quiet": None, "adjustment": None, "then": None,
+                 "handlers": []}
+        rows = []
 
         def add(count):
             end = min(len(items), state["built"] + count)
@@ -740,10 +753,33 @@ class Window:
                 row = build(items[state["built"]])
                 card.pack_start(row, False, False, 0)
                 fresh.append(row)
+                rows.append(row)
                 state["built"] += 1
-            if on_built is not None:
-                on_built(state["built"])
             return fresh
+
+        def show_more(count):
+            for widget in add(count):
+                widget.show_all()
+                self._motion_events(widget)
+
+        def quietly():
+            if card.get_mapped():
+                show_more(QUIET_ROWS)
+            if state["built"] < len(items):
+                return True
+            state["quiet"] = None
+            return False
+
+        def leave():
+            adjustment = state["adjustment"]
+            if on_leave is None or adjustment is None or not card.get_mapped():
+                return
+            count = ui_scroll.rows_needed(adjustment.get_value(), adjustment.get_page_size(),
+                                          adjustment.get_upper(), state["built"])
+            focus = self.win.get_focus()
+            if focus in rows:  # the stick may have scrolled the selection away
+                count = max(count, rows.index(focus) + 1)
+            on_leave(count)
 
         def wanted():
             adjustment = state["adjustment"]
@@ -754,9 +790,7 @@ class Window:
         def fill():
             state["idle"] = None
             if wanted():
-                for widget in add(batch):
-                    widget.show_all()
-                    self._motion_events(widget)
+                show_more(batch)
             return False
 
         def check(*_):
@@ -772,12 +806,18 @@ class Window:
             state["handlers"] = [adjustment.connect("value-changed", check),
                                  adjustment.connect("changed", check)]
             check()
+            if state["built"] < len(items):
+                state["quiet"] = GLib.timeout_add(QUIET_EVERY_MS, quietly,
+                                                  priority=GLib.PRIORITY_LOW)
 
         def gone(_card):
             # The page outlives a list that is replaced (a new search), and so does its adjustment.
             if state["idle"] is not None:
                 GLib.source_remove(state["idle"])
                 state["idle"] = None
+            if state["quiet"] is not None:
+                GLib.source_remove(state["quiet"])
+                state["quiet"] = None
             for handler in state["handlers"]:
                 state["adjustment"].disconnect(handler)
             state["handlers"] = []
@@ -792,9 +832,7 @@ class Window:
             if state["built"] >= len(items):
                 return False
             state["then"] = then
-            for widget in add(batch):
-                widget.show_all()
-                self._motion_events(widget)
+            show_more(batch)
             return True
 
         add(loaded)
@@ -802,8 +840,14 @@ class Window:
         card.connect("destroy", gone)
         card.connect("size-allocate", allocated)
         card.load_more = load_more
+        card.leave = leave
         self.lazy_lists.append(card)
         return card
+
+    def leave_lists(self):
+        """Note how much of the lists on screen it takes to come back to the same place."""
+        for card in self.lazy_lists:
+            card.leave()
 
     def _more_rows(self, root, then):
         """Build the next rows of a lazy list on ROOT, if it has any left, and call THEN when they
@@ -1077,10 +1121,24 @@ class Window:
         once it has clearly become a vertical drag with somewhere to go. Until then, and on a page that
         fits, the press stays an ordinary tap however much the finger wobbles. A press on a page that
         is still coasting only stops it: it never taps what is underneath.
+
+        A drag that starts on or near the scrollbar's handle, while it shows, moves the handle
+        instead. GTK's own handling is not used: the bar is too thin for a finger, and a press beside
+        the handle would jump there.
         """
         gesture = Gtk.GestureDrag.new(widget)
         gesture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-        state = {"value": 0.0, "dragging": False, "samples": [], "tick": None}
+        state = {"value": 0.0, "dragging": False, "samples": [], "tick": None, "bar": None, "keep": None}
+
+        def let_go():
+            state["bar"] = None
+            if state["keep"] is not None:
+                GLib.source_remove(state["keep"])
+                state["keep"] = None
+
+        def keep_showing():
+            scroller.get_vadjustment().value_changed()  # GTK hides a bar that rests for 2 s
+            return True
 
         def stop_coasting():
             if state["tick"] is not None:
@@ -1114,14 +1172,37 @@ class Window:
 
             state["tick"] = widget.add_tick_callback(tick)
 
-        def begin(gesture, _x, _y):
+        def begin(gesture, x, y):
+            let_go()
             state["value"] = scroller.get_vadjustment().get_value()
             state["dragging"] = False
             state["samples"] = []
-            if stop_coasting():
+            coasting = stop_coasting()
+            on_bar, on_handle = self._bar_hit(widget, scroller, x, y)
+            if on_handle:
+                state["bar"] = ui_scroll.BarDrag(state["value"])
+            if coasting or on_bar:
                 gesture.set_state(Gtk.EventSequenceState.CLAIMED)
 
+        def update_bar(gesture, dy):
+            if not state["dragging"]:
+                if abs(dy) < self.px(BAR_SLOP):
+                    return
+                state["dragging"] = True
+                state["bar"].offset = dy  # no jump by the slop
+                state["keep"] = GLib.timeout_add(1000, keep_showing)
+                gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            adjustment = scroller.get_vadjustment()
+            bar = scroller.get_vscrollbar()
+            start, end = bar.get_slider_range()
+            adjustment.set_value(state["bar"].move(
+                dy, bar.get_range_rect().height - (end - start), adjustment.get_lower(),
+                adjustment.get_upper() - adjustment.get_page_size()))
+
         def update(gesture, dx, dy):
+            if state["bar"] is not None:
+                update_bar(gesture, dy)
+                return
             adjustment = scroller.get_vadjustment()
             if not state["dragging"]:
                 if abs(dy) < self.px(DRAG_SLOP) or abs(dy) < abs(dx):
@@ -1140,7 +1221,10 @@ class Window:
                 samples.pop(0)
 
         def end(_gesture, _dx, _dy):
-            if state["dragging"]:
+            if state["bar"] is not None:
+                state["dragging"] = False
+                let_go()
+            elif state["dragging"]:
                 state["dragging"] = False
                 coast(ui_scroll.release_velocity(state["samples"], time.monotonic()))
             state["samples"] = []
@@ -1153,7 +1237,22 @@ class Window:
         # closures. Left to the garbage collector, the gesture is freed after its widget and GTK
         # warns "instance has no handler with id N" while unhooking it. Dropping it on destroy frees
         # it in step with the widget.
-        widget.connect("destroy", lambda w: setattr(w, "drag_gesture", None))
+        widget.connect("destroy", lambda w: (let_go(), setattr(w, "drag_gesture", None)))
+
+    def _bar_hit(self, widget, scroller, x, y):
+        """(on the bar, near its handle) for a press at X, Y in WIDGET; both False while it is hidden."""
+        bar = scroller.get_vscrollbar()
+        if bar is None or not bar.get_mapped() or bar.get_opacity() <= 0:
+            return False, False
+        place = bar.translate_coordinates(widget, 0, 0)
+        if place is None:
+            return False, False
+        left, top = place
+        start, end = bar.get_slider_range()
+        ends = self.px(BAR_REACH_ENDS)
+        right = left + bar.get_allocated_width()
+        return (left <= x <= right,
+                right - self.px(BAR_REACH) <= x <= right and top + start - ends <= y <= top + end + ends)
 
     def _motion_events(self, widget):
         """Ask for drag events on everything that has a window of its own, so no drag goes unseen."""
@@ -1445,6 +1544,7 @@ class Window:
         self.close_keyboard()
         self.close_popup(restore=False)
         self._remember()
+        self.leave_lists()
         old = self.stack.get_visible_child()
         self._motion_events(page)
         self.stack.add(page)
@@ -2122,6 +2222,7 @@ class Window:
                 self.pad_action(action)
         if self.pads.active():
             return True
+        self.stick.reset()
         self.pad_timer = None
         return False
 
@@ -2189,6 +2290,7 @@ class Window:
             return
         adjustment = scroller.get_vadjustment()
         step = max(8.0, adjustment.get_page_size() * STICK_SCROLL)
+        step *= self.stick.factor(amount, time.monotonic())
         adjustment.set_value(adjustment.get_value() + amount * step)
 
     def check_owner(self):

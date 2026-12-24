@@ -121,5 +121,62 @@ class WantsMoreTest(unittest.TestCase):
         self.assertTrue(ui_scroll.wants_more(0, 600, 1500, 40, ahead=2.0))
 
 
+class RowsNeededTest(unittest.TestCase):
+    def test_the_top_needs_two_pages(self):
+        self.assertEqual(ui_scroll.rows_needed(0, 600, 6000, 100), 20)
+
+    def test_never_more_than_were_built(self):
+        self.assertEqual(ui_scroll.rows_needed(5400, 600, 6000, 100), 100)
+
+    def test_without_a_layout_all_are_needed(self):
+        self.assertEqual(ui_scroll.rows_needed(0, 0, 0, 60), 60)
+
+
+class StickHoldTest(unittest.TestCase):
+    @staticmethod
+    def hold(stick, amount, start, end):
+        factor, now = None, start
+        while now <= end + 1e-9:
+            factor = stick.factor(amount, now)
+            now += 0.03125
+        return factor
+
+    def test_the_speed_is_the_seconds_held_up_to_eight(self):
+        for seconds, factor in ((0, 1), (1, 1), (2, 2), (4, 4), (8, 8), (12, 8)):
+            self.assertAlmostEqual(self.hold(ui_scroll.StickHold(), -1.0, 0.0, seconds), factor)
+
+    def test_turning_round_easing_off_or_letting_go_starts_over(self):
+        for interrupt in (lambda stick: stick.factor(-1.0, 4.03), lambda stick: stick.factor(0.4, 4.03),
+                          lambda stick: stick.reset()):
+            stick = ui_scroll.StickHold()
+            self.assertAlmostEqual(self.hold(stick, 1.0, 0.0, 4.0), 4)
+            interrupt(stick)
+            self.assertEqual(stick.factor(1.0, 4.06), 1.0)
+
+    def test_a_small_push_never_speeds_up(self):
+        self.assertEqual(self.hold(ui_scroll.StickHold(), 0.5, 0.0, 9.0), 1.0)
+
+
+class BarDragTest(unittest.TestCase):
+    def test_the_handle_crosses_the_page(self):
+        drag = ui_scroll.BarDrag(0)
+        self.assertEqual(drag.move(250, 500, 0, 4000), 2000)
+        self.assertEqual(drag.move(500, 500, 0, 4000), 4000)
+
+    def test_past_the_end_the_finger_has_to_come_back_first(self):
+        drag = ui_scroll.BarDrag(0)
+        self.assertEqual(drag.move(600, 500, 0, 4000), 4000)
+        self.assertEqual(drag.move(500, 500, 0, 4000), 4000)
+        self.assertEqual(drag.move(250, 500, 0, 4000), 2000)
+
+    def test_a_list_that_grows_does_not_move_the_page(self):
+        drag = ui_scroll.BarDrag(0)
+        self.assertEqual(drag.move(100, 500, 0, 4000), 800)
+        self.assertEqual(drag.move(100, 480, 0, 8000), 800)
+
+    def test_a_page_that_fits_stays(self):
+        self.assertEqual(ui_scroll.BarDrag(0).move(50, 0, 0, 0), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
