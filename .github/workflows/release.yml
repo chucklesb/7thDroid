@@ -7,9 +7,8 @@ name: Release
 # it publishes a pre-release for testing instead, built as "7thDroid Canary" with a red icon so its
 # DroidDeck tile is told apart from the release's. DroidDeck's GitHub install passes over pre-releases
 # while a normal release is among the 15 newest, so delete old pre-releases after each release.
-# A normal release's notes are its "## [X.Y.Z]" section of CHANGELOG.md, which must exist; a
-# pre-release lists the commits since the most recent earlier release, pre-release or normal
-# (packaging/release-notes.py).
+# Every release's notes, a pre-release's too, are its "## [<version>]" section of CHANGELOG.md, which
+# must exist (packaging/release-notes.py).
 # The AppImage bundles upstream's newest stable FFNx release, downloaded and checked during the build
 # (packaging/fetch-ffnx.py); if that fails, there is no release.
 # A pull request only tests and builds; its AppImage is kept as the run's artifact. A push to master
@@ -57,10 +56,10 @@ jobs:
           elif [ "$EVENT" = workflow_dispatch ]; then
             [ "$prerelease" = true ] || { echo "A branch publishes pre-releases; set VERSION to $version-beta.1 or similar." >&2; exit 1; }
           fi
-          # A normal release's notes are its CHANGELOG.md section.
-          if [ "$prerelease" = false ] && { [ "$GITHUB_REF_TYPE" = tag ] || [ "$EVENT" = workflow_dispatch ]; }; then
-            grep -qF "## [$version]" CHANGELOG.md 2>/dev/null \
-              || { echo "CHANGELOG.md has no '## [$version]' section for this release." >&2; exit 1; }
+          # The notes are the version's CHANGELOG.md section; stop now if it is missing.
+          if [ "$GITHUB_REF_TYPE" = tag ] || [ "$EVENT" = workflow_dispatch ]; then
+            python3 packaging/release-notes.py --version "$version" --prerelease "$prerelease" \
+              --ref "$GITHUB_REF_NAME" >/dev/null
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
@@ -90,10 +89,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      # The whole history and its tags, for the release notes.
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          fetch-depth: 0
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: AppImage-aarch64
@@ -109,8 +105,7 @@ jobs:
             echo "Release $tag already exists; bump VERSION for a new one." >&2
             exit 1
           fi
-          # The notes: a normal release's CHANGELOG.md section (checked before the build), or for a
-          # pre-release the commits since the most recent earlier release of any kind.
+          # The notes: the version's CHANGELOG.md section, checked before the build.
           python3 packaging/release-notes.py --version "$VERSION" --prerelease "$PRERELEASE" \
             --ref "$GITHUB_REF_NAME" --ffnx dist/FFNx-version.json > notes.md
           extra=()

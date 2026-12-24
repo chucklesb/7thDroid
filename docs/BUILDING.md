@@ -241,10 +241,11 @@ with a red icon (`assets/7thdroid-canary.png`), on its tile and in the app's
 header, so it is told apart from the release. Both
 tiles work on the same install.
 
-Release notes: a normal release uses its `## [X.Y.Z]` section of `CHANGELOG.md` ([Keep a
-Changelog](https://keepachangelog.com/) format), and the workflow stops if that section is missing. A
-pre-release lists the commit subjects since the most recent earlier release, pre-release or normal,
-leaving out merges and `VERSION` bumps. "Most recent" is by version number, not by history: each
-pre-release is built on a rebuilt `canary` branch, so the previous one is usually not an ancestor.
-`packaging/release-notes.py` writes the notes; title the `VERSION` commit `release: <version>` so it
-is left out. Both kinds end with the bundled FFNx version.
+Release notes: every release, pre-releases included, uses its `## [<version>]` section of
+`CHANGELOG.md`, and the workflow stops if that section is missing. Write it on `master` before the
+release, for players rather than developers: a short **Highlights** paragraph, then **New**, **Changed**
+and **Fixed**, each with the most important change first. Leave out internal work such as tests, builds
+and refactoring. Add the version's comparison link at the end of the file; the notes link to it for the
+full list of commits. A normal release's section covers everything since the previous normal release, so
+combine the sections of its betas into it. `packaging/release-notes.py` writes the notes, which end with
+the bundled FFNx version. Title the `VERSION` commit `release: <version>`.
