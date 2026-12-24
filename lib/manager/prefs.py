@@ -37,7 +37,7 @@ APP_FLAGS = {
 SWITCHES = {
     "warn_mod_code": True,
     "dark_theme": True,
-    "enable_analogue_controls": False,
+    "enable_analogue_controls": True,
     "enable_auto_run": False,
     "enable_inverted_horizontal_camera_controls": False,
     "enable_inverted_vertical_camera_controls": False,

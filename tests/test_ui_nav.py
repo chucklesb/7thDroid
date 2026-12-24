@@ -265,6 +265,27 @@ class NavigationTest(unittest.TestCase):
         up = self.walk("up")
         self.assertEqual(up, list(reversed(down)))
 
+    def test_the_camera_switches_need_analog_controls(self):
+        inverted = list(app.ANALOG_ONLY)
+        prefs.Prefs().set(inverted[0], True)
+        self.tab("Settings")
+        self.go_to("enable_analogue_controls")  # on by default
+        self.press("down", "down")
+        self.assertEqual(self.focus(), inverted[0])
+        self.press("up", "up", "activate")
+        self.assertFalse(prefs.Prefs().get("enable_analogue_controls"))
+        keys = [ui_gtk.nav_key(w) for w in self.app._controls(self.app.nav_root())]
+        self.assertFalse(set(inverted) & set(keys))  # grayed out: the selection passes them
+        self.assertTrue(prefs.Prefs().get(inverted[0]))  # and the choice is kept
+        self.tab("Play")
+        self.tab("Settings")
+        keys = [ui_gtk.nav_key(w) for w in self.app._controls(self.app.nav_root())]
+        self.assertFalse(set(inverted) & set(keys))
+        self.go_to("enable_analogue_controls", "down" if self.focus() == "AutoActiveNewMods" else "up")
+        self.press("activate")
+        keys = [ui_gtk.nav_key(w) for w in self.app._controls(self.app.nav_root())]
+        self.assertTrue(set(inverted) <= set(keys))
+
     def test_a_choice_popup_opens_and_closes(self):
         self.tab("Settings")
         self.go_to("internal_resolution_scale")

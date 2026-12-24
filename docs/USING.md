@@ -352,7 +352,7 @@ folder outlives uninstalling 7thDroid and reinstalling DroidDeck, and you can co
 | Section | |
 |---|---|
 | General | Activate newly installed mods, import mods copied into the library, warn when a mod contains code, auto sort, auto update, ignore compatibility restrictions, the game language (2026 Steam, GOG and Windows Store releases), and the theme (dark or light). |
-| Controls | Analog controls, auto run, inverted camera controls, and **Key bindings**. |
+| Controls | Analog controls (on by default), auto run, inverting the camera (with analog controls only), and **Key bindings**. |
 | Graphics | Internal resolution, aspect ratio, antialiasing, vertical uncrop, anisotropic filtering, advanced lighting, NTSC-J gamut and field text box sizing. |
 | Debug | 7thDroid version in the header (shown by default in a Canary build only), and **Detailed logs** for problem reports. |
 

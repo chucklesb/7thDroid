@@ -64,11 +64,16 @@ GENERAL_OPTIONS = (
 )
 
 CONTROL_SWITCHES = (
-    ("enable_analogue_controls", "Analog controls", None),
+    ("enable_analogue_controls", "Analog controls",
+     "Move with the left stick in any direction, and turn the camera with the right"),
     ("enable_auto_run", "Auto run", None),
-    ("enable_inverted_horizontal_camera_controls", "Invert horizontal controls", None),
-    ("enable_inverted_vertical_camera_controls", "Invert vertical controls", None),
+    ("enable_inverted_horizontal_camera_controls", "Invert camera left/right",
+     "Right stick, in battles and on the world map. Needs Analog controls"),
+    ("enable_inverted_vertical_camera_controls", "Invert camera up/down",
+     "Right stick, in battles and on the world map. Needs Analog controls"),
 )
+# These do nothing in FFNx while "Analog controls" is off, so they are grayed out then.
+ANALOG_ONLY = ("enable_inverted_horizontal_camera_controls", "enable_inverted_vertical_camera_controls")
 
 DEBUG_SWITCHES = (
     ("show_app_version", "Show 7thDroid version",
@@ -802,6 +807,7 @@ class App(ui_gtk.Window):
             row = self.switch_row(title, stored.get(key) if on is None else on,
                                   change or (lambda value: self.save_pref(key, value)), detail=detail)
             content.append(keep(key, row))
+            return row
 
         def choice(key, title, detail=None, choices=None, change=None):
             row = self.choice_row(title, choices or prefs.CHOICES[key][1], stored.get(key),
@@ -825,8 +831,20 @@ class App(ui_gtk.Window):
         choice("dark_theme", "Theme", choices=((False, "Light"), (True, "Dark")), change=self.set_theme)
 
         content.append(self.section("Controls"))
+        analog_only = []
+
+        def save_analog(value):
+            if self.save_pref("enable_analogue_controls", value) is False:
+                return False
+            for row in analog_only:
+                row.set_sensitive(value)
+            return True
+
         for key, title, detail in CONTROL_SWITCHES:
-            switch(key, title, detail)
+            row = switch(key, title, detail, change=save_analog if key == "enable_analogue_controls" else None)
+            if key in ANALOG_ONLY:
+                row.set_sensitive(stored.get("enable_analogue_controls"))
+                analog_only.append(row)
         content.append(self.menu_row(keep, "Key bindings", self.show_bindings,
                                      os.path.splitext(preset)[0] or "No preset selected"))
 

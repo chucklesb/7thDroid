@@ -150,6 +150,7 @@ button.row {{ background-color: {surface}; border-color: {line}; padding: {pad_s
 button.row:active {{ background-color: {surface_variant}; }}
 .group button.row {{ background-color: transparent; border-color: transparent; }}
 .group button.row:active {{ background-color: {surface_variant}; }}
+button.row:disabled {{ opacity: 0.5; }}
 .group button.row.selected, button.row.selected {{ border-color: {primary}; background-color: alpha({primary}, 0.14); }}
 .info-row {{ padding: {pad_s}px {pad}px; min-height: {row}px; }}
 .row-title {{ font-weight: 600; }}
