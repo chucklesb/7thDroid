@@ -368,6 +368,16 @@ class NavigationTest(unittest.TestCase):
                                 for number in range(1, 71)])
         self.assertEqual(self.focus(), "back")
 
+    def test_moving_between_pages_does_not_run_the_status_script(self):
+        self.cache_catalog(3)
+        with mock.patch.object(self.app, "refresh") as refresh:
+            self.app.show_installed()
+            self.app.show_catalogs()
+            self.settle()
+            self.choose("catalog/" + self.mod_id(2))
+            self.press("cancel")
+        refresh.assert_not_called()
+
     def entry(self, key="search"):
         return next(widget for widget in self.app._controls(self.app.nav_root())
                     if ui_gtk.nav_key(widget) == key)

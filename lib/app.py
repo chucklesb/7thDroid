@@ -160,6 +160,8 @@ class App(ui_gtk.Window):
     # ---- status and tasks -------------------------------------------------------------------
 
     def refresh(self):
+        """Read the install's state again. This runs a script, which holds the window up, so it is for
+        the app's start and the end of a task: nothing else changes what it reports."""
         env = dict(os.environ)
         env.pop("SEVENTHDROID_UI", None)
         try:
@@ -170,6 +172,11 @@ class App(ui_gtk.Window):
             self.status = json.loads(result.stdout)
         except (OSError, ValueError, RuntimeError) as e:
             self.status = {"installed": False, "status_error": str(e)}
+
+    def ensure_status(self):
+        """For a page being opened: read the state only while there is no install to show."""
+        if not self.status.get("installed"):
+            self.refresh()
 
     def task_log(self):
         """7thdroid.log: the output of this session's tasks and the window's own diagnostics."""
@@ -459,7 +466,7 @@ class App(ui_gtk.Window):
         return None
 
     def show_setup(self, note=None):
-        self.refresh()
+        self.ensure_status()
         if not self.status.get("installed"):
             self.history.reset()  # nothing to go back to until the game is installed
         steps = self.setup_steps()
@@ -1074,7 +1081,7 @@ class App(ui_gtk.Window):
 
     def show_installed(self, note=None, focus_key=None):
         """The current profile's mods. FOCUS_KEY selects a control by its key (after a move)."""
-        self.refresh()
+        self.ensure_status()
         if not self.status.get("installed"):
             self.show_message("Installed mods", NOT_SET_UP)
             return
@@ -1513,7 +1520,7 @@ class App(ui_gtk.Window):
         return workshop.Workshop(self.status["compatdata"]).load()
 
     def show_profiles(self):
-        self.refresh()
+        self.ensure_status()
         if not self.status.get("installed"):
             self.show_message("Profiles", NOT_SET_UP)
             return
@@ -1696,7 +1703,7 @@ class App(ui_gtk.Window):
     # ---- local mods -------------------------------------------------------------------------
 
     def show_import(self, folder=None):
-        self.refresh()
+        self.ensure_status()
         if not self.status.get("installed"):
             self.show_message("Import a mod", NOT_SET_UP)
             return
@@ -1791,7 +1798,7 @@ class App(ui_gtk.Window):
         self.on_cancel = None
 
     def show_catalogs(self, note=None, search=None):
-        self.refresh()
+        self.ensure_status()
         if not self.status.get("installed"):
             self.show_message("Catalogs", NOT_SET_UP)
             return
@@ -2605,7 +2612,7 @@ class App(ui_gtk.Window):
     # ---- subscriptions ----------------------------------------------------------------------
 
     def show_subscriptions(self, note=None):
-        self.refresh()
+        self.ensure_status()
         try:
             w = self.shop()
             subscriptions = w.settings.subscriptions
@@ -2768,7 +2775,7 @@ class App(ui_gtk.Window):
 
     def refresh_catalogs(self):
         """Refresh all catalogs, Refresh now and Try again: fetch whether or not it is due."""
-        self.refresh()
+        self.ensure_status()
         if not self.status.get("installed"):
             self.show_message("Catalogs", NOT_SET_UP)
             return
