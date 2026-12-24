@@ -181,12 +181,11 @@ play_game() {
   check_compatdata "$COMPATDATA"
   # Wine loads the loader's dinput.dll from the game folder before its own.
   game_env=("WINEDLLOVERRIDES=dinput=n,b${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}")
-  # Without vsync FFNx only takes Vulkan's immediate mode, which gamescope's layer does not offer; it then
-  # falls back to vsync, and the speed hack stays at 1x. X11 does offer it. gamescope turns the driver's
-  # wait for finished frames off for its layer; without the layer it is needed, or the picture flashes black.
-  if grep -qE '^enable_vsync *= *false' "$game_folder/FFNx.toml" 2>/dev/null; then
-    game_env+=(DISABLE_GAMESCOPE_WSI=1 vk_xwayland_wait_ready=true)
-  fi
+  # FFNx runs without vsync (lib/manager/prefs.py) and then only takes Vulkan's immediate mode, which
+  # gamescope's layer does not offer; it falls back to vsync, and the speed hack stays at 1x. X11 does offer
+  # it. gamescope turns the driver's wait for finished frames off for its layer; without the layer it is
+  # needed, or the picture flashes black.
+  game_env+=(DISABLE_GAMESCOPE_WSI=1 vk_xwayland_wait_ready=true)
   if [ "$DRY_RUN" = 1 ]; then
     (
       cd "$game_folder" || exit 1

@@ -162,7 +162,6 @@ controller, press **L3** first, then the button while the game waits for it.
 
 The speed applies to fields, battles, the world map and minigames. Movies and menus always run at normal speed.
 How fast the game really gets depends on the device: at 60 FPS, 2× means drawing 120 frames a second.
-**Vertical sync** (**Settings > Graphics**) must be off, as it is by default.
 
 ### Game preparation
 
@@ -354,7 +353,7 @@ folder outlives uninstalling 7thDroid and reinstalling DroidDeck, and you can co
 |---|---|
 | General | Activate newly installed mods, import mods copied into the library, warn when a mod contains code, auto sort, auto update, ignore compatibility restrictions, the game language (2026 Steam, GOG and Windows Store releases), and the theme (dark or light). |
 | Controls | Analogue controls, auto run, inverted camera controls, and **Key bindings**. |
-| Graphics | Internal resolution, aspect ratio, antialiasing, vertical uncrop, anisotropic filtering, vertical sync, advanced lighting, NTSC-J gamut and field text box sizing. |
+| Graphics | Internal resolution, aspect ratio, antialiasing, vertical uncrop, anisotropic filtering, advanced lighting, NTSC-J gamut and field text box sizing. |
 | Debug | 7thDroid version in the header (shown by default in a Canary build only), and **Detailed logs** for problem reports. |
 
 FINAL FANTASY VII always runs in a window, so there is no window mode or resolution setting. The window
@@ -370,11 +369,12 @@ Turning auto-activation off, or leaving the code warning on, means a mod copied 
 listed but not enabled.
 
 `FFNx.toml` is written from scratch just before each launch: FFNx's own default file, then the graphics,
-controls and debug choices above, then the active mods' FFNx settings. Nothing is read back
-from the previous file, so edits to it don't last, and a mod's setting never outlives the mod. The renderer
-is always Vulkan, the speed steps are fixed, and FFNx's own FPS, version and debug lines are always off,
-whatever a mod asks for. FFNx's Steam Compatibility is on when the game is started under Steam and off
-otherwise. A 1998 install also gets its music folder (`music/vgmstream`, used when it holds `.ogg` files).
+controls and debug choices above, then the active mods' FFNx settings. Nothing is read back from the
+previous file, so edits to it don't last, and a mod's setting never outlives the mod. The renderer is
+always Vulkan, vertical sync is always off (DroidDeck decides how frames reach the screen), the speed
+steps are fixed, and FFNx's own FPS, version and debug lines are always off, whatever a mod asks for.
+FFNx's Steam Compatibility is on when the game is started under Steam and off otherwise. A 1998 install
+also gets its music folder (`music/vgmstream`, used when it holds `.ogg` files).
 
 **Key bindings** picks one of the controls presets and shows each action's keyboard key and controller
 button. Tap an action, then press the new key or button, or pick one from a list. An input that another

@@ -37,23 +37,23 @@ class PrefsTest(unittest.TestCase):
         self.assertEqual(stored.label("internal_resolution_scale"), "Auto")
 
     def test_set_is_saved_and_bad_values_fall_back(self):
-        prefs.Prefs(self.path).set("enable_vsync", True)
+        prefs.Prefs(self.path).set("enable_auto_run", True)
         prefs.Prefs(self.path).set("aspect_ratio", 2)
         again = prefs.Prefs(self.path)
-        self.assertTrue(again.get("enable_vsync"))
+        self.assertTrue(again.get("enable_auto_run"))
         self.assertEqual(again.label("aspect_ratio"), "Widescreen (16:9)")
         with open(self.path, "w", encoding="utf-8") as f:
-            f.write('{"aspect_ratio": 99, "enable_vsync": "yes"}')
+            f.write('{"aspect_ratio": 99, "enable_auto_run": "yes"}')
         broken = prefs.Prefs(self.path)
         self.assertEqual(broken.get("aspect_ratio"), 0)
-        self.assertFalse(broken.get("enable_vsync"))
+        self.assertFalse(broken.get("enable_auto_run"))
 
     def test_a_saved_display_choice_is_ignored(self):
         os.makedirs(os.path.dirname(self.path))
         with open(self.path, "w", encoding="utf-8") as f:
-            f.write('{"display_index": 2, "enable_vsync": true}')
+            f.write('{"display_index": 2, "enable_auto_run": true}')
         stored = prefs.Prefs(self.path)
-        self.assertTrue(stored.get("enable_vsync"))
+        self.assertTrue(stored.get("enable_auto_run"))
         self.assertNotIn("display_index", stored.ffnx_values())
 
     def test_app_flags_stay_out_of_ffnx_values(self):
@@ -107,21 +107,23 @@ class PrefsTest(unittest.TestCase):
     def test_window_mode_and_resolution_from_an_older_file_are_ignored(self):
         os.makedirs(os.path.dirname(self.path))
         with open(self.path, "w", encoding="utf-8") as f:
-            f.write('{"window_mode": "fullscreen", "resolution": "1920x1080", "enable_vsync": true}')
+            f.write('{"window_mode": "fullscreen", "resolution": "1920x1080", "enable_auto_run": true}')
         stored = prefs.Prefs(self.path)
         values = stored.ffnx_values((1280, 720))
         self.assertEqual((values["fullscreen"], values["borderless"]), ("false", "false"))
         self.assertEqual((values["window_size_x"], values["window_size_y"]), (960, 720))
-        self.assertEqual(values["enable_vsync"], "true")  # the rest of the file still counts
+        self.assertEqual(values["enable_auto_run"], "true")  # the rest of the file still counts
 
     def test_a_fixed_setting_from_an_older_file_is_ignored(self):
         os.makedirs(os.path.dirname(self.path))
         with open(self.path, "w", encoding="utf-8") as f:
             f.write('{"renderer_backend": 3, "show_fps": true, "show_stats": true, "show_version": true, '
-                    '"show_renderer_backend": true, "speedhack_step": 0.5, "speedhack_max": 4.0}')
+                    '"show_renderer_backend": true, "speedhack_step": 0.5, "speedhack_max": 4.0, '
+                    '"enable_vsync": true}')
         values = prefs.Prefs(self.path).ffnx_values()
         self.assertEqual({key: values[key] for key in prefs.FFNX_FIXED}, prefs.FFNX_FIXED)
         self.assertEqual((values["speedhack_step"], values["speedhack_max"]), (1.0, 10.0))
+        self.assertEqual(values["enable_vsync"], "false")
 
     def test_the_saved_app_version_choice_beats_the_builds_default(self):
         for default in (False, True):
@@ -154,14 +156,14 @@ class PrefsTest(unittest.TestCase):
                           "trace_files", "trace_loaders", "trace_gamepad"})
 
     def test_ffnx_toml_takes_the_values_and_keeps_its_layout(self):
-        text = ('# driver\r\nrenderer_backend = 0 # api\r\nenable_vsync = false\r\n'
+        text = ('# driver\r\nrenderer_backend = 0 # api\r\nenable_auto_run = false\r\n'
                 'enable_steam_achievements = false\r\nuntouched = "x"\r\n')
         wanted = prefs.Prefs(self.path).ffnx_values()
-        wanted["enable_vsync"] = "true"
+        wanted["enable_auto_run"] = "true"
         out = ffnx.update(text, True, wanted)
         # The renderer is Vulkan; comments and line endings stay.
         self.assertIn("renderer_backend = 5 # api\r\n", out)
-        self.assertIn("enable_vsync = true\r\n", out)
+        self.assertIn("enable_auto_run = true\r\n", out)
         self.assertIn("enable_steam_achievements = true\r\n", out)
         self.assertIn('untouched = "x"\r\n', out)
         self.assertNotIn("window_size_x", out)

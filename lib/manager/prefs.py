@@ -43,7 +43,6 @@ SWITCHES = {
     "enable_inverted_vertical_camera_controls": False,
     "enable_uncrop": True,
     "enable_anisotropic": True,
-    "enable_vsync": False,
     "enable_lighting": False,
     "enable_ntscj_gamut_mode": False,
 }
@@ -64,9 +63,11 @@ FFNX_CHOICES = ("internal_resolution_scale", "aspect_ratio", "enable_antialiasin
 # Vulkan (5) is the only renderer 7thDroid offers; FFNx's Auto would pick Direct3D 12, which crashes here.
 # FFNx's own version, FPS and debug lines only reach the title bar of a windowed game, which nobody sees;
 # DroidDeck shows FPS and performance itself.
+# Vsync is off: gamescope decides how frames reach the screen, and FFNx's vsync would only cap the speed hack.
 # The speed hack always starts off; its keys change the speed 1× at a time, up to 10×.
 FFNX_FIXED = {
     "renderer_backend": 5,
+    "enable_vsync": "false",
     "show_version": "false",
     "show_fps": "false",
     "show_renderer_backend": "false",

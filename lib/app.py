@@ -836,7 +836,6 @@ class App(ui_gtk.Window):
         choice("enable_antialiasing", "Antialiasing")
         switch("enable_uncrop", "Vertical uncrop")
         switch("enable_anisotropic", "Anisotropic filtering")
-        switch("enable_vsync", "Vertical sync")
         switch("enable_lighting", "Advanced lighting")
         switch("enable_ntscj_gamut_mode", "NTSC-J gamut mode")
         choice("ff7_field_autosize_text_box", "Auto-size field text box")
