@@ -290,6 +290,8 @@ deletes the file; **Retry** after a failure resumes from the file, after a cance
 **▲**/**▼** only set which mod goes first; they never refuse a move because of requirements. The queue
 is saved, so it survives closing the app: a download that was running is paused when the app comes
 back, and queued items carry on. Quitting pauses the running download and continues it next time.
+Installed and cancelled items leave the list when the app closes; failed ones stay until you retry or
+clear them. An automatic update you cancelled is not started again by itself; the mod's next version is.
 
 Mods are checked for missing requirements when they are installed and when you press **Play with
 mods**, never when you reorder the queue. While mods are queued, downloading or installing, the

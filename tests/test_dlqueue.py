@@ -329,9 +329,25 @@ class QueueTest(unittest.TestCase):
         again = self.reload()
         self.assertEqual({i.mod_id: i.state for i in again.items()},
                          {"downloading": "paused", "installing": "queued", "queued": "queued",
-                          "paused": "paused", "failed": "failed", "cancelled": "cancelled",
-                          "done": "done"})
+                          "paused": "paused", "failed": "failed"})
         self.assertEqual({i.mod_id: i.done for i in again.items()}["downloading"], 30)  # shown at once
+
+    def test_the_history_ends_with_the_run(self):
+        done, cancelled, failed = self.add("done"), self.add("Cancelled"), self.add("failed")
+        self.queue.finish(done.id)
+        self.queue.cancel(cancelled.id)
+        self.queue.fail(failed.id, "no network")
+        self.assertEqual(len(self.queue.items()), 3)  # all listed while the app is open
+        self.reload()
+        with open(os.path.join(self.dir.name, "temp", "queue.json")) as f:
+            self.assertEqual([entry["mod_id"] for entry in json.load(f)["items"]], ["failed"])
+        again = self.reload()  # what was cancelled is still known a run later
+        self.assertEqual([i.mod_id for i in again.items()], ["failed"])
+        self.assertTrue(again.declined("cancelled", "2.0"))
+        self.assertFalse(again.declined("cancelled", "2.1"))
+        self.assertFalse(again.declined("done", "2.0"))
+        again.add("cancelled", "Cancelled", "2.0", "full", "c.iro")
+        self.assertFalse(again.declined("cancelled", "2.0"))
 
     def test_a_corrupt_file_is_set_aside_with_a_note(self):
         os.makedirs(os.path.join(self.dir.name, "temp"))
