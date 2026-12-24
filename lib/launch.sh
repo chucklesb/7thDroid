@@ -186,6 +186,8 @@ play_game() {
   # it. gamescope turns the driver's wait for finished frames off for its layer; without the layer it is
   # needed, or the picture flashes black.
   game_env+=(DISABLE_GAMESCOPE_WSI=1 vk_xwayland_wait_ready=true)
+  # The app keeps Steam's overlay out of this script (lib/ui_model.py task_env); the game gets it back.
+  [ -z "${SEVENTHDROID_GAME_PRELOAD:-}" ] || game_env+=("LD_PRELOAD=$SEVENTHDROID_GAME_PRELOAD")
   if [ "$DRY_RUN" = 1 ]; then
     (
       cd "$game_folder" || exit 1

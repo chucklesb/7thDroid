@@ -2,6 +2,7 @@
 
 import fnmatch
 import os
+import re
 
 
 def friendly_path(path):
@@ -11,6 +12,24 @@ def friendly_path(path):
         if path == prefix or path.startswith(prefix + "/"):
             return name + path[len(prefix):]
     return path
+
+
+def task_env(env):
+    """ENV for a task's process: without Steam's overlay, which Steam preloads into all it starts.
+
+    In a shell script it writes a line to the log for each subshell that ends. The game needs it, so
+    lib/launch.sh gets the original LD_PRELOAD in SEVENTHDROID_GAME_PRELOAD to start the game with."""
+    env = dict(env)
+    env.pop("SEVENTHDROID_GAME_PRELOAD", None)
+    preload = env.get("LD_PRELOAD", "")
+    libraries = [entry for entry in re.split(r"[:\s]+", preload) if entry]  # ld.so takes both separators
+    kept = [entry for entry in libraries if os.path.basename(entry) != "gameoverlayrenderer.so"]
+    if kept != libraries:
+        env["SEVENTHDROID_GAME_PRELOAD"] = preload
+        env["LD_PRELOAD"] = ":".join(kept)
+        if not kept:
+            del env["LD_PRELOAD"]
+    return env
 
 
 def list_folder(path, patterns, want_files, show_hidden=False):
