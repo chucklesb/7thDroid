@@ -2201,7 +2201,7 @@ class App(ui_gtk.Window):
         updates = {mod_id: str(mod.latest.version) for mod_id, mod in self.mod_updates().items()}
         if self._untold(updates):  # none may be left by now
             self.updates_told.update(updates)
-            self.show_toast("%d mod update%s available · see Installed mods"
+            self.show_toast("%d mod update%s available · see Downloads"
                             % (len(updates), "" if len(updates) == 1 else "s"))
         return False
 
@@ -2570,9 +2570,75 @@ class App(ui_gtk.Window):
         return "%s · View downloads" % state
 
     def tab_downloads(self, keep):
-        content = self.downloads_section(keep)
+        updates = self.updates_section()
+        queue = self.queue()
+        # "No downloads" would be all there is to read above the updates.
+        content = [] if updates and queue is not None and not queue.items() else self.downloads_section(keep)
+        content += updates
         content.append(self.menu_row(keep, "Browse catalogs", self.show_catalogs, self.catalog_detail()))
         return content
+
+    def pending_updates(self):
+        """The updates the Downloads tab offers, by name: not those it already lists with Retry."""
+        queue = self.queue()
+        if queue is None:
+            return []
+        retry = {item.mod_id.strip().casefold() for item in queue.items()
+                 if item.state in (dlqueue.FAILED, dlqueue.CANCELLED)}
+        return sorted((mod for key, mod in self.mod_updates().items() if key not in retry),
+                      key=lambda mod: (mod.name or mod.id).casefold())
+
+    def updates_section(self):
+        """The mods with an update, under the queue on the Downloads tab."""
+        updates = self.pending_updates()
+        if not updates:
+            return []
+        content, ready = [self.section("Updates available", str(len(updates)))], 0
+        for mod in updates:
+            linked = bool(catalog.download_links(mod.latest.links))
+            detail = "v%s → v%s" % (self._installed_record(mod.id).version, mod.latest.version)
+            if mod.latest.download_size:
+                detail += " · " + self._catalog_size(mod)
+            if not linked:
+                detail += " · no direct download"
+            if [entry for entry in self._missing_requirements(mod) if not entry[2]]:
+                detail += " · needs a mod that is not installed"  # a note: it may have run without it
+            card = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=self.px(10)), "card")
+            texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            texts.pack_start(label(mod.name or mod.id, "row-title"), False, False, 0)
+            texts.pack_start(label(detail, "row-detail"), False, False, 0)
+            card.pack_start(texts, False, False, 0)
+            update = None
+            if linked:
+                ready += 1
+                update = self.button("Update", lambda m=mod: self.queue_updates([m]),
+                                     key="update/%s" % mod.id)
+            card.pack_start(self.buttons(update, self.button(
+                "Details", lambda m=mod: self.show_catalog_mod(m.id), key="update/%s/details" % mod.id)),
+                False, False, 0)
+            card.grouped = False
+            content.append(card)
+        if ready > 1:
+            content.append(self.buttons(self.button("Update all", self.queue_all_updates, key="update/all")))
+        return content
+
+    def queue_all_updates(self):
+        self.queue_updates([mod for mod in self.pending_updates() if catalog.download_links(mod.latest.links)])
+
+    def queue_updates(self, mods):
+        """Queue the updates of MODS; the selection goes to the next update, else to the download."""
+        item = None
+        try:
+            for mod in mods:
+                item, _added = self.queue_mod(mod, self._installed_record(mod.id))
+        except dlqueue.QueueError as e:
+            self.show_message("Could not queue the download", str(e))
+            return
+        left = [mod for mod in self.pending_updates() if catalog.download_links(mod.latest.links)]
+        if left:
+            self.downloads_changed("update/%s" % left[0].id)
+        elif item is not None:
+            self.downloads_changed("download/%s/pause" % item.id)
 
     def downloads_section(self, keep=None):
         """The queue's rows and its footer, for the Downloads tab (or a screen that embeds them)."""

@@ -10,6 +10,7 @@ xvfb-run; skipped otherwise:
 
 import base64
 import ctypes
+import copy
 import gc
 import json
 import os
@@ -1205,7 +1206,7 @@ class NavigationTest(unittest.TestCase):
         self.tab("Play")
         selected = self.focus()
         self.refresh_with_update()
-        self.assertEqual(self.app.toast["text"], "1 mod update available · see Installed mods")
+        self.assertEqual(self.app.toast["text"], "1 mod update available · see Downloads")
         self.assertEqual(self.focus(), selected)
         self.app.hide_toast()
         self.app.check_updates()
@@ -1234,7 +1235,45 @@ class NavigationTest(unittest.TestCase):
         while self.app.toast is None and time.monotonic() < deadline:
             self.pump_for(0.01)
         self.assertIsNotNone(self.app.toast)
-        self.assertEqual(self.app.toast["text"], "1 mod update available · see Installed mods")
+        self.assertEqual(self.app.toast["text"], "1 mod update available · see Downloads")
+
+    def update_keys(self):
+        return [key for key in self.control_keys() if key.startswith("update/")]
+
+    def test_the_downloads_tab_offers_the_updates(self):
+        self.refresh_with_update()
+        self.tab("Downloads")
+        self.assertNotIn("No downloads", self.texts())
+        self.assertTrue([t for t in self.texts() if t.startswith("v1.0 → v1.2")])
+        self.assertEqual(self.update_keys(), ["update/m01", "update/m01/details"])  # one needs no Update all
+        self.choose("update/m01/details")
+        self.assert_page("catalog-mod/m01")
+        self.press("cancel")
+        self.assert_page("menu/Downloads")
+        self.choose("update/m01")
+        item = self.queue().for_mod("m01")
+        self.assertEqual(item.state, "queued")
+        self.assertEqual(self.update_keys(), [])
+        self.assertEqual(ui_gtk.nav_key(self.app.win.get_focus()), "download/%s/pause" % item.id)
+        self.choose("download/%s/cancel" % item.id)
+        self.assertEqual(self.update_keys(), [])  # listed above with Retry
+        self.choose("download/%s/clear" % item.id)
+        self.assertEqual(self.update_keys(), ["update/m01", "update/m01/details"])
+
+    def test_update_all_queues_only_what_can_be_queued(self):
+        self.refresh_with_update()
+        mod = self.app.mod_updates()["m01"]
+        updates = {key: copy.replace(mod, id=key, name=key) for key in ("m01", "m02", "m03")}
+        updates["m02"].latest = copy.replace(mod.latest, links=[])
+        waiting = lambda: {key: mod for key, mod in updates.items() if not self.app._waiting(key)}  # noqa: E731
+        with mock.patch.object(self.app, "mod_updates", waiting), \
+                mock.patch.object(app.catalog, "download_links", lambda links: links):
+            self.tab("Downloads")
+            self.assertEqual(self.update_keys(), ["update/m01", "update/m01/details", "update/m02/details",
+                                                  "update/m03", "update/m03/details", "update/all"])
+            self.choose("update/all")
+            self.assertEqual([item.mod_id for item in self.queue().items()], ["m01", "m03"])
+            self.assertEqual(self.update_keys(), ["update/m02/details"])
 
     def test_a_toast_goes_away_by_itself(self):
         with mock.patch.object(ui_gtk.Window, "TOAST_MS", 20):

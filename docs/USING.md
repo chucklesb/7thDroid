@@ -247,8 +247,9 @@ shows its picture at once, also offline. Pictures that no catalog or installed m
 deleted after a refresh.
 
 When a catalog has newer versions of your mods, 7thDroid says so in a short message at the bottom of the
-window, each time it starts and when a refresh finds another one. **Installed mods** on the Play tab then shows how many there are and which mods they are for;
-**Update** on a mod's page there, or on its catalog page, downloads it. The **Updates** setting on a mod's
+window, each time it starts and when a refresh finds another one. The Downloads tab lists them with
+**Update** for each and **Update all**, and **Installed mods** on the Play tab shows how many there are and
+which mods they are for; **Update** on a mod's page there, or on its catalog page, downloads it too. The **Updates** setting on a mod's
 catalog page changes this for that mod: **Install automatically** downloads the update without asking,
 and **Ignore updates** never mentions it.
 
@@ -274,6 +275,10 @@ links; Mega links are not supported yet.
 
 The **Downloads** tab lists the queue, one mod at a time in the order shown. Each item shows its
 version, what it is doing and, while it downloads, a progress bar.
+
+Under the queue, **Updates available** lists the mods with a newer version in a catalog. **Update** queues
+one, **Update all** every one of them, and **Details** opens the mod's catalog page. An update without a
+direct download link only has **Details**.
 
 | State | Buttons |
 | --- | --- |
