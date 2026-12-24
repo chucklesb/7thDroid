@@ -119,6 +119,9 @@ class NavigationTest(unittest.TestCase):
             self.addCleanup(patcher.stop)
         self.compatdata = build_prefix(self.dir)
         ui_gtk.Window.TRANSITION_MS = 0
+        delay = mock.patch.object(app.App, "UPDATE_TOAST_MS", 30)
+        delay.start()
+        self.addCleanup(delay.stop)
         self.app = FixtureApp({"installed": True, "compatdata": self.compatdata,
                                "ffnx_state": "current"})
         self.settle()
@@ -1189,8 +1192,14 @@ class NavigationTest(unittest.TestCase):
     def refresh_with_update(self):
         """Finish a refresh whose catalog has version 1.2 of the installed m01 (1.0)."""
         self.finish_refresh(self.start_refresh())
-        if self.app.update_timer is not None:
-            self.addCleanup(lambda: self.app.update_timer and GLib.source_remove(self.app.update_timer))
+        self.wait_for_the_toast()
+
+    def wait_for_the_toast(self):
+        """Until the message about updates has had its delay, if one is on its way."""
+        deadline = time.monotonic() + 5
+        while self.app.toast_timer is not None and time.monotonic() < deadline:
+            self.pump_for(0.01)
+        self.assertIsNone(self.app.toast_timer)
 
     def test_an_update_is_announced_once_a_run_and_stays_marked(self):
         self.tab("Play")
@@ -1260,6 +1269,12 @@ class NavigationTest(unittest.TestCase):
         self.assertIsNone(self.app.toast)
         self.app.close_popup()
         self.assertFalse(self.app._check_updates_again())
+        self.assertIsNone(self.app.toast)  # not at once
+        self.app.alert("Hello", "A popup during the delay")
+        self.pump_for(0.1)
+        self.assertIsNone(self.app.toast)
+        self.app.close_popup()
+        self.wait_for_the_toast()
         self.assertIsNotNone(self.app.toast)
 
     # ---- preview pictures -----------------------------------------------------------------------

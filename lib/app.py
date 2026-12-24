@@ -128,6 +128,7 @@ class App(ui_gtk.Window):
         self.update_timer = None  # a check for mod updates is waiting for a quiet moment
         self.updates_shown = {}  # the updates the pages were last told about: mod id -> version
         self.updates_told = {}  # the same for the toast: each start tells the player again
+        self.toast_timer = None  # the toast about updates is on its way
         self.previews = preview_cache.PreviewCache()
         self.control_edit = None
         self.dlq = None  # the download queue and its runner, made when the library is known
@@ -2184,7 +2185,21 @@ class App(ui_gtk.Window):
         if updates != self.updates_shown:
             self.updates_shown = updates
             self.show_catalog_change()
-        if any(self.updates_told.get(mod_id) != version for mod_id, version in updates.items()):
+        if self.toast_timer is None and self._untold(updates):
+            self.toast_timer = GLib.timeout_add(self.UPDATE_TOAST_MS, self._tell_updates)
+        return False
+
+    UPDATE_TOAST_MS = 1000  # at a start the catalogs are read at once; let the player see the page first
+
+    def _untold(self, updates):
+        return any(self.updates_told.get(mod_id) != version for mod_id, version in updates.items())
+
+    def _tell_updates(self):
+        if self.task is not None or self.popup is not None or self.keyboard.is_open():
+            return True  # try again in a moment
+        self.toast_timer = None
+        updates = {mod_id: str(mod.latest.version) for mod_id, mod in self.mod_updates().items()}
+        if self._untold(updates):  # none may be left by now
             self.updates_told.update(updates)
             self.show_toast("%d mod update%s available · see Installed mods"
                             % (len(updates), "" if len(updates) == 1 else "s"))
