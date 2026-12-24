@@ -64,16 +64,16 @@ log_launch_details() {
            || echo 'Launch details could not be collected.')
 }
 
-# write_ffnx_toml STEAM GAME_FOLDER MODS - FFNx.toml for this launch (lib/ffnx.py generate): FFNx's
+# write_ffnx_toml STEAM GAME_FOLDER VANILLA - FFNx.toml for this launch (lib/ffnx.py generate): FFNx's
 # default file plus 7thDroid's settings plus the active mods' FFNx keys, written from scratch each time.
 # Nothing is saved or restored around the game, so nothing a launch changes outlives it.
 write_ffnx_toml() {
-  local steam=$1 folder=$2 mods=$3 flags=$STATE_DIR/ffnx-flags.json status=0 args=()
+  local steam=$1 folder=$2 vanilla=$3 flags=$STATE_DIR/ffnx-flags.json status=0 args=()
   if [ "$DRY_RUN" = 1 ]; then
     info "Would write FFNx.toml (Steam Compatibility $([ "$steam" = 1 ] && echo on || echo off))."
     return 0
   fi
-  if [ "$mods" != 0 ]; then
+  if [ "$vanilla" != 1 ]; then
     if python "$LIB_DIR/launch.py" flags "$COMPATDATA" > "$flags" 2>/dev/null; then
       args=("$flags")
     else
@@ -138,6 +138,11 @@ play_game() {
   # The last launch's logs are still here; the game overwrites them when it starts.
   keep_game_logs "$game_folder"
 
+  # Before the mods: their conditions can ask for FFNx's settings (Enhanced Stock UI picks its battle
+  # layout by the aspect ratio).
+  log_screen
+  write_ffnx_toml "$steam" "$game_folder" "$vanilla"
+
   prepare_args=("${mode_args[@]}")
   # Settings > Debug > Detailed logs (or --runtime-debug) adds the loader's log and FFNx's traces; the
   # traces are switched on in FFNx.toml (lib/manager/prefs.py), the rest here and in the launch details.
@@ -167,8 +172,6 @@ play_game() {
       die "Unexpected launch preparation result: $result" ;;
   esac
 
-  log_screen
-  write_ffnx_toml "$steam" "$game_folder" "$mods"
   log_launch_details "$steam" "$vanilla" "$detailed"
 
   # The Steam API app id is what tells FFNx it is running FF7.

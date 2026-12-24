@@ -16,12 +16,17 @@ import json
 import os
 import re
 import sys
+import tomllib
 from dataclasses import dataclass, field
 
 from . import package, paths, workshop
 from .model import ProfileSetting
 
 _OPERATOR = re.compile(r"(!=|<=|>=|=|<|>)")
+
+
+# An option of this name in a mod's conditions means FFNx's setting, not one of the mod's own.
+FFNX_PREFIX = "ffnx_"
 
 
 # ---- the profile's data ----------------------------------------------------------------
@@ -164,6 +169,15 @@ def _config_setting(spec, lookup):
     return False
 
 
+def read_ffnx_settings(folder):
+    """FOLDER's FFNx.toml as a dict; empty when it is missing or unreadable."""
+    try:
+        with open(os.path.join(folder, "FFNx.toml"), encoding="utf-8-sig") as f:
+            return tomllib.loads(f.read())
+    except (OSError, ValueError):
+        return {}
+
+
 def normalize_language(language):
     value = (language or "").strip().lower()
     return {"fr": "fr", "de": "de", "es": "es", "ja": "ja", "ff7_ja": "ja",
@@ -221,6 +235,7 @@ class _Builder:
         self.profile = profile if profile is not None else shop.load_profile()
         self.log_file = log_file
         self._modinfo = {}
+        self._ffnx = None
 
     # -- settings -----------------------------------------------------------------------
 
@@ -283,6 +298,23 @@ class _Builder:
 
         return lookup
 
+    def _own_option_lookup(self, item):
+        """The lookup for a mod's own conditions: its settings, and FFNx's as `ffnx_<key>`.
+
+        As in 7th Heaven, true and false are 1 and 0, and a key FFNx.toml does not have is 0."""
+        own = self._setting_lookup(item)
+
+        def lookup(option_id):
+            if not option_id.lower().startswith(FFNX_PREFIX):
+                return own(option_id)
+            if self._ffnx is None:
+                folder = paths.game_folder(self.settings.ff7_exe, self.shop.drive_c)
+                self._ffnx = read_ffnx_settings(folder) if folder else {}
+            value = self._ffnx.get(option_id[len(FFNX_PREFIX):], 0)
+            return ProfileSetting(id=option_id, value=int(value)) if isinstance(value, int) else None
+
+        return lookup
+
     def _other_option_lookup(self, mod_id):
         other = next((item for item in self.profile.items
                       if item.active and item.mod_id.lower() == mod_id.lower()), None)
@@ -323,7 +355,7 @@ class _Builder:
             if mod_id:
                 lookup = self._other_option_lookup(mod_id)
                 return lookup is not None and _config_setting(spec, lookup)
-            return _config_setting(spec, self._setting_lookup(self._current_item))
+            return _config_setting(spec, self._own_option_lookup(self._current_item))
         if tag == "gamelanguage":
             return self._is_game_language_active((element.text or "").strip())
         if tag == "mod":
@@ -339,7 +371,7 @@ class _Builder:
             return self._condition_active(child)
         if attribute:
             return _config_setting(attribute,
-                                   self._setting_lookup(self._current_item))
+                                   self._own_option_lookup(self._current_item))
         return True
 
     # -- profile ------------------------------------------------------------------------
