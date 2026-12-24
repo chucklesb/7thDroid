@@ -177,7 +177,6 @@ button.tab .tab-badge {{ background-color: {primary}; color: {on_primary}; borde
                          padding: 0 {tab_badge_pad}px; margin-left: {tab_badge_pad}px; font-size: {font_s}px; }}
 button.logo {{ padding: 0; border: none; min-width: 0; min-height: 0; }}
 button.logo, button.logo:active {{ background-color: transparent; }}
-button.logo:active {{ opacity: 0.6; }}
 .scrim {{ background-color: rgba(0, 0, 0, 0.62); }}
 .popup {{ background-color: {surface}; border: 1px solid {line2}; border-radius: {radius}px; padding: {pad}px; }}
 .toast {{ background-color: {surface_variant}; border: 1px solid {primary}; border-radius: 999px;
