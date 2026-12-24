@@ -23,13 +23,12 @@ VERSION=$(cat VERSION)
 case $VERSION in
   *-*)
     APP_TITLE="7thDroid Canary" ICON_NAME=7thdroid-canary
-    OUTNAME="7thDroid-Canary-$VERSION-$ARCH.AppImage"
-    ICON="packaging/$ICON_NAME.png" ;;
+    OUTNAME="7thDroid-Canary-$VERSION-$ARCH.AppImage" ;;
   *)
     APP_TITLE=7thDroid ICON_NAME=7thdroid
-    OUTNAME="7thDroid-$VERSION-$ARCH.AppImage"
-    ICON="assets/$ICON_NAME.png" ;;
+    OUTNAME="7thDroid-$VERSION-$ARCH.AppImage" ;;
 esac
+ICON="assets/$ICON_NAME.png"
 
 rm -rf build
 mkdir -p build/AppDir/share/7thdroid dist

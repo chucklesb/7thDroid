@@ -66,7 +66,8 @@ from ui_model import (friendly_path, human_size, list_folder, log_excerpt, log_l
                       tab_label, tabs_fit, without_details)
 
 APP_NAME = "7thDroid"
-LOGO = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "7thdroid.png")
+LOGO = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets",
+                    "7thdroid-canary.png" if build_info.is_canary() else "7thdroid.png")  # as its tile has
 LOGO_MARGIN = 6  # clear pixels around the 512 px picture
 
 # DroidDeck's Graphite (dark) and White (light) surfaces
@@ -175,6 +176,8 @@ button.tab.active {{ background-color: alpha({primary}, 0.14); border-color: alp
                      background-position: 50% 100%; background-size: 36% {tab_bar}px; }}
 button.tab .tab-badge {{ background-color: {primary}; color: {on_primary}; border-radius: 999px;
                          padding: 0 {tab_badge_pad}px; margin-left: {tab_badge_pad}px; font-size: {font_s}px; }}
+button.logo {{ padding: 0; border: none; min-width: 0; min-height: 0; }}
+button.logo, button.logo:active {{ background-color: transparent; -gtk-icon-shadow: none; }}
 .scrim {{ background-color: rgba(0, 0, 0, 0.62); }}
 .popup {{ background-color: {surface}; border: 1px solid {line2}; border-radius: {radius}px; padding: {pad}px; }}
 .toast {{ background-color: {surface_variant}; border: 1px solid {primary}; border-radius: 999px;
@@ -489,7 +492,6 @@ class Window:
         self.header = styled(Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18), "header")
         self.logo = Gtk.Image()
         self.logo.set_valign(Gtk.Align.CENTER)
-        self.logo.get_accessible().set_name(APP_NAME)
         self.load_logo()
         self.tab_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
         self.tab_box.set_valign(Gtk.Align.CENTER)
@@ -502,7 +504,13 @@ class Window:
         # hidden widget reports no width, and the tabs are measured on every layout. The pill sits in the
         # header, not in the scroller, which would squeeze it.
         self.logo_holder = Gtk.Box()
-        self.logo_holder.pack_start(self.logo, False, False, 0)
+        home = self.logo_button = styled(Gtk.Button(), "logo")
+        home.add(self.logo)
+        home.set_valign(Gtk.Align.CENTER)
+        home.set_can_focus(False)  # for touch; the controller has B
+        home.get_accessible().set_name(APP_NAME)
+        home.connect("clicked", lambda *_: self.go_home())
+        self.logo_holder.pack_start(home, False, False, 0)
         self.header.pack_start(self.logo_holder, False, False, 0)
         self.header.pack_start(tab_scroller, True, True, 0)
         self.pill_slot = Gtk.Box()
@@ -1604,6 +1612,9 @@ class Window:
 
     def go_root(self):
         """Show the first page; the history has nothing to return to."""
+
+    def go_home(self):
+        """The header's icon was tapped."""
 
     def forget(self, key):
         """Start the page KEY afresh next time (its list changed: a new search, filter or sort)."""

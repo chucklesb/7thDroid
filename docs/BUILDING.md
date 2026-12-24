@@ -179,7 +179,7 @@ The script:
 `build/` and `dist/` are ignored by git. The script replaces both.
 
 The icons are drawn in `packaging/icons/` (`7thdroid.svg`, and `7thdroid-canary.svg` for a
-pre-release). The PNGs the build uses, `assets/7thdroid.png` and `packaging/7thdroid-canary.png`, are
+pre-release). The PNGs the build uses, `assets/7thdroid.png` and `assets/7thdroid-canary.png`, are
 committed, so a build needs no SVG renderer; after changing an SVG, run `packaging/icons/render.sh`
 (needs Inkscape) and commit the new PNGs.
 
@@ -237,7 +237,8 @@ downloading the AppImage and adding it with **Desktop > Add an app > AppImage**.
 pre-releases once the normal release is out. `master` only publishes normal releases.
 
 A pre-release is built as `7thDroid-Canary-<version>-aarch64.AppImage`, named **7thDroid Canary** and
-with a red icon (`packaging/7thdroid-canary.png`), so its tile is told apart from the release's. Both
+with a red icon (`assets/7thdroid-canary.png`), on its tile and in the app's
+header, so it is told apart from the release. Both
 tiles work on the same install.
 
 Release notes: a normal release uses its `## [X.Y.Z]` section of `CHANGELOG.md` ([Keep a

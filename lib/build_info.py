@@ -36,6 +36,16 @@ def version_text(root=None):
     return "v%s" % version if version else commit
 
 
+def is_canary(root=None):
+    """Whether this is a Canary, the pre-release build: a "-" in its version."""
+    root = root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        with open(os.path.join(root, "VERSION"), encoding="utf-8") as f:
+            return "-" in f.read()
+    except OSError:
+        return False
+
+
 def is_stable_release(root=None):
     """Whether this is a stable release: not a Canary (a "-" in its version) and not a source checkout."""
     root = root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
