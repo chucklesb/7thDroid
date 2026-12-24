@@ -199,7 +199,7 @@ class Download:
         size = self._size()
         if self.expected_size and size != self.expected_size:
             # 7th Heaven's DownloadSize is display metadata, not a hash: catalogs often leave it
-            # stale (Enhanced Stock UI says 43 KB for a 61 MB archive). Keep the file; the
+            # stale (Enhanced Stock UI says 43 MB for a 61 MB archive). Keep the file; the
             # installer validates that it really is a readable .iro/archive.
             self.size_mismatch = (self.expected_size, size)
         if self.progress:

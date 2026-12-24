@@ -1921,8 +1921,7 @@ class App(ui_gtk.Window):
             else:
                 def mod_row(mod):
                     record = installed.get(mod.id.strip().casefold())
-                    size = (ui_gtk.human_size(mod.latest.download_size)
-                            if mod.latest.download_size else "size unknown")
+                    size = self._catalog_size(mod) if mod.latest.download_size else "size unknown"
                     details = "%s · %s · %s" % (
                         mod.author or "unknown author", mod.category or "Unknown category", size)
                     if record is not None:
@@ -2219,7 +2218,8 @@ class App(ui_gtk.Window):
 
     @staticmethod
     def _catalog_size(mod):
-        return ui_gtk.human_size(mod.latest.download_size) if mod.latest.download_size \
+        """What the catalog says; many authors don't keep it up to date, hence "about"."""
+        return "about " + ui_gtk.human_size(mod.latest.size_bytes) if mod.latest.download_size \
             else "Unknown"
 
     def _catalog_details(self, mod, installed):

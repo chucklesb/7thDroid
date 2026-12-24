@@ -25,8 +25,16 @@ class Subscription:
     failures: int = 0
 
 
+class Sized:
+    """7th Heaven's DownloadSize counts kilobytes, and the files keep it that way."""
+
+    @property
+    def size_bytes(self):
+        return self.download_size * 1024
+
+
 @dataclass
-class ModVersion:
+class ModVersion(Sized):
     version: Decimal = Decimal("1.00")
     links: list = field(default_factory=list)
     patches: list = field(default_factory=list)
@@ -40,7 +48,7 @@ class ModVersion:
 
 
 @dataclass
-class ModPatch:
+class ModPatch(Sized):
     ver_from: str = ""
     ver_to: Decimal = Decimal("0")
     link: str = ""

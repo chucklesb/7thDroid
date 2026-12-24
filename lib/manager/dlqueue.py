@@ -549,10 +549,10 @@ class Runner:
                     patch = install.find_update_patch(mod, record.version)
             if patch is not None:
                 links = catalog.download_links([patch.link])
-                expected, filename = patch.download_size, item.filename
+                expected, filename = patch.size_bytes, item.filename
             else:
                 links = catalog.download_links(mod.latest.links)
-                expected = mod.latest.download_size
+                expected = mod.latest.size_bytes
                 filename = install.downloaded_name(mod, mod.latest.version)
                 if item.kind != "full" or filename != item.filename:
                     queue.update(item.id, kind="full", filename=filename)
@@ -602,7 +602,7 @@ class Runner:
             filename = install.downloaded_name(mod, mod.latest.version)
             self.queue.update(item.id, kind="full", filename=filename)
             self.queue.restart_download(item.id)
-            full = self._download(item, folder, filename, full_links, mod.latest.download_size)
+            full = self._download(item, folder, filename, full_links, mod.latest.size_bytes)
             self._honour_request(item, full)
             self.queue.begin_install(item.id)
             try:

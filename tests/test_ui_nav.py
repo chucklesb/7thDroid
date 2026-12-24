@@ -1244,7 +1244,7 @@ class NavigationTest(unittest.TestCase):
         self.refresh_with_update()
         self.tab("Downloads")
         self.assertNotIn("No downloads", self.texts())
-        self.assertTrue([t for t in self.texts() if t.startswith("v1.0 → v1.2")])
+        self.assertTrue([t for t in self.texts() if t.startswith("v1.0 → v1.2 · about 2.0 MB")])
         self.assertEqual(self.update_keys(), ["update/m01", "update/m01/details"])  # one needs no Update all
         self.choose("update/m01/details")
         self.assert_page("catalog-mod/m01")
