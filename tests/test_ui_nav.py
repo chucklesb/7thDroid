@@ -1192,7 +1192,7 @@ class NavigationTest(unittest.TestCase):
         if self.app.update_timer is not None:
             self.addCleanup(lambda: self.app.update_timer and GLib.source_remove(self.app.update_timer))
 
-    def test_an_update_is_announced_once_and_stays_marked(self):
+    def test_an_update_is_announced_once_a_run_and_stays_marked(self):
         self.tab("Play")
         selected = self.focus()
         self.refresh_with_update()
@@ -1212,6 +1212,20 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(self.app.mod_updates(), {})
         self.open(self.app.show_mod, "m01")
         self.assertIn("Queued · View downloads", self.texts())
+
+    def test_the_next_start_announces_a_waiting_update_again(self):
+        self.refresh_with_update()
+        self.app.win.destroy()
+        shutil.rmtree(self.app.fifo_dir, ignore_errors=True)
+        self.app = FixtureApp(self.app.fixture_status)
+        self.settle()
+        self.assertIsNone(self.app.toast)
+        self.app.read_catalogs(None)  # what a start does; no refresh is due
+        deadline = time.monotonic() + 5
+        while self.app.toast is None and time.monotonic() < deadline:
+            self.pump_for(0.01)
+        self.assertIsNotNone(self.app.toast)
+        self.assertEqual(self.app.toast["text"], "1 mod update available · see Installed mods")
 
     def test_a_toast_goes_away_by_itself(self):
         with mock.patch.object(ui_gtk.Window, "TOAST_MS", 20):

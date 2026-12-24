@@ -246,8 +246,8 @@ The mods' preview pictures are downloaded in the background too and kept on the 
 shows its picture at once, also offline. Pictures that no catalog or installed mod uses any more are
 deleted after a refresh.
 
-When a catalog has newer versions of your mods, 7thDroid says so once in a short message at the bottom
-of the window. **Installed mods** on the Play tab then shows how many there are and which mods they are for;
+When a catalog has newer versions of your mods, 7thDroid says so in a short message at the bottom of the
+window, each time it starts and when a refresh finds another one. **Installed mods** on the Play tab then shows how many there are and which mods they are for;
 **Update** on a mod's page there, or on its catalog page, downloads it. The **Updates** setting on a mod's
 catalog page changes this for that mod: **Install automatically** downloads the update without asking,
 and **Ignore updates** never mentions it.

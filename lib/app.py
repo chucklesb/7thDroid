@@ -127,6 +127,7 @@ class App(ui_gtk.Window):
         self.catalog_show_timer = None
         self.update_timer = None  # a check for mod updates is waiting for a quiet moment
         self.updates_shown = {}  # the updates the pages were last told about: mod id -> version
+        self.updates_told = {}  # the same for the toast: each start tells the player again
         self.previews = preview_cache.PreviewCache()
         self.control_edit = None
         self.dlq = None  # the download queue and its runner, made when the library is known
@@ -2183,9 +2184,8 @@ class App(ui_gtk.Window):
         if updates != self.updates_shown:
             self.updates_shown = updates
             self.show_catalog_change()
-        seen = catalog_store.updates_seen()
-        if any(seen.get(mod_id) != version for mod_id, version in updates.items()):
-            catalog_store.save_updates_seen(updates)
+        if any(self.updates_told.get(mod_id) != version for mod_id, version in updates.items()):
+            self.updates_told.update(updates)
             self.show_toast("%d mod update%s available · see Installed mods"
                             % (len(updates), "" if len(updates) == 1 else "s"))
         return False

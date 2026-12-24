@@ -105,30 +105,6 @@ def has_update(mod, installed):
             and (installed.update_type or "").casefold() != "ignore")
 
 
-def _seen_path():
-    return os.path.join(paths.cache_dir(), "updates-seen.json")
-
-
-def updates_seen():
-    """The updates the player has been told about: mod id -> version."""
-    try:
-        with open(_seen_path(), encoding="utf-8") as f:
-            seen = json.load(f)
-    except (OSError, ValueError):
-        return {}
-    return seen if isinstance(seen, dict) else {}
-
-
-def save_updates_seen(updates):
-    try:
-        os.makedirs(paths.cache_dir(), exist_ok=True)
-        with open(_seen_path() + ".part", "w", encoding="utf-8") as f:
-            json.dump(updates, f, indent=1, sort_keys=True)
-        os.replace(_seen_path() + ".part", _seen_path())
-    except OSError:  # a full disk: the player is told again next time
-        pass
-
-
 def auto_update_candidates(mods, installed):
     """Installed mods whose update policy is Install and whose catalog is newer."""
     installed = installed or {}
