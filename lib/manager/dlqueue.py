@@ -7,6 +7,9 @@ queued items one at a time. The app routes `on_change` and `on_progress` to its 
 States: queued, downloading, installing, paused, failed, cancelled, done. A running download is
 paused or cancelled by asking: the request is stored, the download notices it between chunks and the
 runner then moves the item to its new state.
+
+Done and cancelled items are listed until the app closes; the next start drops them. Of the cancelled
+ones only the mod and version are remembered, so an automatic update the player stopped stays stopped.
 """
 
 import json
@@ -73,6 +76,7 @@ class Queue:
         self.quitting = False
         self._lock = threading.RLock()
         self._items = []
+        self._declined = {}  # mod id -> the version whose download was cancelled in an earlier run
         self._requests = {}  # item id -> "pause" or "cancel", for the running download
         if self.folder:
             self._load()
@@ -109,7 +113,8 @@ class Queue:
     def _save(self):
         if not self.folder:
             return
-        data = {"version": FILE_VERSION, "items": [item.stored() for item in self._items]}
+        data = {"version": FILE_VERSION, "items": [item.stored() for item in self._items],
+                "declined": self._declined}
         temporary = self._path() + ".tmp"
         try:
             os.makedirs(self._temp(), exist_ok=True)
@@ -136,6 +141,10 @@ class Queue:
             self._set_aside(path, "The saved download queue is from another version of 7thDroid and "
                                   "was set aside.")
             return
+        declined = data.get("declined")
+        if isinstance(declined, dict):
+            self._declined = {str(mod_id): str(version) for mod_id, version in declined.items()}
+        dropped = False
         for entry in data["items"]:
             try:
                 item = Item(id=str(entry["id"]), mod_id=str(entry["mod_id"]),
@@ -148,12 +157,19 @@ class Queue:
                             added=float(entry.get("added") or 0))
             except (KeyError, TypeError, ValueError):
                 continue
+            if item.state in FINISHED:
+                dropped = True
+                if item.state == CANCELLED:
+                    self._declined[item.mod_id.casefold()] = item.version
+                continue
             if item.state == DOWNLOADING:
                 item.state = PAUSED  # the app was stopped; the partial file stays and resumes
             elif item.state == INSTALLING:
                 item.state = QUEUED  # run again: the download finds its file, or fetches it anew
             item.done = self._partial_size(item)
             self._items.append(item)
+        if dropped:
+            self._save()
 
     def _set_aside(self, path, note):
         self.load_note = note
@@ -181,6 +197,11 @@ class Queue:
                 if item.mod_id.casefold() == key:
                     return Item(**item.__dict__)
         return None
+
+    def declined(self, mod_id, version):
+        """Whether the download of this VERSION was cancelled in an earlier run."""
+        with self._lock:
+            return self._declined.get(str(mod_id or "").casefold()) == str(version)
 
     def requested(self, item_id):
         """"pause" or "cancel" while that has been asked of a running item, else None."""
@@ -230,6 +251,7 @@ class Queue:
                     return Item(**item.__dict__), False
             for item in [i for i in self._items if i.mod_id.casefold() == key]:
                 self._items.remove(item)  # a finished one is replaced by this
+            self._declined.pop(key, None)
             item = Item(id=uuid.uuid4().hex, mod_id=mod_id, name=name or mod_id, version=str(version),
                         kind=kind, filename=filename, added=time.time())
             item.done = self._partial_size(item)

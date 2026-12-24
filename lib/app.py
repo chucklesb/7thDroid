@@ -2463,13 +2463,16 @@ class App(ui_gtk.Window):
 
     def queue_auto_updates(self, candidates, installed):
         """Queue the updates of mods set to install updates, unless the last try failed or was
-        cancelled (clearing it from the Downloads tab asks again)."""
+        cancelled (clearing it from the Downloads tab asks again). One cancelled in an earlier run
+        waits for the next version, or for the player to press Update."""
         queue = self.queue()
         if queue is None:
             return
         for mod in candidates:
             last = queue.for_mod(mod.id)
             if last is not None and last.state in (dlqueue.FAILED, dlqueue.CANCELLED):
+                continue
+            if queue.declined(mod.id, mod.latest.version):
                 continue
             if not catalog.download_links(mod.latest.links):
                 continue

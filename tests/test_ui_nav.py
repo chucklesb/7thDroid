@@ -489,6 +489,22 @@ class NavigationTest(unittest.TestCase):
         if os.path.exists(os.path.join(folder, "temp", "queue.json")):
             os.remove(os.path.join(folder, "temp", "queue.json"))
 
+    def test_an_update_cancelled_in_an_earlier_run_is_not_queued_again(self):
+        self.add_download("a", "cancelled")
+        self.app.dlq = None  # the next start
+        self.assertEqual(self.queue().items(), [])
+
+        def queued(version):
+            mod = mock.Mock(id="a")
+            mod.latest.version = version
+            with mock.patch.object(self.app, "queue_mod") as queue_mod, \
+                    mock.patch.object(app.catalog, "download_links", return_value=["link"]):
+                self.app.queue_auto_updates([mod], {})
+            return queue_mod.called
+
+        self.assertFalse(queued("2.0"))
+        self.assertTrue(queued("2.1"))
+
     def control_keys(self):
         return [ui_gtk.nav_key(w) for w in self.app._controls(self.app.nav_root())]
 
