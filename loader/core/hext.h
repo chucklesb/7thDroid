@@ -6,8 +6,7 @@
 
 namespace ld {
 
-// Game memory for patches. The Windows layer changes page protection around each write and
-// restores it afterwards.
+// Game memory for patches. Patched pages stay writable, see patched_protection().
 class Memory {
  public:
   virtual bool read32(u32 addr, u32& out) = 0;
@@ -43,6 +42,11 @@ struct HextFile {
 
 // Parses a patch file. The first line is a title and is skipped.
 void hext_parse(const u8* data, size_t n, HextFile& out);
+
+// The page protection to leave after a patch, given the one before it (Windows PAGE_* values).
+// Code and read-only pages stay writable, as 7th Heaven leaves them: some mods' patches change
+// their own patched code while the game runs, which would crash on a read-only page.
+u32 patched_protection(u32 before);
 
 // Applies the ops in order. On the first one that fails, returns false and sets FAILED to its text.
 bool hext_apply(const HextFile& file, Memory& memory, Str& failed);

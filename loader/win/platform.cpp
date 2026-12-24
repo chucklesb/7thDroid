@@ -305,7 +305,7 @@ bool WinMemory::write(u32 addr, const u8* data, size_t n) {
   if (!VirtualProtect(p, n, PAGE_EXECUTE_READWRITE, &old)) return false;
   memcpy(p, data, n);
   DWORD ignored;
-  VirtualProtect(p, n, old, &ignored);
+  VirtualProtect(p, n, patched_protection(old), &ignored);
   FlushInstructionCache(GetCurrentProcess(), p, n);
   return true;
 }
