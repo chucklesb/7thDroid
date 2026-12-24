@@ -127,6 +127,8 @@ class App(ui_gtk.Window):
         self.catalog_show_timer = None
         self.update_timer = None  # a check for mod updates is waiting for a quiet moment
         self.updates_shown = {}  # the updates the pages were last told about: mod id -> version
+        self.updates_told = {}  # the same for the toast: each start tells the player again
+        self.toast_timer = None  # the toast about updates is on its way
         self.previews = preview_cache.PreviewCache()
         self.control_edit = None
         self.dlq = None  # the download queue and its runner, made when the library is known
@@ -1919,8 +1921,7 @@ class App(ui_gtk.Window):
             else:
                 def mod_row(mod):
                     record = installed.get(mod.id.strip().casefold())
-                    size = (ui_gtk.human_size(mod.latest.download_size)
-                            if mod.latest.download_size else "size unknown")
+                    size = self._catalog_size(mod) if mod.latest.download_size else "size unknown"
                     details = "%s · %s · %s" % (
                         mod.author or "unknown author", mod.category or "Unknown category", size)
                     if record is not None:
@@ -2183,10 +2184,23 @@ class App(ui_gtk.Window):
         if updates != self.updates_shown:
             self.updates_shown = updates
             self.show_catalog_change()
-        seen = catalog_store.updates_seen()
-        if any(seen.get(mod_id) != version for mod_id, version in updates.items()):
-            catalog_store.save_updates_seen(updates)
-            self.show_toast("%d mod update%s available · see Installed mods"
+        if self.toast_timer is None and self._untold(updates):
+            self.toast_timer = GLib.timeout_add(self.UPDATE_TOAST_MS, self._tell_updates)
+        return False
+
+    UPDATE_TOAST_MS = 1000  # at a start the catalogs are read at once; let the player see the page first
+
+    def _untold(self, updates):
+        return any(self.updates_told.get(mod_id) != version for mod_id, version in updates.items())
+
+    def _tell_updates(self):
+        if self.task is not None or self.popup is not None or self.keyboard.is_open():
+            return True  # try again in a moment
+        self.toast_timer = None
+        updates = {mod_id: str(mod.latest.version) for mod_id, mod in self.mod_updates().items()}
+        if self._untold(updates):  # none may be left by now
+            self.updates_told.update(updates)
+            self.show_toast("%d mod update%s available · see Downloads"
                             % (len(updates), "" if len(updates) == 1 else "s"))
         return False
 
@@ -2204,7 +2218,8 @@ class App(ui_gtk.Window):
 
     @staticmethod
     def _catalog_size(mod):
-        return ui_gtk.human_size(mod.latest.download_size) if mod.latest.download_size \
+        """What the catalog says; many authors don't keep it up to date, hence "about"."""
+        return "about " + ui_gtk.human_size(mod.latest.size_bytes) if mod.latest.download_size \
             else "Unknown"
 
     def _catalog_details(self, mod, installed):
@@ -2436,19 +2451,22 @@ class App(ui_gtk.Window):
             return False
         widgets = self.dl_widgets.get(item_id)
         if widgets is not None and widgets["bar"].get_mapped():
-            self.fill_progress(widgets["bar"], item)
+            self.fill_progress(widgets["bar"], item, queue.speed(item_id))
             widgets["detail"].set_text(self.download_detail(item))
         if self.catalog_button is not None and self.catalog_button[0].casefold() == item.mod_id.casefold():
             self.catalog_button[1].set_label(self.queued_button_text(item))
         return False
 
     @staticmethod
-    def fill_progress(bar, item):
+    def fill_progress(bar, item, speed=0):
         bar.set_fraction(min(max(item.done / item.total, 0.0), 1.0) if item.total else 0.0)
         if item.total:
-            bar.set_text("%s / %s" % (ui_gtk.human_size(item.done), ui_gtk.human_size(item.total)))
+            text = "%s / %s" % (ui_gtk.human_size(item.done), ui_gtk.human_size(item.total))
         else:
-            bar.set_text(ui_gtk.human_size(item.done) if item.done else "")
+            text = ui_gtk.human_size(item.done) if item.done else ""
+        if speed and item.state == dlqueue.DOWNLOADING:
+            text += " · %s/s" % ui_gtk.human_size(speed)
+        bar.set_text(text)
 
     def queue_mod(self, mod, installed=None):
         """Put MOD's install or update in the queue. Returns (item, added); raises QueueError."""
@@ -2555,9 +2573,73 @@ class App(ui_gtk.Window):
         return "%s · View downloads" % state
 
     def tab_downloads(self, keep):
-        content = self.downloads_section(keep)
-        content.append(self.menu_row(keep, "Browse catalogs", self.show_catalogs, self.catalog_detail()))
+        updates = self.updates_section()
+        queue = self.queue()
+        # "No downloads" would be all there is to read above the updates.
+        content = [] if updates and queue is not None and not queue.items() else self.downloads_section(keep)
+        return content + updates
+
+    def pending_updates(self):
+        """The updates the Downloads tab offers, by name: not those it already lists with Retry."""
+        queue = self.queue()
+        if queue is None:
+            return []
+        retry = {item.mod_id.strip().casefold() for item in queue.items()
+                 if item.state in (dlqueue.FAILED, dlqueue.CANCELLED)}
+        return sorted((mod for key, mod in self.mod_updates().items() if key not in retry),
+                      key=lambda mod: (mod.name or mod.id).casefold())
+
+    def updates_section(self):
+        """The mods with an update, under the queue on the Downloads tab."""
+        updates = self.pending_updates()
+        if not updates:
+            return []
+        content, ready = [self.section("Available updates", str(len(updates)))], 0
+        for mod in updates:
+            linked = bool(catalog.download_links(mod.latest.links))
+            detail = "v%s → v%s" % (self._installed_record(mod.id).version, mod.latest.version)
+            if mod.latest.download_size:
+                detail += " · " + self._catalog_size(mod)
+            if not linked:
+                detail += " · no direct download"
+            if [entry for entry in self._missing_requirements(mod) if not entry[2]]:
+                detail += " · needs a mod that is not installed"  # a note: it may have run without it
+            card = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=self.px(10)), "card")
+            texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            texts.pack_start(label(mod.name or mod.id, "row-title"), False, False, 0)
+            texts.pack_start(label(detail, "row-detail"), False, False, 0)
+            card.pack_start(texts, False, False, 0)
+            update = None
+            if linked:
+                ready += 1
+                update = self.button("Update", lambda m=mod: self.queue_updates([m]),
+                                     key="update/%s" % mod.id)
+            card.pack_start(self.buttons(update, self.button(
+                "Details", lambda m=mod: self.show_catalog_mod(m.id), key="update/%s/details" % mod.id)),
+                False, False, 0)
+            card.grouped = False
+            content.append(card)
+        if ready > 1:
+            content.append(self.buttons(self.button("Update all", self.queue_all_updates, key="update/all")))
         return content
+
+    def queue_all_updates(self):
+        self.queue_updates([mod for mod in self.pending_updates() if catalog.download_links(mod.latest.links)])
+
+    def queue_updates(self, mods):
+        """Queue the updates of MODS; the selection goes to the next update, else to the download."""
+        item = None
+        try:
+            for mod in mods:
+                item, _added = self.queue_mod(mod, self._installed_record(mod.id))
+        except dlqueue.QueueError as e:
+            self.show_message("Could not queue the download", str(e))
+            return
+        left = [mod for mod in self.pending_updates() if catalog.download_links(mod.latest.links)]
+        if left:
+            self.downloads_changed("update/%s" % left[0].id)
+        elif item is not None:
+            self.downloads_changed("download/%s/pause" % item.id)
 
     def downloads_section(self, keep=None):
         """The queue's rows and its footer, for the Downloads tab (or a screen that embeds them)."""
@@ -2569,8 +2651,8 @@ class App(ui_gtk.Window):
         items = queue.items()
         if not items:
             return [label("No downloads", "page-title"),
-                    label("Mods you install from the catalogs wait here, and carry on after the "
-                          "app is closed.", "muted")]
+                    label("Mods you install from Catalogs, on the Play tab, wait here. They carry on "
+                          "after the app is closed.", "muted")]
         movable = [item.id for item in items if item.state in dlqueue.MOVABLE]
         content = [self.download_row(queue, item, movable) for item in items]
         if any(item.state in dlqueue.FINISHED for item in items):
@@ -2605,7 +2687,7 @@ class App(ui_gtk.Window):
         if item.state in (dlqueue.DOWNLOADING, dlqueue.INSTALLING, dlqueue.PAUSED):
             bar = Gtk.ProgressBar()
             bar.set_show_text(True)
-            self.fill_progress(bar, item)
+            self.fill_progress(bar, item, queue.speed(item.id))
             if item.state == dlqueue.INSTALLING:
                 bar.set_fraction(1.0)
                 bar.set_text("")

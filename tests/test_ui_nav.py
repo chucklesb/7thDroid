@@ -10,6 +10,7 @@ xvfb-run; skipped otherwise:
 
 import base64
 import ctypes
+import copy
 import gc
 import json
 import os
@@ -119,6 +120,9 @@ class NavigationTest(unittest.TestCase):
             self.addCleanup(patcher.stop)
         self.compatdata = build_prefix(self.dir)
         ui_gtk.Window.TRANSITION_MS = 0
+        delay = mock.patch.object(app.App, "UPDATE_TOAST_MS", 30)
+        delay.start()
+        self.addCleanup(delay.stop)
         self.app = FixtureApp({"installed": True, "compatdata": self.compatdata,
                                "ffnx_state": "current"})
         self.settle()
@@ -547,6 +551,23 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual([k for k in self.control_keys() if k.startswith("download/")], [])
         self.assertTrue(self.queue().installing())
         self.assertFalse(self.queue().pause(item.id))
+
+    def test_a_running_download_shows_its_speed(self):
+        item = self.add_download("a", "downloading")
+        self.tab("Downloads")
+        bar = self.app.dl_widgets[item.id]["bar"]
+        with mock.patch.object(self.queue(), "speed", return_value=2 * 1024 * 1024):
+            self.queue().progress(item.id, 1024 * 1024, 4 * 1024 * 1024)
+            self.settle()
+        self.assertEqual(bar.get_text(), "1.0 MB / 4.0 MB · 2.0 MB/s")
+
+    def test_the_badge_is_not_as_tall_as_its_tab(self):
+        self.add_download("a")
+        self.tab("Downloads")
+        chip = self.app.tab_buttons[1].get_child().get_children()[1]
+        self.assertEqual(chip.get_text(), "1")
+        size = chip.get_allocation()
+        self.assertLess(size.height, self.app.tab_buttons[1].get_allocation().height * 0.6)
 
     def test_pause_then_resume(self):
         item = self.add_download("a")
@@ -1189,14 +1210,20 @@ class NavigationTest(unittest.TestCase):
     def refresh_with_update(self):
         """Finish a refresh whose catalog has version 1.2 of the installed m01 (1.0)."""
         self.finish_refresh(self.start_refresh())
-        if self.app.update_timer is not None:
-            self.addCleanup(lambda: self.app.update_timer and GLib.source_remove(self.app.update_timer))
+        self.wait_for_the_toast()
 
-    def test_an_update_is_announced_once_and_stays_marked(self):
+    def wait_for_the_toast(self):
+        """Until the message about updates has had its delay, if one is on its way."""
+        deadline = time.monotonic() + 5
+        while self.app.toast_timer is not None and time.monotonic() < deadline:
+            self.pump_for(0.01)
+        self.assertIsNone(self.app.toast_timer)
+
+    def test_an_update_is_announced_once_a_run_and_stays_marked(self):
         self.tab("Play")
         selected = self.focus()
         self.refresh_with_update()
-        self.assertEqual(self.app.toast["text"], "1 mod update available · see Installed mods")
+        self.assertEqual(self.app.toast["text"], "1 mod update available · see Downloads")
         self.assertEqual(self.focus(), selected)
         self.app.hide_toast()
         self.app.check_updates()
@@ -1212,6 +1239,58 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(self.app.mod_updates(), {})
         self.open(self.app.show_mod, "m01")
         self.assertIn("Queued · View downloads", self.texts())
+
+    def test_the_next_start_announces_a_waiting_update_again(self):
+        self.refresh_with_update()
+        self.app.win.destroy()
+        shutil.rmtree(self.app.fifo_dir, ignore_errors=True)
+        self.app = FixtureApp(self.app.fixture_status)
+        self.settle()
+        self.assertIsNone(self.app.toast)
+        self.app.read_catalogs(None)  # what a start does; no refresh is due
+        deadline = time.monotonic() + 5
+        while self.app.toast is None and time.monotonic() < deadline:
+            self.pump_for(0.01)
+        self.assertIsNotNone(self.app.toast)
+        self.assertEqual(self.app.toast["text"], "1 mod update available · see Downloads")
+
+    def update_keys(self):
+        return [key for key in self.control_keys() if key.startswith("update/")]
+
+    def test_the_downloads_tab_offers_the_updates(self):
+        self.refresh_with_update()
+        self.tab("Downloads")
+        self.assertNotIn("No downloads", self.texts())
+        self.assertTrue([t for t in self.texts() if t.startswith("v1.0 → v1.2 · about 2.0 MB")])
+        self.assertEqual(self.update_keys(), ["update/m01", "update/m01/details"])  # one needs no Update all
+        self.choose("update/m01/details")
+        self.assert_page("catalog-mod/m01")
+        self.press("cancel")
+        self.assert_page("menu/Downloads")
+        self.choose("update/m01")
+        item = self.queue().for_mod("m01")
+        self.assertEqual(item.state, "queued")
+        self.assertEqual(self.update_keys(), [])
+        self.assertEqual(ui_gtk.nav_key(self.app.win.get_focus()), "download/%s/pause" % item.id)
+        self.choose("download/%s/cancel" % item.id)
+        self.assertEqual(self.update_keys(), [])  # listed above with Retry
+        self.choose("download/%s/clear" % item.id)
+        self.assertEqual(self.update_keys(), ["update/m01", "update/m01/details"])
+
+    def test_update_all_queues_only_what_can_be_queued(self):
+        self.refresh_with_update()
+        mod = self.app.mod_updates()["m01"]
+        updates = {key: copy.replace(mod, id=key, name=key) for key in ("m01", "m02", "m03")}
+        updates["m02"].latest = copy.replace(mod.latest, links=[])
+        waiting = lambda: {key: mod for key, mod in updates.items() if not self.app._waiting(key)}  # noqa: E731
+        with mock.patch.object(self.app, "mod_updates", waiting), \
+                mock.patch.object(app.catalog, "download_links", lambda links: links):
+            self.tab("Downloads")
+            self.assertEqual(self.update_keys(), ["update/m01", "update/m01/details", "update/m02/details",
+                                                  "update/m03", "update/m03/details", "update/all"])
+            self.choose("update/all")
+            self.assertEqual([item.mod_id for item in self.queue().items()], ["m01", "m03"])
+            self.assertEqual(self.update_keys(), ["update/m02/details"])
 
     def test_a_toast_goes_away_by_itself(self):
         with mock.patch.object(ui_gtk.Window, "TOAST_MS", 20):
@@ -1246,6 +1325,12 @@ class NavigationTest(unittest.TestCase):
         self.assertIsNone(self.app.toast)
         self.app.close_popup()
         self.assertFalse(self.app._check_updates_again())
+        self.assertIsNone(self.app.toast)  # not at once
+        self.app.alert("Hello", "A popup during the delay")
+        self.pump_for(0.1)
+        self.assertIsNone(self.app.toast)
+        self.app.close_popup()
+        self.wait_for_the_toast()
         self.assertIsNotNone(self.app.toast)
 
     # ---- preview pictures -----------------------------------------------------------------------

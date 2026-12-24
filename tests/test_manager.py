@@ -483,6 +483,7 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(mod.name, "Example Mod")
         self.assertEqual(str(mod.latest.version), "1.2")
         self.assertEqual(mod.latest.download_size, 2048)
+        self.assertEqual(mod.latest.size_bytes, 2048 * 1024)  # the catalog counts kilobytes
         self.assertEqual(mod.latest.preview_image, "https://example.com/preview.png")
         self.assertEqual(mod.tags, ["Gameplay", "Example"])
         self.assertEqual(mod.game_languages, ["EN, FR"])
