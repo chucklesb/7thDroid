@@ -66,7 +66,8 @@ from ui_model import (friendly_path, human_size, list_folder, log_excerpt, log_l
                       tab_label, tabs_fit, without_details)
 
 APP_NAME = "7thDroid"
-LOGO = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "7thdroid.png")
+LOGO = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets",
+                    "7thdroid-canary.png" if build_info.is_canary() else "7thdroid.png")  # as its tile has
 LOGO_MARGIN = 6  # clear pixels around the 512 px picture
 
 # DroidDeck's Graphite (dark) and White (light) surfaces

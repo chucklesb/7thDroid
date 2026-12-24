@@ -8,4 +8,4 @@ render() {
   if command -v optipng >/dev/null; then optipng -quiet -o7 "$2"; fi
 }
 render packaging/icons/7thdroid.svg assets/7thdroid.png
-render packaging/icons/7thdroid-canary.svg packaging/7thdroid-canary.png
+render packaging/icons/7thdroid-canary.svg assets/7thdroid-canary.png

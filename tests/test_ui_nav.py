@@ -887,6 +887,11 @@ class NavigationTest(unittest.TestCase):
         self.tap_logo()
         self.assert_page("menu/Play")
 
+    def test_both_icons_are_bundled(self):
+        for name in ("7thdroid.png", "7thdroid-canary.png"):
+            picture = ui_gtk.GdkPixbuf.Pixbuf.new_from_file(os.path.join(os.path.dirname(ui_gtk.LOGO), name))
+            self.assertEqual((picture.get_width(), picture.get_height()), (512, 512))
+
     def test_the_icon_does_not_leave_a_task_a_popup_or_a_loading_page(self):
         self.tab("Settings")
         self.app.task = 12345

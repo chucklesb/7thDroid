@@ -58,6 +58,14 @@ class BuildInfoTest(unittest.TestCase):
             write(os.path.join(d, ".git", "HEAD"), "abc\n")
             self.assertFalse(build_info.is_stable_release(d))
 
+    def test_a_canary_is_a_pre_release_version(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertFalse(build_info.is_canary(d))
+            for version, canary in (("0.3.0", False), ("0.3.0-beta.5", True)):
+                with open(os.path.join(d, "VERSION"), "w", encoding="utf-8") as f:
+                    f.write(version + "\n")
+                self.assertEqual(build_info.is_canary(d), canary)
+
 
 if __name__ == "__main__":
     unittest.main()
