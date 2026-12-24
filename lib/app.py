@@ -198,7 +198,7 @@ class App(ui_gtk.Window):
         if args and args[0] in QUEUE_GATED_TASKS and self.queue_busy():
             return
         self.drain_replies()
-        env = dict(os.environ)
+        env = ui_model.task_env(os.environ)
         env["SEVENTHDROID_UI"] = "%d %d %d" % (os.getpid(), self.channel.request_fd,
                                                self.channel.reply_fd)
         env.pop("SEVENTHDROID_UI_HELPER", None)

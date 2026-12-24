@@ -433,5 +433,23 @@ class WindowTest(unittest.TestCase):
                 other.kill()
 
 
+class TaskEnvTest(unittest.TestCase):
+    def test_steams_overlay_is_kept_for_the_game(self):
+        both = "/s/bin32/gameoverlayrenderer.so:/s/bin64/gameoverlayrenderer.so"
+        env = {"HOME": "/root", "LD_PRELOAD": both}
+        self.assertEqual(ui_model.task_env(env), {"HOME": "/root", "SEVENTHDROID_GAME_PRELOAD": both})
+        self.assertEqual(env["LD_PRELOAD"], both)
+
+    def test_other_preloads_stay(self):
+        mixed = "/usr/lib/a.so /s/bin64/gameoverlayrenderer.so:/usr/lib/b.so"
+        self.assertEqual(ui_model.task_env({"LD_PRELOAD": mixed}),
+                         {"LD_PRELOAD": "/usr/lib/a.so:/usr/lib/b.so", "SEVENTHDROID_GAME_PRELOAD": mixed})
+
+    def test_nothing_changes_without_the_overlay(self):
+        for env in ({}, {"LD_PRELOAD": "/usr/lib/a.so /usr/lib/b.so"}):
+            self.assertEqual(ui_model.task_env(env), env)
+        self.assertEqual(ui_model.task_env({"SEVENTHDROID_GAME_PRELOAD": "stale"}), {})
+
+
 if __name__ == "__main__":
     unittest.main()
