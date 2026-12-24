@@ -37,6 +37,8 @@ find and install.
 ### Fixed
 
 - A crash that could occur during battles when playing with mods.
+- Updating from 7thDroid 0.2.0 or earlier keeps your mods, profiles and settings. In beta.5, the app asked
+  you to set it up again instead.
 - The speed hack had no effect. How fast the game runs still depends on your device.
 - Misplaced numbers on the battle screen with some mods, such as Enhanced Stock UI.
 - Mod sizes in the catalogs were shown about 1,000 times too small.
@@ -72,7 +74,8 @@ easier to find. It also fixes a crash in the app and several mods that could not
   gone; DroidDeck can show the frame rate itself.
 - The Cheats settings are gone. The speed hack is always available in the game, up to 10x.
 - 7thDroid now includes the official FFNx release instead of a modified one.
-- Installs made with 7thDroid 0.2.0 or earlier are no longer converted to the new format.
+- Installs made with 7thDroid 0.2.0 or earlier are no longer converted to the new format. If you are
+  updating from one of those versions, use beta.6 or later, which keeps your mods, profiles and settings.
 
 ### Fixed
 

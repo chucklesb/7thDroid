@@ -27,6 +27,8 @@ ASSETS_DIR=$ROOT_DIR/assets
 . "$LIB_DIR/logs.sh"
 # shellcheck source=lib/shortcuts.sh
 . "$LIB_DIR/shortcuts.sh"
+# shellcheck source=lib/old_install.sh
+. "$LIB_DIR/old_install.sh"
 # shellcheck source=lib/uninstall.sh
 . "$LIB_DIR/uninstall.sh"
 # shellcheck source=lib/installer.sh
@@ -93,6 +95,7 @@ if [ -z "$TASK" ]; then
     printf '%s needs a display and GTK 3 for Python, which DroidDeck 0.6.9 and newer provide. Start it from DroidDeck.\n' "$APP_NAME" >&2
     exit 1
   fi
+  convert_old_install
   refresh_steam_launcher
   exec python3 -I "$LIB_DIR/app.py"
 fi
@@ -148,6 +151,7 @@ DEDICATED=$(compatdata_for "$PREFIX_ID")
 START_PREFIX_EXISTED=0 START_STATE_EXISTED=0
 [ -d "$DEDICATED" ] && START_PREFIX_EXISTED=1
 [ -f "$STATE_FILE" ] && START_STATE_EXISTED=1
+convert_old_install
 
 case $TASK in
   uninstall)

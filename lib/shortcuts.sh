@@ -3,8 +3,8 @@
 # achievements. Steam starts a script in $DATA_DIR, which opens the 7thDroid named in $STEAM_TARGET:
 # DroidDeck keeps a tile unpacked at a fixed path and updates it in place, so nothing is copied.
 
-# These two name 7thDroid's Proton prefix (dedicated_prefix_id), so they must never change. No file
-# exists at this path.
+# These two name 7thDroid's Proton prefix (dedicated_prefix_id), so they must never change.
+# 0.2.0 started 7th Heaven with a script at this path, which its Steam entry ran (lib/old_install.sh).
 LAUNCHER_NAME="7th Heaven"
 LAUNCHER=$DATA_DIR/$LAUNCHER_NAME.sh
 
@@ -201,11 +201,12 @@ has_steam_shortcut() {
   python "$LIB_DIR/steam_shortcut.py" has "$SHORTCUTS_TOOL" "$APP_LAUNCHER" "${roots[@]}" 2>/dev/null
 }
 
-# Takes 7thDroid out of every Steam client that has it.
+# Takes 7thDroid, and 0.2.0's "7th Heaven" entry, out of every Steam client that has them.
 remove_steam_shortcuts() {
   local -a roots
   mapfile -t roots < <(steam_roots)
-  run python "$LIB_DIR/steam_shortcut.py" remove "$SHORTCUTS_TOOL" "$APP_LAUNCHER" "${roots[@]}" >/dev/null
+  run python "$LIB_DIR/steam_shortcut.py" remove "$SHORTCUTS_TOOL" "$LAUNCHER" "${roots[@]}" >/dev/null \
+    && run python "$LIB_DIR/steam_shortcut.py" remove "$SHORTCUTS_TOOL" "$APP_LAUNCHER" "${roots[@]}" >/dev/null
 }
 
 # steam_client_label ROOT - the client's name as the user knows it.

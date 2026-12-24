@@ -59,6 +59,10 @@ To update 7thDroid itself, update the tile from the Desktop page when a new rele
 install is kept. Then run **Manage > Update or repair** once. Steam's **7thDroid** entry needs no
 update of its own: it opens the tile.
 
+An install made by 7thDroid 0.2.0 or earlier, which used 7th Heaven itself, is brought along the first time the new
+version opens. Your mods, profiles and settings move from `C:\7th Heaven` to `C:\7thDroid`, and Steam's
+**7th Heaven** entry becomes **7thDroid**.
+
 Uninstalling removes 7thDroid's prefix (the workshop, the mods, the FF7 saves made with it, and the game
 copy), its Steam entry and its downloads. Your original FF7 game files are never touched. It offers to
 back up first, and its backups are kept.
