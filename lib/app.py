@@ -2575,7 +2575,7 @@ class App(ui_gtk.Window):
     def tab_downloads(self, keep):
         updates = self.updates_section()
         queue = self.queue()
-        # "No downloads" would be all there is to read above the updates.
+        # "Nothing to download" would be all there is to read above the updates.
         content = [] if updates and queue is not None and not queue.items() else self.downloads_section(keep)
         return content + updates
 
@@ -2650,9 +2650,8 @@ class App(ui_gtk.Window):
                           "install.", "muted")]
         items = queue.items()
         if not items:
-            return [label("No downloads", "page-title"),
-                    label("Mods you install from Catalogs, on the Play tab, wait here. They carry on "
-                          "after the app is closed.", "muted")]
+            return [label("Nothing to download", "page-title"),
+                    label("Mod downloads and updates will appear here.", "muted")]
         movable = [item.id for item in items if item.state in dlqueue.MOVABLE]
         content = [self.download_row(queue, item, movable) for item in items]
         if any(item.state in dlqueue.FINISHED for item in items):
