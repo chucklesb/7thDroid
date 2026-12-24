@@ -34,6 +34,7 @@ When the game starts, the loader:
 2. Hooks `WinMain` and, inside it, reads and deletes the profile.
 3. Opens each mod and loads its native libraries (`LoadLibrary`), in mod order, before the patches.
 4. Applies each mod's `hext` patches, last mod first, so the first mod's bytes win.
+   Patched code stays writable, as with 7th Heaven, because some patches change it while the game runs.
 5. Builds a table of the files the mods replace and hooks the file functions in `kernel32`, so that
    when the game opens a file a mod provides, it reads the mod's file instead. Archives are read in
    place, and directory listings include mod-only names.

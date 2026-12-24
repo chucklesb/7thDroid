@@ -192,6 +192,17 @@ void hext_parse(const u8* data, size_t n, HextFile& out) {
   }
 }
 
+u32 patched_protection(u32 before) {
+  constexpr u32 kReadOnly = 0x02, kReadWrite = 0x04, kExecute = 0x10, kExecuteRead = 0x20,
+                kExecuteReadWrite = 0x40;
+  switch (before & 0xFF) {  // the higher bits are modifiers such as PAGE_GUARD
+    case kReadOnly: return (before & ~0xFFu) | kReadWrite;
+    case kExecute:
+    case kExecuteRead: return (before & ~0xFFu) | kExecuteReadWrite;
+    default: return before;
+  }
+}
+
 bool hext_apply(const HextFile& file, Memory& memory, Str& failed) {
   i32 offset = 0;
   for (size_t i = 0; i < file.ops.size(); i++) {

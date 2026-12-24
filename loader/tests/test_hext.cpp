@@ -131,6 +131,16 @@ TEST(hext_delay) {
   }
 }
 
+TEST(hext_patched_pages_stay_writable) {
+  // PAGE_EXECUTE_READ and PAGE_EXECUTE become PAGE_EXECUTE_READWRITE: a mod may write to its patched
+  // code while the game runs (Enhanced Stock UI does at 6E1864, on entering a battle).
+  CHECK_EQ(patched_protection(0x20), 0x40u);
+  CHECK_EQ(patched_protection(0x10), 0x40u);
+  CHECK_EQ(patched_protection(0x02), 0x04u);  // PAGE_READONLY
+  // already writable: unchanged
+  for (u32 p : {0x04u, 0x08u, 0x40u, 0x80u}) CHECK_EQ(patched_protection(p), p);
+}
+
 TEST(hext_crlf_and_trailing_spaces) {
   t::FakeMemory m;
   CHECK(run("T\r\n  1000 = 01 02  \r\n", m));
