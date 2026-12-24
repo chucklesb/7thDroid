@@ -356,7 +356,8 @@ folder outlives uninstalling 7thDroid and reinstalling DroidDeck, and you can co
 | Graphics | Internal resolution, aspect ratio, antialiasing, vertical uncrop, anisotropic filtering, advanced lighting, NTSC-J gamut and field text box sizing. |
 | Debug | 7thDroid version in the header (shown by default in a Canary build only), and **Detailed logs** for problem reports. |
 
-FINAL FANTASY VII always runs in a window, so there is no window mode or resolution setting. The window
+FINAL FANTASY VII always runs in a window on the primary display, whatever a mod asks for, so there is no
+display, window mode or resolution setting. The window
 has the picture's shape, set by the aspect ratio setting (4:3, 16:9 or 16:10), and is as large as fits the
 screen DroidDeck gives the game, which is DroidDeck's session resolution; "Stretch to fill" uses the whole
 screen. A window is the one mode DroidDeck leaves alone, so a portrait session shows the picture at its own

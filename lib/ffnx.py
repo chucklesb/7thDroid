@@ -213,7 +213,7 @@ def generate(folder, steam, version, flags_file=None, screen=None):
     if flags_file:
         with open(flags_file, encoding="utf-8") as f:
             flags = json.load(f)
-        ignored = sorted(set(flags) & set(prefs.FFNX_FIXED))
+        ignored = sorted(set(flags) & {*prefs.FFNX_FIXED, *prefs.FFNX_WINDOW})
         if ignored:
             print("Ignored the mods' FFNx settings that 7thDroid fixes: %s" % ", ".join(ignored))
         text, _applied = set_values(text, {key: value for key, value in flags.items() if key not in ignored})

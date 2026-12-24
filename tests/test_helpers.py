@@ -425,7 +425,7 @@ class FfnxTest(unittest.TestCase):
                                               "fullscreen": "true", "missing": "x"}), 0)
         text = self.read()
         self.assertIn("renderer_backend = 5\r\n", text)  # always Vulkan
-        self.assertIn("fullscreen = true\n", text)
+        self.assertIn("fullscreen = false\n", text)  # always a window
         self.assertIn("enable_steam_achievements = true # Steam Compatibility\n", text)
         self.assertIn("# - 0: Auto\n", text)
         self.assertNotIn("missing", text)

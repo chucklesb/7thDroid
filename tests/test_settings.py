@@ -1,6 +1,7 @@
 """Tests for the app's settings and what they change: prefs.json, 7th Heaven's general options,
 control bindings, mods dropped into the library, mod option sections and playing without mods."""
 
+import json
 import os
 import sys
 import tempfile
@@ -54,7 +55,7 @@ class PrefsTest(unittest.TestCase):
             f.write('{"display_index": 2, "enable_auto_run": true}')
         stored = prefs.Prefs(self.path)
         self.assertTrue(stored.get("enable_auto_run"))
-        self.assertNotIn("display_index", stored.ffnx_values())
+        self.assertEqual(stored.ffnx_values()["display_index"], -1)
 
     def test_app_flags_stay_out_of_ffnx_values(self):
         stored = prefs.Prefs(self.path)
@@ -204,6 +205,16 @@ class GenerateTest(unittest.TestCase):
         self.put(self.toml, self.TEMPLATE.replace("ff7_fps_limiter = 1", "ff7_fps_limiter = 3"))
         self.assertEqual(ffnx.generate(self.folder, False, "SteamReRelease"), 0)
         self.assertIn("ff7_fps_limiter = 1\r\n", self.text())
+
+    def test_a_mod_cannot_move_or_resize_the_window(self):
+        self.put(self.default, self.TEMPLATE + "display_index = -1\r\nfullscreen = true\r\nborderless = false\r\n"
+                                               "window_size_x = 0\r\nwindow_size_y = 0\r\n")
+        self.put(self.flags, json.dumps({"display_index": 2, "fullscreen": True, "borderless": True,
+                                         "window_size_x": 640, "window_size_y": 480, "ff7_fps_limiter": 3}))
+        self.assertEqual(ffnx.generate(self.folder, False, "SteamReRelease", self.flags, (1280, 720)), 0)
+        for line in ("display_index = -1", "fullscreen = false", "borderless = false",
+                     "window_size_x = 960", "window_size_y = 720", "ff7_fps_limiter = 3"):
+            self.assertIn(line + "\r\n", self.text())
 
     def test_the_old_file_is_never_read(self):
         self.put(self.default, self.TEMPLATE)

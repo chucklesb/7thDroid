@@ -68,6 +68,9 @@ FFNX_CHOICES = ("internal_resolution_scale", "aspect_ratio", "enable_antialiasin
 FFNX_FIXED = {
     "renderer_backend": 5,
     "enable_vsync": "false",
+    "display_index": -1,  # the primary display
+    "fullscreen": "false",
+    "borderless": "false",
     "show_version": "false",
     "show_fps": "false",
     "show_renderer_backend": "false",
@@ -75,6 +78,8 @@ FFNX_FIXED = {
     "speedhack_step": 1.0,
     "speedhack_max": 10.0,
 }
+# Worked out for each launch (window_size); a mod's FFNx flags cannot change these either.
+FFNX_WINDOW = ("window_size_x", "window_size_y")
 
 
 # The picture's shape for each aspect_ratio choice, or None for "Stretch to fill".
@@ -161,8 +166,7 @@ class Prefs:
         for key in FFNX_SWITCHES:
             values[key] = "true" if self.get(key) else "false"
         values.update(FFNX_FIXED)
-        values["fullscreen"] = values["borderless"] = "false"
-        values["window_size_x"], values["window_size_y"] = window_size(screen, self.get("aspect_ratio"))
+        values.update(zip(FFNX_WINDOW, window_size(screen, self.get("aspect_ratio"))))
         debug = self.get("ffnx_debug_logging")
         for key in VERBOSE_FFNX_KEYS:
             values[key] = "true" if debug else "false"
