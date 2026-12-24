@@ -1806,6 +1806,8 @@ class App(ui_gtk.Window):
             self.catalog_search = search
             self.catalog_limit = CATALOG_BATCH
             self.forget("catalogs")
+        else:
+            self.leave_lists()  # the page may be on screen already and is built again in place
         store = self.catalog_cache()
         if self.catalog_loading or (not store.loaded and store.sources()):
             self.show_loading_page("Reading the catalog cache",
@@ -1865,7 +1867,7 @@ class App(ui_gtk.Window):
                                     detail=details, key="catalog/%s" % mod.id)
 
                 widgets.append(self.lazy_group(mods, mod_row, self.catalog_limit, CATALOG_BATCH,
-                                               on_built=self.catalog_built))
+                                               on_leave=self.catalog_left))
             self.swap_contents(box, widgets)
 
         cached = store.has_cache()
@@ -1928,9 +1930,9 @@ class App(ui_gtk.Window):
         self.page_with_back("Catalogs", content, key="catalogs", reopen=self.show_catalogs,
                             alive=self.is_installed)
 
-    def catalog_built(self, count):
-        """COUNT catalog rows exist now; coming back to the page builds as many."""
-        self.catalog_limit = max(self.catalog_limit, count)
+    def catalog_left(self, count):
+        """Coming back to the page takes COUNT rows; the others follow while it is open."""
+        self.catalog_limit = max(CATALOG_BATCH, count)
 
     SORT_LABELS = {"name": "Name", "author": "Author", "release": "Release date",
                    "category": "Category", "size": "Size"}

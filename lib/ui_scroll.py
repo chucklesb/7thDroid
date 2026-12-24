@@ -3,7 +3,9 @@
 A drag that ends while the finger is still moving hands its release speed to a Fling, which then
 says how far the page travels in each frame until it has slowed to a stop (lib/ui_gtk.py).
 Distances are in pixels at 720p; the caller passes a scale for other window sizes.
-wants_more() says when a list that loads as it is read should add its next rows.
+wants_more() says when a list that loads as it is read should add its next rows, rows_needed() how
+many it takes to come back to the same place. StickHold speeds up the right stick while it is held,
+and BarDrag turns a drag of the scrollbar's handle into a page position.
 """
 
 import math
@@ -23,6 +25,12 @@ DECAY = 0.35
 # A list that loads as it is read keeps this many page heights of rows below the visible part: a fast
 # flick covers a page in about a tenth of a second, so the rows have to be there before it arrives.
 LAZY_AHEAD = 3.0
+# The right stick held this far over speeds up: after N seconds it scrolls N times as fast, up to
+# STICK_MAX times. A smaller push is for reading and keeps its speed.
+STICK_FULL = 0.7
+STICK_MAX = 8.0
+# Without a report from the stick for this long (seconds) the hold is over.
+STICK_GAP = 0.5
 
 
 def wants_more(value, page, upper, remaining, ahead=LAZY_AHEAD):
@@ -32,6 +40,57 @@ def wants_more(value, page, upper, remaining, ahead=LAZY_AHEAD):
     how many rows are not built yet. An unallocated page (PAGE of 0) waits for its layout.
     """
     return remaining > 0 and page > 0 and upper - (value + page) < ahead * page
+
+
+def rows_needed(value, page, upper, built):
+    """How many of the BUILT rows a list needs to show the same place again with a page to spare.
+
+    Counted from the bottom of the content, whose rows are about equally tall: what stands above the
+    list then only makes the answer larger, never too small.
+    """
+    if built <= 0 or page <= 0 or upper <= 0:
+        return built
+    return min(built, math.ceil(built * min(1.0, (value + 2 * page) / upper)))
+
+
+class StickHold:
+    """How much faster the right stick scrolls the longer it is held over."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.since = self.last = None
+        self.down = False
+
+    def factor(self, amount, now):
+        """The speed for a push of AMOUNT (-1..1, positive = down) at NOW, as a multiple of the
+        normal one."""
+        if abs(amount) < STICK_FULL:
+            self.reset()
+            return 1.0
+        down = amount > 0
+        if self.since is None or down != self.down or now - self.last > STICK_GAP:
+            self.since, self.down = now, down
+        self.last = now
+        return max(1.0, min(now - self.since, STICK_MAX))
+
+
+class BarDrag:
+    """A drag of the scrollbar's handle. It adds up small steps, so the page stays under the finger's
+    control while a list still grows, and a finger past the end has to come back before it moves."""
+
+    def __init__(self, value):
+        self.wanted = value
+        self.offset = 0.0
+
+    def move(self, offset, travel, lower, bottom):
+        """The page's position with the finger OFFSET px from where it started. TRAVEL is how far the
+        handle can move; LOWER and BOTTOM are the page's first and last positions."""
+        if travel > 0:
+            self.wanted += (offset - self.offset) * (bottom - lower) / travel
+        self.offset = offset
+        return max(lower, min(self.wanted, bottom))
 
 
 def release_velocity(samples, released):

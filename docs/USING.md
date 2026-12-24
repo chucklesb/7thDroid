@@ -69,9 +69,11 @@ The header holds the tabs: Play, Downloads, Manage, Settings and Logs. When they
 (portrait, say) they collapse into one pill that names the current tab; tap it, or press up from the
 top of a page and then **A**, to open the list of tabs with a check on the current one. **LB/RB** switch
 tabs either way. Touch works throughout: drag anywhere on a page to scroll it (a flick
-keeps it coasting; touch it to stop) and tap a row to open it. With a controller, the D-pad or left
+keeps it coasting; touch it to stop) and tap a row to open it. While the scrollbar shows, for about two
+seconds after a page moved, drag its handle to cross a long page quickly; anywhere close to it will do. With a controller, the D-pad or left
 stick moves between items, **A** selects, **B** cancels or goes back, **LB/RB** or **L2/R2** switch
-tabs, and the right stick scrolls. **Quit** on the Play tab, or **B** on a tab, asks before exiting.
+tabs, and the right stick scrolls, faster the longer it is held all the way over: twice as fast after two
+seconds, up to eight times after eight. **Quit** on the Play tab, or **B** on a tab, asks before exiting.
 While FINAL FANTASY VII runs the controller belongs to the game: 7thDroid ignores it until the game has
 exited and every button and stick is released. The window follows the session's shape, landscape or
 portrait, at any resolution.
@@ -233,8 +235,7 @@ and delete a profile. Play loads the current one. The current profile can't be d
 
 **Catalogs** starts with the search field, with a funnel (**Filter**) and a sort button beside it, then
 **Subscriptions**, which adds and removes catalogs and has **Refresh all catalogs**. Then comes the
-list of mods, which shows the first sixty and adds more as you scroll toward its end, so a long catalog
-needs no button.
+list of mods, which shows the first sixty at once and adds the rest by itself.
 
 The mods' preview pictures are downloaded in the background too and kept on the device, so a mod's page
 shows its picture at once, also offline. Pictures that no catalog or installed mod uses any more are

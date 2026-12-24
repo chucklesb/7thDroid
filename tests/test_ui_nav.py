@@ -368,6 +368,21 @@ class NavigationTest(unittest.TestCase):
                                 for number in range(1, 71)])
         self.assertEqual(self.focus(), "back")
 
+    def test_the_rest_of_the_catalog_loads_by_itself_and_back_keeps_the_place(self):
+        self.cache_catalog(100)
+        rows = lambda: sum(1 for w in self.app._controls(self.app.nav_root())  # noqa: E731
+                           if str(ui_gtk.nav_key(w)).startswith("catalog/"))
+        self.app.show_catalogs()
+        self.settle()
+        self.pump_for(1.0)
+        self.assertEqual(rows(), 100)
+        self.choose("catalog/" + self.mod_id(90))
+        self.press("cancel")
+        self.assertEqual(self.focus(), "catalog/" + self.mod_id(90))
+        # From the top, coming back builds only the first rows at once.
+        self.choose("catalog/" + self.mod_id(2))
+        self.assertEqual(self.app.catalog_limit, app.CATALOG_BATCH)
+
     def test_moving_between_pages_does_not_run_the_status_script(self):
         self.cache_catalog(3)
         with mock.patch.object(self.app, "refresh") as refresh:
