@@ -57,6 +57,17 @@ class PrefsTest(unittest.TestCase):
         self.assertTrue(stored.get("enable_auto_run"))
         self.assertEqual(stored.ffnx_values()["display_index"], -1)
 
+    def test_a_reset_forgets_every_setting_but_not_the_setup(self):
+        stored = prefs.Prefs(self.path)
+        stored.set("setup_later", True)
+        stored.set("aspect_ratio", 2)
+        stored.set("dark_theme", False)
+        stored.set("ffnx_debug_logging", True)
+        stored.reset()
+        again = prefs.Prefs(self.path)
+        self.assertEqual(again.values, {"setup_later": True})
+        self.assertEqual((again.get("aspect_ratio"), again.get("dark_theme")), (0, True))
+
     def test_app_flags_stay_out_of_ffnx_values(self):
         stored = prefs.Prefs(self.path)
         self.assertFalse(stored.get("setup_later"))
@@ -349,6 +360,32 @@ class GeneralOptionTest(ShopFixture):
         self.assertEqual([item.update_type for item in library.items], ["Install"])
         self.shop().set_option("AutoUpdateMods", False)
         self.assertEqual(self.shop().load_library().items[0].update_type, "Notify")
+
+    def test_the_option_defaults_are_a_fresh_installs(self):
+        with open(os.path.join(REPO, "assets", "settings.xml.in"), encoding="utf-8") as f:
+            template = f.read()
+        for name, enabled in workshop.OPTION_DEFAULTS.items():
+            self.assertEqual("<GeneralOptions>%s</GeneralOptions>" % name in template, enabled, name)
+        self.assertIn("<InGameConfigOption>%s</InGameConfigOption>" % controls.DEFAULT_PRESET, template)
+
+    def test_a_reset_keeps_the_mods_and_their_update_settings(self):
+        self.drop_mod("Mod A", "id-a")
+        install.Installer(self.shop()).auto_import()
+        self.shop().set_option("AutoUpdateMods", True)
+        self.shop().set_option("BypassCompatibility", True)
+        self.shop().set_option("AutoSortMods", False)
+        self.shop().set_option("CheckForUpdates", True)  # 7th Heaven's own, not shown here
+        self.shop().set_update_type("id-a", "Ignore")
+        active = self.active()
+        self.shop().reset_settings()
+        shop = self.shop()
+        for name, enabled in workshop.OPTION_DEFAULTS.items():
+            self.assertEqual(name in shop.settings.options, enabled, name)
+        self.assertIn("CheckForUpdates", shop.settings.options)
+        library = shop.load_library()
+        self.assertEqual(library.default_update, "Notify")
+        self.assertEqual([item.update_type for item in library.items], ["Ignore"])
+        self.assertEqual(self.active(), active)
 
     def test_ignoring_restrictions_allows_a_conflicting_mod(self):
         self.drop_mod("Blocker", "blocker",

@@ -382,11 +382,11 @@ class LibraryFile:
         self._refresh()
         return result
 
-    def set_default_update(self, value):
-        """The policy for new mods, applied to the installed ones as 7th Heaven does."""
+    def set_default_update(self, value, installed=True):
+        """The policy for new mods; with INSTALLED also for the installed ones, as 7th Heaven does."""
         xmlutil.set_text(self.root, "DefaultUpdate", value)
         self.library.default_update = value
-        for item in list(self.library.items):
+        for item in list(self.library.items) if installed else ():
             item.update_type = value
             self.put(item, details=False)
 

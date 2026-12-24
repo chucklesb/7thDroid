@@ -286,6 +286,25 @@ class NavigationTest(unittest.TestCase):
         keys = [ui_gtk.nav_key(w) for w in self.app._controls(self.app.nav_root())]
         self.assertTrue(set(inverted) <= set(keys))
 
+    def test_resetting_the_settings_asks_first(self):
+        prefs.Prefs().set("aspect_ratio", 2)
+        prefs.Prefs().set("dark_theme", False)
+        self.app.set_dark(False)
+        self.tab("Settings")
+        self.go_to("Reset settings to defaults")
+        self.press("activate")
+        self.assertEqual(self.focus(), "Cancel")
+        self.press("activate")
+        self.assertEqual(self.app.page_key, "menu/Settings")
+        self.assertEqual(prefs.Prefs().get("aspect_ratio"), 2)
+        self.press("activate")
+        self.choose("Reset settings")
+        self.assertEqual(self.app.page_key, "menu/Settings")
+        self.assertEqual(self.focus(), "Reset settings to defaults")
+        self.assertEqual(prefs.Prefs().get("aspect_ratio"), 0)
+        self.assertTrue(self.app.dark)
+        self.assertIsNotNone(self.app.toast)
+
     def test_a_choice_popup_opens_and_closes(self):
         self.tab("Settings")
         self.go_to("internal_resolution_scale")
