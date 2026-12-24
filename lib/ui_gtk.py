@@ -175,7 +175,7 @@ button.tab.active {{ background-color: alpha({primary}, 0.14); border-color: alp
                      background-image: linear-gradient({primary}, {primary}); background-repeat: no-repeat;
                      background-position: 50% 100%; background-size: 36% {tab_bar}px; }}
 button.tab .tab-badge {{ background-color: {primary}; color: {on_primary}; border-radius: 999px;
-                         padding: 0 {tab_badge_pad}px; margin-left: {tab_badge_pad}px; font-size: {font_s}px; }}
+                         padding: 0 {tab_badge_pad}px; min-width: {tab_badge_pad}px; margin-left: {tab_badge_pad}px; font-size: {font_s}px; }}
 button.logo {{ padding: 0; border: none; min-width: 0; min-height: 0; }}
 button.logo, button.logo:active {{ background-color: transparent; -gtk-icon-shadow: none; }}
 .scrim {{ background-color: rgba(0, 0, 0, 0.62); }}
@@ -2027,7 +2027,10 @@ class Window:
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         box.pack_start(label(text, wrap=False), False, False, 0)
         if badge:
-            box.pack_start(label(badge, "tab-badge", wrap=False), False, False, 0)
+            chip = label(badge, "tab-badge", wrap=False)
+            chip.set_valign(Gtk.Align.CENTER)  # as tall as its text, not as the tab
+            chip.set_xalign(0.5)
+            box.pack_start(chip, False, False, 0)
         if arrow:
             chevron = label("▾", wrap=False)
             chevron.set_margin_start(self.px(10))

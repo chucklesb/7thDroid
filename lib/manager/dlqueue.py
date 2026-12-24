@@ -29,6 +29,8 @@ MOVABLE = (QUEUED, PAUSED)
 FINISHED = (DONE, CANCELLED)
 FILE_VERSION = 1
 PROGRESS_INTERVAL = 0.1
+SPEED_WINDOW = 5.0  # seconds the shown speed is an average of
+SPEED_INTERVAL = 1.0  # how often it changes, so it can be read
 
 
 class QueueError(Exception):
@@ -77,6 +79,7 @@ class Queue:
         self._lock = threading.RLock()
         self._items = []
         self._declined = {}  # mod id -> the version whose download was cancelled in an earlier run
+        self._speeds = {}  # item id -> {"samples": [(time, bytes)], "at": time, "value": bytes a second}
         self._requests = {}  # item id -> "pause" or "cancel", for the running download
         if self.folder:
             self._load()
@@ -380,6 +383,26 @@ class Queue:
         self._commit()
         return copy
 
+    def _measure(self, item_id, done):
+        """Note how far a download is, for its speed. Called with the lock held."""
+        now = time.monotonic()
+        speed = self._speeds.get(item_id)
+        if speed is None or done < speed["samples"][-1][1]:  # new, or it started over
+            self._speeds[item_id] = {"samples": [(now, done)], "at": now, "value": 0}
+            return
+        samples = speed["samples"]
+        samples.append((now, done))
+        while len(samples) > 2 and now - samples[1][0] >= SPEED_WINDOW:
+            del samples[0]
+        if now - speed["at"] >= SPEED_INTERVAL:
+            speed["at"] = now
+            speed["value"] = int((done - samples[0][1]) / (now - samples[0][0]))
+
+    def speed(self, item_id):
+        """A running download's bytes a second over the last moments; 0 while it is not known."""
+        with self._lock:
+            return self._speeds.get(item_id, {"value": 0})["value"]
+
     def progress(self, item_id, done, total):
         with self._lock:
             item = self._find(item_id)
@@ -388,6 +411,7 @@ class Queue:
             item.done = done
             if total:
                 item.total = total
+            self._measure(item_id, done)
         if self.on_progress is not None:
             self.on_progress(item_id)
 
@@ -455,6 +479,7 @@ class Queue:
                 return
             item.state = state
             self._requests.pop(item_id, None)
+            self._speeds.pop(item_id, None)
         self._commit()
 
     def delete_file(self, item_id):

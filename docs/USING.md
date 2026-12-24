@@ -274,9 +274,9 @@ links; Mega links are not supported yet.
 ### Downloads
 
 The **Downloads** tab lists the queue, one mod at a time in the order shown. Each item shows its
-version, what it is doing and, while it downloads, a progress bar.
+version, what it is doing and, while it downloads, a progress bar with the download speed.
 
-Under the queue, **Updates available** lists the mods with a newer version in a catalog. **Update** queues
+Under the queue, **Available updates** lists the mods with a newer version in a catalog. **Update** queues
 one, **Update all** every one of them, and **Details** opens the mod's catalog page. An update without a
 direct download link only has **Details**.
 

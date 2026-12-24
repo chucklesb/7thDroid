@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from decimal import Decimal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -300,6 +301,31 @@ class QueueTest(unittest.TestCase):
         self.queue.cancel(c.id)
         self.assertFalse(self.queue.active())  # paused, cancelled and done items do not count
         self.assertFalse(self.queue.installing())
+
+    def test_the_speed_is_an_average_of_the_last_seconds(self):
+        item = self.add("a")
+        self.queue.claim_next()
+        clock = mock.patch.object(dlqueue.time, "monotonic")
+        now = clock.start()
+        self.addCleanup(clock.stop)
+
+        def at(second, done):
+            now.return_value = 100.0 + second
+            self.queue.progress(item.id, done, 10000)
+            return self.queue.speed(item.id)
+
+        self.assertEqual(at(0, 5000), 0)  # resumed: what was there before is no speed
+        self.assertEqual(at(0.5, 5100), 0)  # too early to tell
+        self.assertEqual(at(1, 5200), 200)
+        self.assertEqual(at(1.5, 9000), 200)  # changes once a second at most
+        for second in range(2, 9):
+            speed = at(second, 9000 + second * 10)
+        self.assertEqual(speed, 10)  # the burst has left the window
+        self.assertEqual(at(9, 50), 0)  # started over
+        at(11, 250)
+        self.assertEqual(self.queue.speed(item.id), 100)
+        self.queue.finish_stopped(item.id, cancelled=False)
+        self.assertEqual(self.queue.speed(item.id), 0)
 
     # ---- persistence ------------------------------------------------------------------------
 

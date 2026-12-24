@@ -552,6 +552,23 @@ class NavigationTest(unittest.TestCase):
         self.assertTrue(self.queue().installing())
         self.assertFalse(self.queue().pause(item.id))
 
+    def test_a_running_download_shows_its_speed(self):
+        item = self.add_download("a", "downloading")
+        self.tab("Downloads")
+        bar = self.app.dl_widgets[item.id]["bar"]
+        with mock.patch.object(self.queue(), "speed", return_value=2 * 1024 * 1024):
+            self.queue().progress(item.id, 1024 * 1024, 4 * 1024 * 1024)
+            self.settle()
+        self.assertEqual(bar.get_text(), "1.0 MB / 4.0 MB · 2.0 MB/s")
+
+    def test_the_badge_is_not_as_tall_as_its_tab(self):
+        self.add_download("a")
+        self.tab("Downloads")
+        chip = self.app.tab_buttons[1].get_child().get_children()[1]
+        self.assertEqual(chip.get_text(), "1")
+        size = chip.get_allocation()
+        self.assertLess(size.height, self.app.tab_buttons[1].get_allocation().height * 0.6)
+
     def test_pause_then_resume(self):
         item = self.add_download("a")
         self.tab("Downloads")

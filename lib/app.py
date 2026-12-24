@@ -2451,19 +2451,22 @@ class App(ui_gtk.Window):
             return False
         widgets = self.dl_widgets.get(item_id)
         if widgets is not None and widgets["bar"].get_mapped():
-            self.fill_progress(widgets["bar"], item)
+            self.fill_progress(widgets["bar"], item, queue.speed(item_id))
             widgets["detail"].set_text(self.download_detail(item))
         if self.catalog_button is not None and self.catalog_button[0].casefold() == item.mod_id.casefold():
             self.catalog_button[1].set_label(self.queued_button_text(item))
         return False
 
     @staticmethod
-    def fill_progress(bar, item):
+    def fill_progress(bar, item, speed=0):
         bar.set_fraction(min(max(item.done / item.total, 0.0), 1.0) if item.total else 0.0)
         if item.total:
-            bar.set_text("%s / %s" % (ui_gtk.human_size(item.done), ui_gtk.human_size(item.total)))
+            text = "%s / %s" % (ui_gtk.human_size(item.done), ui_gtk.human_size(item.total))
         else:
-            bar.set_text(ui_gtk.human_size(item.done) if item.done else "")
+            text = ui_gtk.human_size(item.done) if item.done else ""
+        if speed and item.state == dlqueue.DOWNLOADING:
+            text += " · %s/s" % ui_gtk.human_size(speed)
+        bar.set_text(text)
 
     def queue_mod(self, mod, installed=None):
         """Put MOD's install or update in the queue. Returns (item, added); raises QueueError."""
@@ -2574,9 +2577,7 @@ class App(ui_gtk.Window):
         queue = self.queue()
         # "No downloads" would be all there is to read above the updates.
         content = [] if updates and queue is not None and not queue.items() else self.downloads_section(keep)
-        content += updates
-        content.append(self.menu_row(keep, "Browse catalogs", self.show_catalogs, self.catalog_detail()))
-        return content
+        return content + updates
 
     def pending_updates(self):
         """The updates the Downloads tab offers, by name: not those it already lists with Retry."""
@@ -2593,7 +2594,7 @@ class App(ui_gtk.Window):
         updates = self.pending_updates()
         if not updates:
             return []
-        content, ready = [self.section("Updates available", str(len(updates)))], 0
+        content, ready = [self.section("Available updates", str(len(updates)))], 0
         for mod in updates:
             linked = bool(catalog.download_links(mod.latest.links))
             detail = "v%s → v%s" % (self._installed_record(mod.id).version, mod.latest.version)
@@ -2650,8 +2651,8 @@ class App(ui_gtk.Window):
         items = queue.items()
         if not items:
             return [label("No downloads", "page-title"),
-                    label("Mods you install from the catalogs wait here, and carry on after the "
-                          "app is closed.", "muted")]
+                    label("Mods you install from Catalogs, on the Play tab, wait here. They carry on "
+                          "after the app is closed.", "muted")]
         movable = [item.id for item in items if item.state in dlqueue.MOVABLE]
         content = [self.download_row(queue, item, movable) for item in items]
         if any(item.state in dlqueue.FINISHED for item in items):
@@ -2686,7 +2687,7 @@ class App(ui_gtk.Window):
         if item.state in (dlqueue.DOWNLOADING, dlqueue.INSTALLING, dlqueue.PAUSED):
             bar = Gtk.ProgressBar()
             bar.set_show_text(True)
-            self.fill_progress(bar, item)
+            self.fill_progress(bar, item, queue.speed(item.id))
             if item.state == dlqueue.INSTALLING:
                 bar.set_fraction(1.0)
                 bar.set_text("")
