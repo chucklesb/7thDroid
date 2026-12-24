@@ -185,6 +185,12 @@ button.tab .tab-badge {{ background-color: {primary}; color: {on_primary}; borde
 .keynav button:focus, .keynav entry:focus {{ border-color: {primary}; box-shadow: inset 0 0 0 {focus}px {primary};
                                               background-color: alpha({primary}, 0.14); }}
 .keynav .group button.row:focus {{ background-color: alpha({primary}, 0.14); }}
+/* As in DroidDeck, a row with a switch or a drop-down marks that control instead of itself. */
+.keynav button.row.control:focus {{ background-color: {surface}; border-color: {line}; box-shadow: none; }}
+.keynav .group button.row.control:focus {{ background-color: transparent; border-color: transparent; }}
+.keynav button.row.control:focus .switch, .keynav button.row.control:focus .chip
+    {{ border-color: {primary}; box-shadow: inset 0 0 0 {focus}px {primary}; }}
+.keynav button.row.control:focus .switch.on {{ border-color: {text}; box-shadow: inset 0 0 0 {focus}px {text}; }}
 .keynav button.primary:focus {{ background-color: {primary}; border-color: {primary};
                                 box-shadow: inset 0 0 0 {focus}px {focus_edge}, 0 0 {glow}px alpha({primary}, 0.8); }}
 button.arrow {{ min-width: {touch}px; padding: 0; font-size: {font_l}px; color: {muted};
@@ -1364,7 +1370,7 @@ class Window:
             if on_change(not switch.on) is not False:
                 switch.set_on(not switch.on)
 
-        widget = self.row(text, toggle, detail=detail, suffix=switch)
+        widget = styled(self.row(text, toggle, detail=detail, suffix=switch), "control")
         widget.switch = switch
         return widget
 
@@ -1389,8 +1395,8 @@ class Window:
                 set_value(value)
 
         set_value(current)
-        widget = self.row(text, lambda: self.choose_value(text, options, state["value"], pick, description),
-                          detail=detail, suffix=chip)
+        widget = styled(self.row(text, lambda: self.choose_value(text, options, state["value"], pick, description),
+                                 detail=detail, suffix=chip), "control")
         widget.set_value = set_value
         return widget
 
