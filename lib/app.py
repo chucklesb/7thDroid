@@ -53,22 +53,30 @@ QUEUE_GATED_TASKS = ("--install", "--install-ffnx", "--restore", "--uninstall")
 
 # The general options kept in settings.xml: (name, title, detail)
 GENERAL_OPTIONS = (
-    ("AutoActiveNewMods", "Activate newly installed mods automatically", None),
+    ("AutoActiveNewMods", "Activate newly installed mods automatically",
+     "New mods are switched on as soon as they're installed"),
     ("AutoImportMods", "Import mods from library automatically",
      "Mods copied into the library folder are added to the list"),
     ("warn_mod_code", "Warn when mod contains code", "Ask before enabling a mod that can run code"),
     ("AutoSortMods", "Auto sort mods by default", "Load order follows each mod's category"),
-    ("AutoUpdateMods", "Auto update mods by default", None),
+    ("AutoUpdateMods", "Auto update mods by default",
+     "Installs updates for your mods without asking"),
     ("BypassCompatibility", "Ignore mod compatibility restrictions",
      "Enable mods their authors say don't work together"),
 )
 
 CONTROL_SWITCHES = (
-    ("enable_analogue_controls", "Analogue controls", None),
-    ("enable_auto_run", "Auto run", None),
-    ("enable_inverted_horizontal_camera_controls", "Invert horizontal controls", None),
-    ("enable_inverted_vertical_camera_controls", "Invert vertical controls", None),
+    ("enable_analogue_controls", "Analog controls",
+     "Move with the left stick in any direction, and turn the camera with the right"),
+    ("enable_auto_run", "Auto run",
+     "Tilt the left stick a little to walk, or all the way to run"),
+    ("enable_inverted_horizontal_camera_controls", "Invert camera left/right",
+     "Right stick, in battles and on the world map. Needs Analog controls"),
+    ("enable_inverted_vertical_camera_controls", "Invert camera up/down",
+     "Right stick, in battles and on the world map. Needs Analog controls"),
 )
+# These do nothing in FFNx while "Analog controls" is off, so they are grayed out then.
+ANALOG_ONLY = ("enable_inverted_horizontal_camera_controls", "enable_inverted_vertical_camera_controls")
 
 DEBUG_SWITCHES = (
     ("show_app_version", "Show 7thDroid version",
@@ -802,6 +810,7 @@ class App(ui_gtk.Window):
             row = self.switch_row(title, stored.get(key) if on is None else on,
                                   change or (lambda value: self.save_pref(key, value)), detail=detail)
             content.append(keep(key, row))
+            return row
 
         def choice(key, title, detail=None, choices=None, change=None):
             row = self.choice_row(title, choices or prefs.CHOICES[key][1], stored.get(key),
@@ -825,26 +834,44 @@ class App(ui_gtk.Window):
         choice("dark_theme", "Theme", choices=((False, "Light"), (True, "Dark")), change=self.set_theme)
 
         content.append(self.section("Controls"))
+        analog_only = []
+
+        def save_analog(value):
+            if self.save_pref("enable_analogue_controls", value) is False:
+                return False
+            for row in analog_only:
+                row.set_sensitive(value)
+            return True
+
         for key, title, detail in CONTROL_SWITCHES:
-            switch(key, title, detail)
+            row = switch(key, title, detail, change=save_analog if key == "enable_analogue_controls" else None)
+            if key in ANALOG_ONLY:
+                row.set_sensitive(stored.get("enable_analogue_controls"))
+                analog_only.append(row)
         content.append(self.menu_row(keep, "Key bindings", self.show_bindings,
                                      os.path.splitext(preset)[0] or "No preset selected"))
 
         content.append(self.section("Graphics"))
-        choice("internal_resolution_scale", "Internal resolution scaler")
-        choice("aspect_ratio", "Aspect ratio")
-        choice("enable_antialiasing", "Antialiasing")
-        switch("enable_uncrop", "Vertical uncrop")
-        switch("enable_anisotropic", "Anisotropic filtering")
-        switch("enable_lighting", "Advanced lighting")
-        switch("enable_ntscj_gamut_mode", "NTSC-J gamut mode")
-        choice("ff7_field_autosize_text_box", "Auto-size field text box")
+        choice("internal_resolution_scale", "Internal resolution scaler",
+               "Multiplies the game's original 640x480. Auto fits your screen; higher is sharper but slower")
+        choice("aspect_ratio", "Aspect ratio",
+               "Widescreen shows more of the scene; Stretch distorts the picture")
+        choice("enable_antialiasing", "Antialiasing",
+               "Smooths jagged edges, but can potentially have a large performance impact")
+        switch("enable_uncrop", "Vertical uncrop",
+               "Shows the strips at the top and bottom that FF7 normally hides")
+        switch("enable_anisotropic", "Anisotropic filtering",
+               "Keeps distant ground sharp on the world map")
+        switch("enable_lighting", "Advanced lighting",
+               "Adds real-time lighting and shadows, but can potentially have a large performance impact")
+        switch("enable_ntscj_gamut_mode", "NTSC-J gamut mode",
+               "Imitates the colors of 1990s Japanese TVs, which FF7 was designed for")
+        choice("ff7_field_autosize_text_box", "Auto-size field text box",
+               "Fits dialogue boxes to their text")
 
         content.append(self.section("Debug"))
         for key, title, detail in DEBUG_SWITCHES:
             switch(key, title, detail)
-        content.append(label("Graphics, controls and debug settings are written to FFNx.toml when "
-                             "the game starts.", "muted"))
         return content
 
     def save_pref(self, key, value):
