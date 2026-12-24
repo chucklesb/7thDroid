@@ -848,10 +848,26 @@ class NavigationTest(unittest.TestCase):
         self.assert_page("menu/Manage")
         self.assertEqual(self.history_keys(), ["menu/Manage"])
         self.assertNotIn("back", self.control_keys())
+
+    def test_b_on_any_tab_leads_to_play_and_then_asks_to_exit(self):
+        for name in self.app.tab_names()[1:]:
+            self.tab(name)
+            self.press("cancel")
+            self.assert_page("menu/Play")
+            self.assertEqual(self.history_keys(), ["menu/Play"])
         self.press("cancel")
         self.assertIn("Are you sure you want to exit 7thDroid?", self.texts())
         self.press("cancel")
-        self.assert_page("menu/Manage")
+        self.assert_page("menu/Play")
+
+    def test_b_goes_all_the_way_back_from_a_page_to_play(self):
+        self.tab("Settings")
+        self.go_to("Reset settings to defaults")
+        self.press("activate")
+        self.press("cancel")
+        self.assert_page("menu/Settings")
+        self.press("cancel")
+        self.assert_page("menu/Play")
 
     def test_quit_asks_first(self):
         self.tab("Play")

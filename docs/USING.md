@@ -73,7 +73,7 @@ keeps it coasting; touch it to stop) and tap a row to open it. While the scrollb
 seconds after a page moved, drag its handle to cross a long page quickly; anywhere close to it will do. With a controller, the D-pad or left
 stick moves between items, **A** selects, **B** cancels or goes back, **LB/RB** or **L2/R2** switch
 tabs, and the right stick scrolls, faster the longer it is held all the way over: twice as fast after two
-seconds, up to eight times after eight. **Quit** on the Play tab, or **B** on a tab, asks before exiting.
+seconds, up to eight times after eight. **Quit** or **B** on the Play tab asks before exiting.
 While FINAL FANTASY VII runs the controller belongs to the game: 7thDroid ignores it until the game has
 exited and every button and stick is released. The window follows the session's shape, landscape or
 portrait, at any resolution.
@@ -91,8 +91,8 @@ Controller navigation is the same every time:
   selects the item you left, at the same scroll position, until the app closes.
 - **B** and the **← Back** button return to the page you came from: a catalog page opened from an
   installed mod goes back to that mod, and one opened from Catalogs goes back to Catalogs. A link that
-  lands on a tab, like **View downloads**, goes back too. Switching tabs starts over at that tab, where
-  **B** asks before exiting.
+  lands on a tab, like **View downloads**, goes back too. Switching tabs starts over at that tab: from there
+  **B** goes to the Play tab, and on the Play tab it asks before exiting.
 - Closing a choice list returns to the row that opened it, with the page where it was.
 - After the right stick scrolls the selection away, the next D-pad press selects the first item on
   screen going down, or the last going up, without moving the page.

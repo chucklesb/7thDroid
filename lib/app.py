@@ -626,8 +626,11 @@ class App(ui_gtk.Window):
         self.show_menu(names.index(name) if name in names else None)
 
     def tab_cancel(self):
+        """B on a tab: the page that led here, then the Play tab, and there the question to exit."""
         if self.history.depth > 1:
             self.go_back()
+        elif self.menu_tab:
+            self.open_tab(0)
         else:
             self.confirm_quit()
 
