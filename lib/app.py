@@ -64,7 +64,7 @@ GENERAL_OPTIONS = (
 )
 
 CONTROL_SWITCHES = (
-    ("enable_analogue_controls", "Analogue controls", None),
+    ("enable_analogue_controls", "Analog controls", None),
     ("enable_auto_run", "Auto run", None),
     ("enable_inverted_horizontal_camera_controls", "Invert horizontal controls", None),
     ("enable_inverted_vertical_camera_controls", "Invert vertical controls", None),
