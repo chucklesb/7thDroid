@@ -45,6 +45,10 @@ logs it and carries on. When a file cannot be read from a mod, the game falls ba
 Conditions on folders (`ApplyTo` and the expressions behind them) are evaluated against the game's
 memory when the game opens a file, as 7th Heaven does.
 
+Which folders of a mod are active at all (`ActiveWhen`) is decided before the game starts, in
+`lib/manager/runtime.py`. Conditions there can also ask for one of FFNx's settings as `ffnx_<key>`, for example
+`ffnx_aspect_ratio = 2`, so Play writes `FFNx.toml` first.
+
 ## Logs
 
 `AppLoader.log` in the game folder has the start-up lines and any problem found while loading. With

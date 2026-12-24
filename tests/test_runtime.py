@@ -105,6 +105,28 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(built.mods[0].extra_folders, ["always", "optional"])
         self.assertEqual(built.mods[0].conditionals, [])
 
+    def test_conditions_can_ask_for_ffnx_settings(self):
+        folder = os.path.join(self.shop.library_folder(), "M2 Golden Folder")
+        with open(os.path.join(folder, "mod.xml"), "w", encoding="utf-8") as f:
+            f.write("<ModInfo>%s</ModInfo>" % "".join(
+                '<ModFolder Folder="%s"><ActiveWhen><Option>%s</Option></ActiveWhen></ModFolder>' % pair
+                for pair in (("standard", "ffnx_aspect_ratio = 0"), ("wide", "FFNx_aspect_ratio = 2"),
+                             ("vsync", "ffnx_enable_vsync = 1"), ("unknown", "ffnx_no_such_key = 0"),
+                             ("text", "ffnx_save_path != 9"))))
+        game = paths.game_folder(self.shop.settings.ff7_exe, self.shop.drive_c)
+
+        def folders(toml):
+            with open(os.path.join(game, "FFNx.toml"), "w", encoding="utf-8") as f:
+                f.write(toml)
+            return self.built().mods[0].extra_folders
+
+        self.assertEqual(folders('aspect_ratio = 2\nenable_vsync = true\nsave_path = "save"\n'),
+                         ["wide", "vsync", "unknown"])
+        self.assertEqual(folders("aspect_ratio = 0\nenable_vsync = false\nsave_path = 1\n"),
+                         ["standard", "unknown", "text"])
+        # Without a readable file every setting is 0, as in 7th Heaven.
+        self.assertEqual(folders("aspect_ratio = = 2"), ["standard", "unknown", "text"])
+
     def test_legacy_conditional_without_applyto_applies_to_every_file(self):
         folder = os.path.join(self.shop.library_folder(), "Legacy Conditional")
         os.makedirs(folder)
